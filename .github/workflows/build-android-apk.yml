@@ -141,9 +141,11 @@ import java.util.Locale;
 public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
     private TextToSpeech tts;
     private volatile boolean isTtsReady = false;
-    private volatile float currentRate = 1.0f;
+    private volatile boolean bridgeAttached = false;
+    private volatile float currentRate = 1.05f;
     private volatile String pendingText = null;
     private volatile String pendingLang = null;
+    private volatile String pendingFallbackEn = null;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -160,6 +162,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     }
 
     private void attachNativeAudioBridge() {
+        if (bridgeAttached) return;
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             WebSettings settings = webView.getSettings();
@@ -167,6 +170,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
             settings.setDomStorageEnabled(true);
             settings.setJavaScriptEnabled(true);
             webView.addJavascriptInterface(new WebAppInterface(), "AndroidTTS");
+            bridgeAttached = true;
         }
     }
 
@@ -190,43 +194,55 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
                 tts.setAudioAttributes(attrs);
             }
             tts.setSpeechRate(currentRate);
-            int arRes = tts.setLanguage(new Locale("ar", "SA"));
-            if (arRes == TextToSpeech.LANG_MISSING_DATA || arRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts.setLanguage(Locale.US);
-            }
+            tts.setLanguage(Locale.US);
             if (pendingText != null) {
                 String txt = pendingText;
                 String lng = pendingLang;
+                String fb = pendingFallbackEn;
                 pendingText = null;
                 pendingLang = null;
-                speakInternal(txt, lng);
+                pendingFallbackEn = null;
+                speakInternal(txt, lng, fb);
             }
         }
     }
 
-    private void speakInternal(String text, String langCode) {
+    private void speakInternal(String text, String langCode, String fallbackEn) {
         if (text == null || text.trim().isEmpty()) return;
         if (!isTtsReady || tts == null) {
             pendingText = text;
             pendingLang = langCode;
+            pendingFallbackEn = fallbackEn;
             return;
         }
         runOnUiThread(() -> {
             if (tts == null || !isTtsReady) return;
             try {
-                boolean hasArabic = containsArabic(text);
-                Locale targetLocale = (hasArabic || (langCode != null && langCode.toLowerCase().startsWith("ar")))
-                    ? new Locale("ar", "SA")
-                    : Locale.US;
-                int res = tts.setLanguage(targetLocale);
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts.setLanguage(Locale.getDefault());
+                String spokenText = text;
+                boolean wantsArabic = containsArabic(text) || (langCode != null && langCode.toLowerCase().startsWith("ar"));
+                if (wantsArabic) {
+                    int arRes = tts.setLanguage(new Locale("ar", "SA"));
+                    if (arRes == TextToSpeech.LANG_MISSING_DATA || arRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        // Device lacks Arabic TTS pack — switch cleanly to English so coach never stays silent
+                        tts.setLanguage(Locale.US);
+                        if (fallbackEn != null && !fallbackEn.trim().isEmpty()) {
+                            spokenText = fallbackEn;
+                        }
+                    }
+                } else {
+                    int enRes = tts.setLanguage(Locale.US);
+                    if (enRes == TextToSpeech.LANG_MISSING_DATA || enRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        tts.setLanguage(Locale.getDefault());
+                    }
                 }
                 tts.setSpeechRate(currentRate);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rp_" + System.currentTimeMillis());
+                    Bundle params = new Bundle();
+                    params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+                    params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+                    tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, "rp_" + System.currentTimeMillis());
                 } else {
-                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null);
+                    tts.speak(spokenText, TextToSpeech.QUEUE_FLUSH, null);
                 }
             } catch (Exception ignored) {
             }
@@ -236,17 +252,22 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     public class WebAppInterface {
         @JavascriptInterface
         public void speak(String text) {
-            speakInternal(text, null);
+            speakInternal(text, "en-US", text);
         }
 
         @JavascriptInterface
         public void speakWithLang(String text, String langCode) {
-            speakInternal(text, langCode);
+            speakInternal(text, langCode, text);
+        }
+
+        @JavascriptInterface
+        public void speakWithFallback(String text, String langCode, String fallbackEn) {
+            speakInternal(text, langCode, fallbackEn);
         }
 
         @JavascriptInterface
         public void setRate(float rate) {
-            currentRate = Math.max(0.55f, Math.min(1.8f, rate));
+            currentRate = Math.max(0.6f, Math.min(1.8f, rate));
             if (tts != null && isTtsReady) {
                 runOnUiThread(() -> {
                     try {

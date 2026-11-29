@@ -1,20 +1,26 @@
 import {
+  Activity,
   Camera,
   ChevronDown,
   ChevronUp,
   Crosshair,
   Eye,
+  Flame,
+  Mic,
+  MicOff,
   Play,
   Plus,
   RotateCcw,
   Save,
   Trash2,
+  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import type {
   BoxerSkin,
   ComboDefinition,
+  FighterStyleId,
   HeadFootFocus,
   HeavyBagPhase,
   InteractiveSubMode,
@@ -22,11 +28,15 @@ import type {
   MainSection,
   MoveId,
   Stance,
+  StickAudioMode,
   StickSpeedPreset,
   TrainingSettings,
+  VoiceCoachLang,
 } from '../types/boxing';
+import type { BagSensorState } from '../hooks/useBagAccelerometer';
 import {
   BOXING_MOVES,
+  FIGHTER_STYLE_PROFILES,
   FOOT_DRILL_MOVES,
   HEAD_DRILL_MOVES,
   HEAVY_BAG_PHASES,
@@ -68,6 +78,11 @@ interface ControlDockProps {
   onPlayLabCombo: () => void;
   onSaveLabCombo: () => void;
   activeLabMove: Exclude<MoveId, 'idle'> | null;
+  // Pro Features: Camps, Fighter Card, Smart Heavy Bag Sensor
+  onOpenCamps: () => void;
+  onOpenFighterCard: () => void;
+  bagSensor: BagSensorState;
+  onToggleBagSensor: () => void;
 }
 
 export function ControlDock({
@@ -103,6 +118,10 @@ export function ControlDock({
   onPlayLabCombo,
   onSaveLabCombo,
   activeLabMove,
+  onOpenCamps,
+  onOpenFighterCard,
+  bagSensor,
+  onToggleBagSensor,
 }: ControlDockProps) {
   if (section === 'studio') return null;
 
@@ -255,6 +274,65 @@ export function ControlDock({
 
             <button
               type="button"
+              onClick={() =>
+                onUpdateSettings({ voiceCoachEnabled: !settings.voiceCoachEnabled })
+              }
+              title={lang === 'ar' ? 'تفعيل أو إيقاف صوت المدرب الناطق' : 'Toggle Voice Coach'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                settings.voiceCoachEnabled
+                  ? 'bg-[#DC2626]/20 border-[#DC2626]/60 text-white'
+                  : 'bg-[#161B26] border-white/10 text-[#94A3B8]'
+              }`}
+            >
+              {settings.voiceCoachEnabled ? (
+                <Mic className="w-3.5 h-3.5 text-[#EF4444]" />
+              ) : (
+                <MicOff className="w-3.5 h-3.5" />
+              )}
+              <span>{lang === 'ar' ? 'المدرب' : 'Coach'}</span>
+            </button>
+
+            {settings.voiceCoachEnabled && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const order: VoiceCoachLang[] = ['en', 'ar', 'both'];
+                    const next = order[(order.indexOf(settings.voiceCoachLang) + 1) % order.length];
+                    onUpdateSettings({ voiceCoachLang: next });
+                  }}
+                  title={lang === 'ar' ? 'تغيير لغة المدرب الصوتي' : 'Cycle Voice Language'}
+                  className="px-2 py-1.5 rounded-lg bg-[#161B26] hover:bg-[#1E2534] border border-white/10 text-[11px] font-bold text-[#F59E0B] uppercase cursor-pointer"
+                >
+                  {settings.voiceCoachLang === 'both' ? 'EN+AR' : settings.voiceCoachLang.toUpperCase()}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      voiceCalloutFormat:
+                        settings.voiceCalloutFormat === 'numbers' ? 'names' : 'numbers',
+                    })
+                  }
+                  title={
+                    lang === 'ar'
+                      ? 'التبديل بين نداء الأرقام السريع (1-2-3) أو أسماء اللكمات'
+                      : 'Toggle Boxing Numbers (1-2-3) vs Names'
+                  }
+                  className={`px-2 py-1.5 rounded-lg border text-[11px] font-mono-tabular font-bold cursor-pointer ${
+                    settings.voiceCalloutFormat === 'numbers'
+                      ? 'bg-[#38BDF8]/20 border-[#38BDF8] text-[#E0F2FE]'
+                      : 'bg-[#161B26] border-white/10 text-[#94A3B8] hover:text-white'
+                  }`}
+                >
+                  {settings.voiceCalloutFormat === 'numbers' ? '1-2-3' : 'ABC'}
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
               onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
               aria-label={lang === 'ar' ? 'تبديل الصوت' : 'Toggle Sound'}
               className="p-1.5 rounded-lg bg-[#161B26] hover:bg-[#1E2534] border border-white/10 text-[#E2E8F0] cursor-pointer"
@@ -268,15 +346,15 @@ export function ControlDock({
           </div>
         </div>
 
-        {/* SECTION: ARENA (Shadowboxing) */}
+        {/* SECTION: ARENA (Shadowboxing + Fighting Styles + Structured Camps) */}
         {section === 'arena' && (
           <div className="pt-2.5 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap flex-1 min-w-[200px]">
                 <select
                   value={selectedComboId}
                   onChange={(e) => onSelectCombo(e.target.value)}
-                  className="flex-1 max-w-sm bg-[#141923] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white"
+                  className="flex-1 min-w-[155px] max-w-xs bg-[#141923] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white"
                 >
                   <option value="auto">
                     {lang === 'ar'
@@ -290,22 +368,78 @@ export function ControlDock({
                     </option>
                   ))}
                 </select>
+
+                <select
+                  value={settings.fighterStyle}
+                  onChange={(e) =>
+                    onUpdateSettings({ fighterStyle: e.target.value as FighterStyleId })
+                  }
+                  title={lang === 'ar' ? 'مدرسة الملاكمة' : 'Fighting Style'}
+                  className="bg-[#141923] border border-[#F59E0B]/35 rounded-lg px-2.5 py-1.5 text-xs font-bold text-[#FEF3C7]"
+                >
+                  {(Object.keys(FIGHTER_STYLE_PROFILES) as FighterStyleId[]).map((sid) => {
+                    const st = FIGHTER_STYLE_PROFILES[sid];
+                    return (
+                      <option key={sid} value={sid}>
+                        {lang === 'ar' ? st.nameAr : st.nameEn}
+                      </option>
+                    );
+                  })}
+                </select>
               </div>
 
-              <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
-                <span>{lang === 'ar' ? 'السرعة' : 'Tempo'}</span>
-                <input
-                  type="range"
-                  min={0.4}
-                  max={1.5}
-                  step={0.05}
-                  value={settings.tempoSpeed}
-                  onChange={(e) => onUpdateSettings({ tempoSpeed: parseFloat(e.target.value) })}
-                  className="w-24 accent-[#DC2626] cursor-pointer"
-                />
-                <span className="font-mono-tabular text-white w-10 text-end">
-                  {settings.tempoSpeed.toFixed(2)}x
-                </span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={onOpenCamps}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#DC2626]/20 hover:bg-[#DC2626]/35 border border-[#DC2626]/60 text-xs font-bold text-white cursor-pointer"
+                >
+                  <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <span>{lang === 'ar' ? 'المعسكرات' : 'Camps'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenFighterCard}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#141923] hover:bg-[#1E2534] border border-white/12 text-xs font-bold text-[#F59E0B] cursor-pointer"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'بطاقتي' : 'Card'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      shadowVoiceStyle:
+                        settings.shadowVoiceStyle === 'each_move' ? 'combo_first' : 'each_move',
+                    })
+                  }
+                  className="px-2.5 py-1.5 rounded-lg bg-[#141923] hover:bg-[#1E2534] border border-white/12 text-xs font-semibold text-[#38BDF8] cursor-pointer"
+                >
+                  {settings.shadowVoiceStyle === 'each_move'
+                    ? lang === 'ar'
+                      ? 'نطق: كل حركة'
+                      : 'Each Move'
+                    : lang === 'ar'
+                    ? 'نطق: الكومبو'
+                    : 'Full Combo'}
+                </button>
+
+                <div className="flex items-center gap-1.5 text-xs text-[#94A3B8]">
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={1.5}
+                    step={0.05}
+                    value={settings.tempoSpeed}
+                    onChange={(e) => onUpdateSettings({ tempoSpeed: parseFloat(e.target.value) })}
+                    className="w-20 accent-[#DC2626] cursor-pointer"
+                  />
+                  <span className="font-mono-tabular text-white w-9 text-end">
+                    {settings.tempoSpeed.toFixed(2)}x
+                  </span>
+                </div>
               </div>
             </div>
 
@@ -333,11 +467,11 @@ export function ControlDock({
         {/* SECTION: INTERACTIVE POV MODES (Mitts, Heavy Bag, Sticks, Counter, Tactics) */}
         {section === 'interactive' && (
           <div className="pt-2.5 flex flex-col gap-2.5">
-            {/* MITTS */}
+            {/* MITTS — Real-World Hands-Free Pad Work (Auto-paced + Camera Scored) */}
             {interactiveSubMode === 'mitts' && (
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {(
                       [
                         { id: 'varied', ar: 'كومبوهات متنوعة', en: 'Varied Combos' },
@@ -357,39 +491,88 @@ export function ControlDock({
                         {lang === 'ar' ? m.ar : m.en}
                       </button>
                     ))}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          shadowVoiceStyle:
+                            settings.shadowVoiceStyle === 'each_move' ? 'combo_first' : 'each_move',
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-[#141923] hover:bg-[#1E2534] border border-white/12 text-xs font-semibold text-[#38BDF8] cursor-pointer"
+                    >
+                      {settings.shadowVoiceStyle === 'each_move'
+                        ? lang === 'ar'
+                          ? 'نطق: كل لكمة'
+                          : 'Each Punch'
+                        : lang === 'ar'
+                        ? 'نطق: الكومبو'
+                        : 'Full Combo'}
+                    </button>
                   </div>
 
-                  <select
-                    value={selectedComboId}
-                    onChange={(e) => onSelectCombo(e.target.value)}
-                    className="flex-1 min-w-[160px] max-w-xs bg-[#141923] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white"
-                  >
-                    <option value="auto">
-                      {lang === 'ar' ? 'كل الكومبوهات (70)' : 'All Combos (70)'}
-                    </option>
-                    {combos.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {lang === 'ar' ? c.nameAr : c.nameEn}
+                  <div className="flex items-center gap-2 flex-wrap flex-1 justify-end min-w-[200px]">
+                    <select
+                      value={selectedComboId}
+                      onChange={(e) => onSelectCombo(e.target.value)}
+                      className="flex-1 min-w-[140px] max-w-[210px] bg-[#141923] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-white"
+                    >
+                      <option value="auto">
+                        {lang === 'ar' ? `كل الكومبوهات (${combos.length})` : `All Combos (${combos.length})`}
                       </option>
-                    ))}
-                  </select>
+                      {combos.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {lang === 'ar' ? c.nameAr : c.nameEn}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="flex items-center gap-1.5 text-xs text-[#94A3B8] bg-[#141923] border border-white/10 rounded-lg px-2.5 py-1.5">
+                      <span>{lang === 'ar' ? 'السرعة' : 'Pace'}</span>
+                      <input
+                        type="range"
+                        min={0.45}
+                        max={1.5}
+                        step={0.05}
+                        value={settings.tempoSpeed}
+                        onChange={(e) =>
+                          onUpdateSettings({ tempoSpeed: parseFloat(e.target.value) })
+                        }
+                        className="w-20 accent-[#DC2626] cursor-pointer"
+                      />
+                      <span className="font-mono-tabular text-white w-9 text-end">
+                        {settings.tempoSpeed.toFixed(2)}x
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  {quickStrikes.map((mvId) => {
-                    const mv = BOXING_MOVES[mvId];
-                    return (
-                      <button
-                        key={mvId}
-                        type="button"
-                        onClick={() => onTriggerManualStrike(mvId)}
-                        className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#151A24] hover:bg-[#1E2534] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer"
-                      >
-                        <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                        <span className="font-display text-sm font-bold text-[#F59E0B]">{mv.code}</span>
-                      </button>
-                    );
-                  })}
+                <div
+                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs ${
+                    cameraActive
+                      ? 'bg-[#064E3B]/35 border-[#10B981]/45 text-[#D1FAE5]'
+                      : 'bg-[#141923] border-white/[0.08] text-[#CBD5E1]'
+                  }`}
+                >
+                  <span className="font-medium leading-relaxed">
+                    {cameraActive
+                      ? lang === 'ar'
+                        ? 'الكاميرا نشطة — وجّه لكماتك الحقيقية نحو الكف لتقييم الدقة وحساب النقاط تلقائياً.'
+                        : 'Camera Live — Throw real punches at each mitt for automatic accuracy & score.'
+                      : lang === 'ar'
+                      ? 'تدريب واقعي بدون لمس — المدرب ينطق ويحرّك الكف تلقائياً (افتح الكاميرا لتقييم أدائك وحساب النقاط).'
+                      : 'Hands-Free Real Pad Work — Coach calls & moves mitts automatically (enable Camera for live scoring).'}
+                  </span>
+                  {!cameraActive && (
+                    <button
+                      type="button"
+                      onClick={onToggleCamera}
+                      className="shrink-0 px-2.5 py-1 rounded-md bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 border border-[#38BDF8]/40 text-[11px] font-bold text-[#7DD3FC] cursor-pointer"
+                    >
+                      {lang === 'ar' ? 'تفعيل الكاميرا' : 'Enable Cam'}
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -419,10 +602,28 @@ export function ControlDock({
                     })}
                   </div>
 
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="text-[#94A3B8]">
-                      {lang === 'ar' ? 'تبديل تلقائي:' : 'Auto-Switch:'}
-                    </span>
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                    <button
+                      type="button"
+                      onClick={onToggleBagSensor}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+                        bagSensor.active
+                          ? 'bg-[#064E3B] border-[#10B981] text-[#ECFDF5]'
+                          : 'bg-[#141923] border-white/12 text-[#F59E0B] hover:bg-[#1E2534]'
+                      }`}
+                    >
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>
+                        {bagSensor.active
+                          ? lang === 'ar'
+                            ? `حساس الكيس: ${bagSensor.lastForceG}G (${bagSensor.strikesPerMin}/د)`
+                            : `Bag Sensor: ${bagSensor.lastForceG}G (${bagSensor.strikesPerMin} SPM)`
+                          : lang === 'ar'
+                          ? 'حساس اهتزاز الكيس'
+                          : 'Bag Motion Sensor'}
+                      </span>
+                    </button>
+
                     <select
                       value={settings.heavyBagSwitchSec}
                       onChange={(e) =>
@@ -432,14 +633,17 @@ export function ControlDock({
                       }
                       className="bg-[#141923] border border-white/12 rounded-lg px-2 py-1.5 text-xs font-semibold text-white"
                     >
-                      <option value={0}>{lang === 'ar' ? 'يدوي' : 'Manual'}</option>
-                      <option value={20}>{lang === 'ar' ? 'كل 20 ثانية' : 'Every 20s'}</option>
-                      <option value={30}>{lang === 'ar' ? 'كل 30 ثانية' : 'Every 30s'}</option>
-                      <option value={45}>{lang === 'ar' ? 'كل 45 ثانية' : 'Every 45s'}</option>
-                      <option value={60}>{lang === 'ar' ? 'كل 60 ثانية' : 'Every 60s'}</option>
+                      <option value={0}>{lang === 'ar' ? 'تبديل يدوي' : 'Manual Switch'}</option>
+                      <option value={20}>{lang === 'ar' ? 'تبديل كل 20ث' : 'Auto 20s'}</option>
+                      <option value={30}>{lang === 'ar' ? 'تبديل كل 30ث' : 'Auto 30s'}</option>
+                      <option value={45}>{lang === 'ar' ? 'تبديل كل 45ث' : 'Auto 45s'}</option>
+                      <option value={60}>{lang === 'ar' ? 'تبديل كل 60ث' : 'Auto 60s'}</option>
                     </select>
                   </div>
                 </div>
+                {bagSensor.error && (
+                  <p className="text-[11px] text-[#FCA5A5]">{bagSensor.error}</p>
+                )}
 
                 <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                   {quickStrikes.map((mvId) => {
@@ -488,23 +692,28 @@ export function ControlDock({
                   </div>
 
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings({
-                          stickAudioMode: settings.stickAudioMode === 'silent' ? 'voice' : 'silent',
-                        })
-                      }
-                      className="px-2.5 py-1.5 rounded-lg bg-[#141923] border border-white/10 text-xs font-semibold text-[#E2E8F0] cursor-pointer"
-                    >
-                      {settings.stickAudioMode === 'silent'
-                        ? lang === 'ar'
-                          ? 'صامت (رد فعل بصري)'
-                          : 'Silent Visual'
-                        : lang === 'ar'
-                        ? 'نداء صوتي'
-                        : 'Voice Cues'}
-                    </button>
+                    <div className="flex items-center gap-1 p-0.5 bg-[#141923] border border-white/10 rounded-lg">
+                      {(
+                        [
+                          { id: 'dodge', ar: 'نطق التفادي', en: 'Dodge' },
+                          { id: 'strike', ar: 'نطق الضربة', en: 'Strike' },
+                          { id: 'silent', ar: 'صامت', en: 'Silent' },
+                        ] as { id: StickAudioMode; ar: string; en: string }[]
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => onUpdateSettings({ stickAudioMode: m.id })}
+                          className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                            settings.stickAudioMode === m.id
+                              ? 'bg-[#DC2626] text-white'
+                              : 'text-[#94A3B8] hover:text-white'
+                          }`}
+                        >
+                          {lang === 'ar' ? m.ar : m.en}
+                        </button>
+                      ))}
+                    </div>
 
                     <button
                       type="button"
@@ -568,11 +777,35 @@ export function ControlDock({
             {/* COUNTER */}
             {interactiveSubMode === 'counter' && (
               <div className="flex flex-col gap-1.5">
-                <p className="text-xs text-[#94A3B8]">
-                  {lang === 'ar'
-                    ? '1) تفادَ ضربة العصا بالكاميرا أو الأزرار ← 2) اضرب الكف المضاد فور ظهوره!'
-                    : '1) Evade the incoming stick -> 2) Punch the counter focus mitt immediately!'}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[#94A3B8]">
+                    {lang === 'ar'
+                      ? '1) تفادَ ضربة العصا ← 2) اضرب الكف المضاد فور ظهوره!'
+                      : '1) Evade incoming stick -> 2) Punch the counter focus mitt!'}
+                  </p>
+                  <div className="flex items-center gap-1 p-0.5 bg-[#141923] border border-white/10 rounded-lg">
+                    {(
+                      [
+                        { id: 'dodge', ar: 'نطق التفادي', en: 'Dodge' },
+                        { id: 'strike', ar: 'نطق الضربة', en: 'Strike' },
+                        { id: 'silent', ar: 'صامت', en: 'Silent' },
+                      ] as { id: StickAudioMode; ar: string; en: string }[]
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ stickAudioMode: m.id })}
+                        className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                          settings.stickAudioMode === m.id
+                            ? 'bg-[#DC2626] text-white'
+                            : 'text-[#94A3B8] hover:text-white'
+                        }`}
+                      >
+                        {lang === 'ar' ? m.ar : m.en}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="grid grid-cols-4 gap-1.5">
                   <button
                     type="button"

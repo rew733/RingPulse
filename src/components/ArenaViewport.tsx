@@ -1,7 +1,10 @@
 import type { RefObject } from 'react';
 import {
   BatteryCharging,
+  Circle,
   Crosshair,
+  Film,
+  Flame,
   FlipHorizontal2,
   Minimize2,
   Play,
@@ -76,6 +79,13 @@ interface ArenaViewportProps {
   videoMoveNonce: number;
   videoPackName: string;
   tempoSpeed: number;
+  // Pro enhancements: Beat Shadow, Camp Banner, Guard Alert, Skeleton Replay
+  shadowPaceDelta: number | null;
+  activeCampLabel: string | null;
+  activeRestDrill: string | null;
+  guardAlertActive: boolean;
+  onToggleReplayRecord: () => void;
+  onOpenReplayModal: () => void;
 }
 
 function formatClock(sec: number): string {
@@ -127,6 +137,12 @@ export function ArenaViewport({
   videoMoveNonce,
   videoPackName,
   tempoSpeed,
+  shadowPaceDelta,
+  activeCampLabel,
+  activeRestDrill,
+  guardAlertActive,
+  onToggleReplayRecord,
+  onOpenReplayModal,
 }: ArenaViewportProps) {
   const arena = BRAND_ASSETS.arenas[arenaTheme];
   const bagPhaseInfo = HEAVY_BAG_PHASES[heavyBagPhase];
@@ -147,11 +163,11 @@ export function ArenaViewport({
 
   return (
     <div
-      className={
+      className={`${
         tvMode
           ? 'fixed inset-0 z-50 w-screen h-screen overflow-hidden bg-[#06080B]'
           : 'relative flex-1 w-full min-h-[260px] md:min-h-[440px] overflow-hidden bg-[#090B0E]'
-      }
+      } ${guardAlertActive ? 'ring-4 ring-inset ring-[#EF4444]' : ''}`}
     >
       {/* Arena Backdrop */}
       {!audioOnlyMode && (
@@ -458,6 +474,40 @@ export function ArenaViewport({
             </div>
           )}
 
+          {/* Active Camp / Rest Conditioning / Beat Your Shadow Strip */}
+          {(activeCampLabel || (sessionRunning && !isRestPhase && shadowPaceDelta !== null)) && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pointer-events-auto">
+              {activeCampLabel && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#1A1418]/92 border border-[#F59E0B]/45 text-[11px] font-bold text-[#FEF3C7]">
+                  <Flame className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <span>{activeCampLabel}</span>
+                </div>
+              )}
+              {isRestPhase && activeRestDrill && (
+                <div className="px-3 py-1 rounded-lg bg-[#0C1D2E]/95 border border-[#38BDF8]/50 text-[11px] font-bold text-[#E0F2FE]">
+                  {activeRestDrill}
+                </div>
+              )}
+              {sessionRunning && !isRestPhase && shadowPaceDelta !== null && (
+                <div
+                  className={`px-3 py-1 rounded-lg border text-[11px] font-mono-tabular font-bold ${
+                    shadowPaceDelta >= 0
+                      ? 'bg-[#064E3B]/90 border-[#10B981]/50 text-[#ECFDF5]'
+                      : 'bg-[#78350F]/90 border-[#F59E0B]/50 text-[#FEF3C7]'
+                  }`}
+                >
+                  {shadowPaceDelta >= 0
+                    ? lang === 'ar'
+                      ? `أمام ظلك +${shadowPaceDelta} لكمة/د`
+                      : `Ahead of Shadow +${shadowPaceDelta}/m`
+                    : lang === 'ar'
+                    ? `خلف ظلك ${shadowPaceDelta} لكمة/د`
+                    : `Behind Shadow ${shadowPaceDelta}/m`}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Tactics Feint Color Signal Banner */}
           {mode === 'tactics' && tacticsSignalInfo && (
             <div
@@ -603,6 +653,15 @@ export function ArenaViewport({
                 ? 'MediaPipe'
                 : 'Optical'}
             </span>
+            {cameraState.lastPunchType && (
+              <span className="absolute top-1 end-1 px-1.5 py-0.5 rounded bg-[#DC2626]/85 text-[9px] font-bold uppercase text-white">
+                {cameraState.lastPunchType === 'straight'
+                  ? cameraState.lastImpulseSide === 'left'
+                    ? 'JAB'
+                    : 'CROSS'
+                  : cameraState.lastPunchType.toUpperCase()}
+              </span>
+            )}
             {cameraState.guardStatus === 'low' && (
               <span className="absolute bottom-1 inset-x-1 text-center px-1 py-0.5 rounded bg-[#DC2626]/90 text-[9px] font-bold text-white">
                 {lang === 'ar' ? 'ارفع يديك!' : 'Hands Up!'}
@@ -632,6 +691,36 @@ export function ArenaViewport({
                 : 'Duck'}
             </span>
             <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onToggleReplayRecord}
+                title={
+                  cameraState.isRecordingReplay
+                    ? lang === 'ar'
+                      ? 'إيقاف تسجيل الإعادة'
+                      : 'Stop Recording'
+                    : lang === 'ar'
+                    ? 'تسجيل 15 ثانية للإعادة البطيئة'
+                    : 'Record 15s Slow-Mo'
+                }
+                className={`p-1 rounded cursor-pointer ${
+                  cameraState.isRecordingReplay
+                    ? 'bg-[#DC2626] text-white animate-pulse'
+                    : 'bg-white/10 hover:bg-white/20 text-[#FCA5A5]'
+                }`}
+              >
+                <Circle className="w-3 h-3 fill-current" />
+              </button>
+              {cameraState.hasReplayClip && (
+                <button
+                  type="button"
+                  onClick={onOpenReplayModal}
+                  title={lang === 'ar' ? 'مشاهدة الإعادة البطيئة' : 'Watch Slow-Mo Replay'}
+                  className="p-1 rounded bg-[#0369A1] hover:bg-[#0284C7] text-white cursor-pointer"
+                >
+                  <Film className="w-3 h-3" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onCalibrateCamera}

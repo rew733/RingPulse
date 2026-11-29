@@ -137,7 +137,7 @@ export class FocusMitts3D {
   private leftRecoil = 0;
   private rightRecoil = 0;
   private hitFlashTimer = 0;
-  private activeSide: 'left' | 'right' | 'both' = 'left';
+  private activeSide: 'left' | 'right' | 'both' | 'none' = 'left';
   private activeLabel = '1';
   private activeTone: MittColorTone = 'default';
 
@@ -231,28 +231,46 @@ export class FocusMitts3D {
     this.activeLabel = label;
     this.activeTone = tone;
 
-    this.leftTargetPos.set(-0.34, 1.48, 0.96);
-    this.rightTargetPos.set(0.34, 1.48, 0.96);
-    this.leftTargetRot.set(0, 0.14, 0);
-    this.rightTargetRot.set(0, -0.14, 0);
+    this.leftTargetPos.set(-0.36, 1.44, 0.92);
+    this.rightTargetPos.set(0.36, 1.44, 0.92);
+    this.leftTargetRot.set(0, 0.16, 0);
+    this.rightTargetRot.set(0, -0.16, 0);
 
     const activePos = side === 'left' ? this.leftTargetPos : this.rightTargetPos;
     const activeRot = side === 'left' ? this.leftTargetRot : this.rightTargetRot;
 
     if (move === 'jab' || move === 'cross') {
-      activePos.set(side === 'left' ? -0.22 : 0.22, 1.52, 1.24);
-      activeRot.set(0, side === 'left' ? 0.08 : -0.08, 0);
+      activePos.set(side === 'left' ? -0.2 : 0.2, 1.54, 1.32);
+      activeRot.set(-0.04, side === 'left' ? 0.08 : -0.08, 0);
     } else if (move === 'lead_hook' || move === 'rear_hook') {
-      activePos.set(side === 'left' ? -0.44 : 0.44, 1.5, 1.2);
-      activeRot.set(0, side === 'left' ? 0.85 : -0.85, 0);
+      activePos.set(side === 'left' ? -0.46 : 0.46, 1.52, 1.24);
+      activeRot.set(0, side === 'left' ? 0.9 : -0.9, 0);
     } else if (move === 'lead_uppercut' || move === 'rear_uppercut') {
-      activePos.set(side === 'left' ? -0.18 : 0.18, 1.4, 1.28);
-      activeRot.set(0.82, 0, 0);
+      activePos.set(side === 'left' ? -0.18 : 0.18, 1.38, 1.34);
+      activeRot.set(0.86, 0, 0);
     } else if (move === 'body_left' || move === 'body_right') {
-      activePos.set(side === 'left' ? -0.32 : 0.32, 1.12, 1.18);
-      activeRot.set(-0.18, side === 'left' ? 0.55 : -0.55, 0);
+      activePos.set(side === 'left' ? -0.34 : 0.34, 1.08, 1.22);
+      activeRot.set(-0.22, side === 'left' ? 0.62 : -0.62, 0);
     }
 
+    // Coach snaps the active mitt sharply forward into the strike zone
+    if (side === 'left') {
+      this.leftRecoil = -0.14;
+    } else {
+      this.rightRecoil = -0.14;
+    }
+
+    this.refreshTextures(false);
+  }
+
+  public restGuard() {
+    this.activeSide = 'none';
+    this.activeLabel = '·';
+    this.activeTone = 'default';
+    this.leftTargetPos.set(-0.36, 1.44, 0.94);
+    this.rightTargetPos.set(0.36, 1.44, 0.94);
+    this.leftTargetRot.set(0, 0.16, 0);
+    this.rightTargetRot.set(0, -0.16, 0);
     this.refreshTextures(false);
   }
 

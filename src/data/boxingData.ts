@@ -7,9 +7,11 @@ import type {
   ArenaTheme,
   BoxingMove,
   ComboDefinition,
+  FighterStyleId,
   HeavyBagPhase,
   MoveId,
   StickAttackType,
+  StructuredCamp,
   TacticsSignalType,
 } from '../types/boxing';
 
@@ -289,6 +291,9 @@ export const STICK_ATTACK_CATALOG: Record<
     nameEn: string;
     dodgeAr: string;
     dodgeEn: string;
+    speakDodgeAr: string;
+    speakStrikeAr: string;
+    speakStrikeEn: string;
     requiredDodge: 'slip_right' | 'slip_left' | 'roll_left' | 'pull_back';
     counterMove: Exclude<MoveId, 'idle'>;
     counterSide: 'left' | 'right';
@@ -299,6 +304,9 @@ export const STICK_ATTACK_CATALOG: Record<
     nameEn: 'Jab Stick Thrust',
     dodgeAr: 'انزلق يمين (Slip R)',
     dodgeEn: 'Slip Right',
+    speakDodgeAr: 'انزلاق يمين',
+    speakStrikeAr: 'جاب',
+    speakStrikeEn: 'Jab',
     requiredDodge: 'slip_right',
     counterMove: 'cross',
     counterSide: 'right',
@@ -308,6 +316,9 @@ export const STICK_ATTACK_CATALOG: Record<
     nameEn: 'Cross Stick Thrust',
     dodgeAr: 'انزلق يسار (Slip L)',
     dodgeEn: 'Slip Left',
+    speakDodgeAr: 'انزلاق يسار',
+    speakStrikeAr: 'كروس',
+    speakStrikeEn: 'Cross',
     requiredDodge: 'slip_left',
     counterMove: 'lead_hook',
     counterSide: 'left',
@@ -317,6 +328,9 @@ export const STICK_ATTACK_CATALOG: Record<
     nameEn: 'Lead Hook Sweep',
     dodgeAr: 'انحنِ وتدحرج تحتها (Roll)',
     dodgeEn: 'Roll Under',
+    speakDodgeAr: 'دحرجة',
+    speakStrikeAr: 'هوك أمامي',
+    speakStrikeEn: 'Left Hook',
     requiredDodge: 'roll_left',
     counterMove: 'cross',
     counterSide: 'right',
@@ -326,6 +340,9 @@ export const STICK_ATTACK_CATALOG: Record<
     nameEn: 'Rear Hook Sweep',
     dodgeAr: 'انحنِ وتدحرج تحتها (Roll)',
     dodgeEn: 'Roll Under',
+    speakDodgeAr: 'دحرجة',
+    speakStrikeAr: 'هوك خلفي',
+    speakStrikeEn: 'Right Hook',
     requiredDodge: 'roll_left',
     counterMove: 'lead_hook',
     counterSide: 'left',
@@ -335,6 +352,9 @@ export const STICK_ATTACK_CATALOG: Record<
     nameEn: 'Uppercut Stick Rise',
     dodgeAr: 'اسحب للخلف (Pull Back)',
     dodgeEn: 'Pull Back',
+    speakDodgeAr: 'سحب للخلف',
+    speakStrikeAr: 'أبركت',
+    speakStrikeEn: 'Uppercut',
     requiredDodge: 'pull_back',
     counterMove: 'cross',
     counterSide: 'right',
@@ -348,6 +368,8 @@ export const TACTICS_SIGNALS: Record<
     labelEn: string;
     hintAr: string;
     hintEn: string;
+    speakAr: string;
+    speakEn: string;
     tone: 'green' | 'red' | 'yellow';
   }
 > = {
@@ -356,6 +378,8 @@ export const TACTICS_SIGNALS: Record<
     labelEn: 'GREEN — Hit Left Mitt (1)',
     hintAr: 'اضرب جاب / يسار فوراً!',
     hintEn: 'Snap left punch immediately!',
+    speakAr: 'يسار، جاب',
+    speakEn: 'Left, Jab',
     tone: 'green',
   },
   green_right: {
@@ -363,6 +387,8 @@ export const TACTICS_SIGNALS: Record<
     labelEn: 'GREEN — Hit Right Mitt (2)',
     hintAr: 'اضرب كروس / يمين فوراً!',
     hintEn: 'Fire right cross immediately!',
+    speakAr: 'يمين، كروس',
+    speakEn: 'Right, Cross',
     tone: 'green',
   },
   red_evade: {
@@ -370,6 +396,8 @@ export const TACTICS_SIGNALS: Record<
     labelEn: 'RED — Feint! Evade Now',
     hintAr: 'لا تضرب — حرّك رأسك يميناً أو يساراً أو انحنِ!',
     hintEn: 'Do not punch — slip or roll out of the line!',
+    speakAr: 'خدعة، تفادَ',
+    speakEn: 'Feint, Evade',
     tone: 'red',
   },
   yellow_back: {
@@ -377,6 +405,8 @@ export const TACTICS_SIGNALS: Record<
     labelEn: 'YELLOW — Pull / Step Back',
     hintAr: 'اسحب جذعك أو تراجع خطوة للخلف!',
     hintEn: 'Pull back or step out of range!',
+    speakAr: 'تراجع للخلف',
+    speakEn: 'Pull Back',
     tone: 'yellow',
   },
 };
@@ -535,3 +565,239 @@ export const PRESET_COMBOS: ComboDefinition[] = RAW_70_COMBOS.map(
     moves,
   })
 );
+
+export const FIGHTER_STYLE_PROFILES: Record<
+  FighterStyleId,
+  {
+    id: FighterStyleId;
+    nameAr: string;
+    nameEn: string;
+    taglineAr: string;
+    taglineEn: string;
+    tempoMultiplier: number;
+    signatureMoves: Exclude<MoveId, 'idle'>[];
+  }
+> = {
+  balanced: {
+    id: 'balanced',
+    nameAr: 'متوازن (كلاسيكي)',
+    nameEn: 'Balanced Pro',
+    taglineAr: 'تنوع شامل بين اللكمات والدفاع وحركة القدمين',
+    taglineEn: 'Full mix of punches, defense, and footwork',
+    tempoMultiplier: 1.0,
+    signatureMoves: [],
+  },
+  tyson: {
+    id: 'tyson',
+    nameAr: 'أسلوب تايسون (Peek-a-Boo)',
+    nameEn: 'Tyson (Peek-a-Boo)',
+    taglineAr: 'دحرجة وانزلاق متواصل مع هوك وجسم وأبركت متفجر',
+    taglineEn: 'Explosive slips, rolls, body rips, hooks & uppercuts',
+    tempoMultiplier: 1.12,
+    signatureMoves: ['slip_left', 'slip_right', 'roll_left', 'roll_right', 'body_left', 'lead_uppercut', 'rear_uppercut', 'lead_hook'],
+  },
+  mayweather: {
+    id: 'mayweather',
+    nameAr: 'أسلوب مايويذر (Counter & Pull)',
+    nameEn: 'Mayweather (Philly Shell)',
+    taglineAr: 'سحب للخلف، جاب حاد، كروس مضاد وهوك إيقاف دقيق',
+    taglineEn: 'Sharp jabs, pull-counters, check hooks & surgical timing',
+    tempoMultiplier: 0.96,
+    signatureMoves: ['pull_back', 'jab', 'cross', 'step_back', 'lead_hook', 'pivot_right'],
+  },
+  lomachenko: {
+    id: 'lomachenko',
+    nameAr: 'أسلوب لوماتشينكو (Angles & Pivots)',
+    nameEn: 'Lomachenko (Angles)',
+    taglineAr: 'دخول وخروج سريع، دوران زوايا وسلاسل إيقاعية متدفقة',
+    taglineEn: 'Matrix pivots, step-ins, angle shifts & rhythmic flurries',
+    tempoMultiplier: 1.08,
+    signatureMoves: ['pivot_left', 'pivot_right', 'step_in', 'step_back', 'slip_left', 'jab'],
+  },
+};
+
+export function getCombosForStyle(
+  combos: ComboDefinition[],
+  style: FighterStyleId
+): ComboDefinition[] {
+  if (style === 'balanced') return combos;
+  const sig = FIGHTER_STYLE_PROFILES[style].signatureMoves;
+  const filtered = combos.filter((c) => c.moves.some((m) => sig.includes(m)));
+  return filtered.length >= 6 ? filtered : combos;
+}
+
+export const STRUCTURED_CAMPS: StructuredCamp[] = [
+  {
+    id: 'camp-pro-5r',
+    nameAr: 'معسكر النزال الكامل (5 جولات)',
+    nameEn: 'Pro Fight Camp (5 Rounds)',
+    descAr: 'يتدرج تلقائياً من الإحماء وحركة الرأس ← الكفوف ← العصا ← الكاونتر ← حرق الكيس الثقيل',
+    descEn: 'Auto-progresses: Footwork Warmup -> Focus Mitts -> Sticks -> Counter -> Heavy Bag Burnout',
+    level: 'pro',
+    rounds: [
+      {
+        mode: 'headfoot',
+        titleAr: 'الجولة 1: إحماء الرأس والقدمين',
+        titleEn: 'Round 1: Head & Footwork Warmup',
+        durationSec: 120,
+        restDrillAr: 'استراحة نشطة: 20 ثانية قفز حبل خفيف أو جري في المكان',
+        restDrillEn: 'Active Rest: 20s light jump rope or bounce in place',
+      },
+      {
+        mode: 'mitts',
+        titleAr: 'الجولة 2: كفوف السرعة والتوقيت',
+        titleEn: 'Round 2: Focus Mitts Precision',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 15 عدة ضغط (Push-ups) أو بلانك',
+        restDrillEn: 'Active Rest: 15 push-ups or 20s high plank',
+      },
+      {
+        mode: 'sticks',
+        titleAr: 'الجولة 3: عصا المدرب ورد الفعل',
+        titleEn: 'Round 3: Sparring Sticks Reflex',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 20 ثانية شادو جاب سريع ورفع الركبتين',
+        restDrillEn: 'Active Rest: 20s fast shadow jabs & high knees',
+      },
+      {
+        mode: 'counter',
+        titleAr: 'الجولة 4: تفادي ورد كاونتر فوري',
+        titleEn: 'Round 4: Evade & Counter Clinic',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: تنفس عميق وهز الأكتاف قبل جولة الإنهاء',
+        restDrillEn: 'Active Rest: Deep recovery breathing before burnout round',
+      },
+      {
+        mode: 'heavybag',
+        titleAr: 'الجولة 5: إنهاء حارق على الكيس الثقيل',
+        titleEn: 'Round 5: Heavy Bag Burnout Finisher',
+        durationSec: 180,
+        restDrillAr: 'انتهى المعسكر! تمديد وإرخاء للذراعين والكتفين',
+        restDrillEn: 'Camp complete! Stretch shoulders & cool down',
+        heavyBagPhase: 'burnout',
+      },
+    ],
+  },
+  {
+    id: 'camp-reflex-4r',
+    nameAr: 'معسكر رد الفعل والدفاع (4 جولات)',
+    nameEn: 'Defense & Counter Specialist (4 Rounds)',
+    descAr: 'تركيز مكثف على العصا والخداع التكتيكي بالألوان والاسبارنج الحي ضد الذكاء الاصطناعي',
+    descEn: 'Laser focus on Sticks, Tactics Feint colors, Counter mitts & Live AI Sparring',
+    level: 'intermediate',
+    rounds: [
+      {
+        mode: 'headfoot',
+        titleAr: 'الجولة 1: رشاقة حركة الرأس',
+        titleEn: 'Round 1: Slip & Roll Mastery',
+        durationSec: 120,
+        restDrillAr: 'استراحة نشطة: 20 ثانية قرفصاء سريعة (Squats)',
+        restDrillEn: 'Active Rest: 20s bodyweight squats',
+      },
+      {
+        mode: 'tactics',
+        titleAr: 'الجولة 2: تكتيك الخداع البصري بالألوان',
+        titleEn: 'Round 2: Color Feint & Decision',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 20 ثانية حركة قدمين دائرية',
+        restDrillEn: 'Active Rest: 20s lateral footwork pivots',
+      },
+      {
+        mode: 'counter',
+        titleAr: 'الجولة 3: عصا + كف الكاونتر',
+        titleEn: 'Round 3: Stick & Counter Mitt',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: تنفس بطيء وتركيز ذهني للاسبارنج',
+        restDrillEn: 'Active Rest: Calm breathing before AI Sparring',
+      },
+      {
+        mode: 'sparring',
+        titleAr: 'الجولة 4: اسبارنج حي ضد الخصم AI',
+        titleEn: 'Round 4: Live AI Sparring Bout',
+        durationSec: 180,
+        restDrillAr: 'أحسنت يا بطل! انتهى معسكر الدفاع',
+        restDrillEn: 'Great fight! Defense camp complete',
+      },
+    ],
+  },
+  {
+    id: 'camp-bag-4r',
+    nameAr: 'معسكر حرق الكيس الثقيل (4 جولات)',
+    nameEn: 'Heavy Bag Power & Burnout (4 Rounds)',
+    descAr: 'مثالي للكيس الثقيل مع التبديل التلقائي بين القوة والسرعة والكثافة والحرق',
+    descEn: 'Dedicated Heavy Bag progression across Power, Speed, Volume & Burnout',
+    level: 'intermediate',
+    rounds: [
+      {
+        mode: 'heavybag',
+        titleAr: 'الجولة 1: قوة الارتطام والتقنية',
+        titleEn: 'Round 1: Heavy Power Shots',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 20 ثانية بلانك (Plank)',
+        restDrillEn: 'Active Rest: 20s core plank',
+        heavyBagPhase: 'power',
+      },
+      {
+        mode: 'heavybag',
+        titleAr: 'الجولة 2: انفجار السرعة الخاطفة',
+        titleEn: 'Round 2: Rapid Speed Flurries',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 20 ثانية قفز حبل أو جري بالمكان',
+        restDrillEn: 'Active Rest: 20s jump rope',
+        heavyBagPhase: 'speed',
+      },
+      {
+        mode: 'heavybag',
+        titleAr: 'الجولة 3: كثافة اللكمات المستمرة',
+        titleEn: 'Round 3: Non-Stop Volume Pressure',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 15 عدة بطن أو تنفس عميق',
+        restDrillEn: 'Active Rest: 15 crunches or recovery breaths',
+        heavyBagPhase: 'volume',
+      },
+      {
+        mode: 'heavybag',
+        titleAr: 'الجولة 4: الحرق النهائي بلا توقف',
+        titleEn: 'Round 4: Final All-Out Burnout',
+        durationSec: 180,
+        restDrillAr: 'اكتمل معسكر الكيس الثقيل!',
+        restDrillEn: 'Heavy Bag camp complete!',
+        heavyBagPhase: 'burnout',
+      },
+    ],
+  },
+  {
+    id: 'camp-express-3r',
+    nameAr: 'جلسة الشادو السريعة (10 دقائق)',
+    nameEn: '10-Min Shadowboxing Express (3 Rounds)',
+    descAr: 'حصة مركزة سريعة بدون أدوات في أي مكان: شادو بوكس + كومبوهات + اسبارنج خفيف',
+    descEn: 'Zero-equipment express workout: Shadowboxing, Combos & AI Sparring',
+    level: 'beginner',
+    rounds: [
+      {
+        mode: 'shadow',
+        titleAr: 'الجولة 1: ملاكمة ظل وإيقاع',
+        titleEn: 'Round 1: Shadowboxing Rhythm',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 20 ثانية تفادي يمين ويسار سريع',
+        restDrillEn: 'Active Rest: 20s continuous slips left & right',
+      },
+      {
+        mode: 'combos',
+        titleAr: 'الجولة 2: سلاسل الكومبو التكتيكية',
+        titleEn: 'Round 2: Pro Combo Flows',
+        durationSec: 150,
+        restDrillAr: 'استراحة نشطة: 15 عدة قرفصاء سريعة',
+        restDrillEn: 'Active Rest: 15 fast squats',
+      },
+      {
+        mode: 'sparring',
+        titleAr: 'الجولة 3: تحدي الاسبارنج الختامي',
+        titleEn: 'Round 3: Final Sparring Challenge',
+        durationSec: 150,
+        restDrillAr: 'جلسة ممتازة! شارك بطاقة أدائك الآن',
+        restDrillEn: 'Awesome session! Check your Fighter Card',
+      },
+    ],
+  },
+];

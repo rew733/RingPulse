@@ -343,6 +343,10 @@ export class BoxingSceneEngine {
     this.focusMitts.triggerHit(side);
   }
 
+  public resetMittsToGuard() {
+    this.focusMitts.restGuard();
+  }
+
   public setHeavyBagPhaseColor(hex: number) {
     this.heavyBag.setPhaseColor(hex);
   }

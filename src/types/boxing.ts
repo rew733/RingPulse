@@ -163,6 +163,65 @@ export interface SessionRecord {
   hitsTaken: number;
   bestReactionMs: number | null;
   accuracy: number;
+  guardDrops?: number;
+  exactMatches?: number;
+  xpEarned?: number;
+  radar?: FighterRadarMetrics;
+}
+
+export type StickAudioMode = 'dodge' | 'strike' | 'silent';
+
+export type ShadowVoiceStyle = 'each_move' | 'combo_first';
+
+export type VoiceCalloutFormat = 'names' | 'numbers';
+
+export type PunchClass = 'straight' | 'hook' | 'uppercut';
+
+export type FighterStyleId = 'balanced' | 'tyson' | 'mayweather' | 'lomachenko';
+
+export type FighterTier = 'amateur' | 'contender' | 'pro' | 'champion' | 'legend';
+
+export interface FighterRadarMetrics {
+  speed: number;
+  reflex: number;
+  guard: number;
+  volume: number;
+  defense: number;
+  timing: number;
+  overall: number;
+}
+
+export interface FighterProfile {
+  xp: number;
+  tier: FighterTier;
+  dailyStreak: number;
+  lastTrainedDate: string | null;
+  totalSessions: number;
+  bestRoundStrikes: number;
+  bestRoundPace: number; // strikes per minute
+  bestReactionMs: number | null;
+  badges: string[];
+  lastRadar: FighterRadarMetrics | null;
+}
+
+export interface CampRoundSpec {
+  mode: TrainingMode;
+  titleAr: string;
+  titleEn: string;
+  durationSec: number;
+  restDrillAr: string;
+  restDrillEn: string;
+  heavyBagPhase?: HeavyBagPhase;
+}
+
+export interface StructuredCamp {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  descAr: string;
+  descEn: string;
+  level: 'beginner' | 'intermediate' | 'pro';
+  rounds: CampRoundSpec[];
 }
 
 export interface TrainingSettings {
@@ -180,11 +239,16 @@ export interface TrainingSettings {
   soundEnabled: boolean;
   voiceCoachEnabled: boolean;
   voiceCoachLang: VoiceCoachLang;
+  voiceCalloutFormat: VoiceCalloutFormat;
+  shadowVoiceStyle: ShadowVoiceStyle;
+  fighterStyle: FighterStyleId;
+  beatShadowEnabled: boolean;
+  guardAlertEnabled: boolean;
   audioOnlyMode: boolean;
   mirrorView: boolean;
   mittRepeatMode: 'varied' | 'repeat';
   stickSpeed: StickSpeedPreset;
-  stickAudioMode: 'silent' | 'voice';
+  stickAudioMode: StickAudioMode;
   stickComboMode: boolean;
   heavyBagSwitchSec: 0 | 20 | 30 | 45 | 60;
   drillEnabled: boolean;
@@ -201,6 +265,9 @@ export interface CameraTrackerState {
   guardStatus: 'high' | 'low' | 'unknown';
   fullBodyDetected: boolean;
   lastImpulseSide: 'left' | 'right' | null;
+  lastPunchType: PunchClass | null;
   lastImpulseTime: number;
   motionEnergy: number;
+  isRecordingReplay: boolean;
+  hasReplayClip: boolean;
 }

@@ -2,6 +2,7 @@ import { useState, type ChangeEvent } from 'react';
 import {
   Box,
   Check,
+  Download,
   Film,
   FolderPlus,
   Play,
@@ -29,6 +30,9 @@ interface FighterStudioPanelProps {
   packClips: Partial<Record<MoveId, MoveVideoClipInfo>>;
   onUploadMoveClip: (moveId: MoveId, file: File) => void;
   onDeleteMoveClip: (moveId: MoveId) => void;
+  onExportPack: () => void;
+  onImportPack: (file: File) => void;
+  packTransferStatus: string | null;
   customModelName: string | null;
   onUploadModel: (file: File) => void;
   onResetModel: () => void;
@@ -47,6 +51,9 @@ export function FighterStudioPanel({
   packClips,
   onUploadMoveClip,
   onDeleteMoveClip,
+  onExportPack,
+  onImportPack,
+  packTransferStatus,
   customModelName,
   onUploadModel,
   onResetModel,
@@ -247,6 +254,39 @@ export function FighterStudioPanel({
               <span>{lang === 'ar' ? 'إضافة حزمة' : 'New Pack'}</span>
             </button>
           </div>
+        </div>
+
+        {/* Export / Import Pack Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1118] border border-white/[0.06] rounded-xl px-3 py-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={onExportPack}
+              disabled={uploadedCount === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161B26] hover:bg-[#1E2534] disabled:opacity-40 border border-white/12 text-xs font-semibold text-white cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <span>{lang === 'ar' ? 'تصدير الحزمة (.rpbox)' : 'Export Pack (.rpbox)'}</span>
+            </button>
+
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161B26] hover:bg-[#1E2534] border border-white/12 text-xs font-semibold text-white cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>{lang === 'ar' ? 'استيراد حزمة ملاكم' : 'Import Pack'}</span>
+              <input
+                type="file"
+                accept=".rpbox,.json,application/json"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) onImportPack(f);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </label>
+          </div>
+          {packTransferStatus && (
+            <span className="text-[11px] font-semibold text-[#F59E0B]">{packTransferStatus}</span>
+          )}
         </div>
 
         {/* Completion Progress Bar */}

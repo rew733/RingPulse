@@ -186,3 +186,111 @@ export function revokePackClipUrls(clips: Partial<Record<MoveId, MoveVideoClipIn
     }
   });
 }
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const comma = res.indexOf(',');
+      resolve(comma >= 0 ? res.slice(comma + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function base64ToBlob(base64: string, mimeType: string): Blob {
+  const byteChars = atob(base64);
+  const bytes = new Uint8Array(byteChars.length);
+  for (let i = 0; i < byteChars.length; i++) {
+    bytes[i] = byteChars.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType || 'video/mp4' });
+}
+
+interface ExportedPackPayload {
+  format: 'ringpulse-video-pack-v1';
+  packName: string;
+  exportedAt: number;
+  clips: {
+    moveId: MoveId;
+    fileName: string;
+    mimeType: string;
+    dataBase64: string;
+  }[];
+}
+
+export async function exportFighterPackBundle(pack: FighterPack): Promise<{
+  blob: Blob;
+  clipCount: number;
+}> {
+  const db = await openDb();
+  const records: StoredClipRecord[] = await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_CLIPS, 'readonly');
+    const idx = tx.objectStore(STORE_CLIPS).index('byPack');
+    const req = idx.getAll(IDBKeyRange.only(pack.id));
+    req.onsuccess = () => resolve((req.result as StoredClipRecord[]) || []);
+    req.onerror = () => reject(req.error);
+  });
+
+  const clips: ExportedPackPayload['clips'] = [];
+  for (const rec of records) {
+    const dataBase64 = await blobToBase64(rec.blob);
+    clips.push({
+      moveId: rec.moveId,
+      fileName: rec.fileName,
+      mimeType: rec.mimeType || 'video/mp4',
+      dataBase64,
+    });
+  }
+
+  const payload: ExportedPackPayload = {
+    format: 'ringpulse-video-pack-v1',
+    packName: pack.name,
+    exportedAt: Date.now(),
+    clips,
+  };
+
+  return {
+    blob: new Blob([JSON.stringify(payload)], { type: 'application/json' }),
+    clipCount: clips.length,
+  };
+}
+
+export async function importFighterPackBundle(
+  file: File
+): Promise<{ pack: FighterPack; clipCount: number }> {
+  const text = await file.text();
+  const parsed = JSON.parse(text) as Partial<ExportedPackPayload>;
+  if (parsed.format !== 'ringpulse-video-pack-v1' || !Array.isArray(parsed.clips)) {
+    throw new Error('Invalid RingPulse fighter pack file');
+  }
+
+  const pack = await createFighterPack(parsed.packName || 'Imported Fighter Pack');
+  const db = await openDb();
+
+  let imported = 0;
+  for (const clip of parsed.clips) {
+    if (!clip.moveId || !clip.dataBase64) continue;
+    const blob = base64ToBlob(clip.dataBase64, clip.mimeType || 'video/mp4');
+    const record: StoredClipRecord = {
+      key: `${pack.id}::${clip.moveId}`,
+      packId: pack.id,
+      moveId: clip.moveId,
+      blob,
+      fileName: clip.fileName || `${clip.moveId}.mp4`,
+      mimeType: clip.mimeType || 'video/mp4',
+      updatedAt: Date.now(),
+    };
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_CLIPS, 'readwrite');
+      tx.objectStore(STORE_CLIPS).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    imported++;
+  }
+
+  return { pack, clipCount: imported };
+}

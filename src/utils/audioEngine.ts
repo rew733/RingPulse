@@ -1,4 +1,4 @@
-import type { Lang, VoiceCoachLang } from '../types/boxing';
+import type { Lang, MoveId, VoiceCalloutFormat, VoiceCoachLang } from '../types/boxing';
 
 interface QueuedUtterance {
   text: string;
@@ -27,27 +27,89 @@ declare global {
     AndroidTTS?: {
       speak: (text: string) => void;
       speakWithLang?: (text: string, langCode: string) => void;
+      speakWithFallback?: (text: string, langCode: string, fallbackEn: string) => void;
       setRate?: (rate: number) => void;
       stop?: () => void;
     };
   }
 }
 
+const MOVE_SPEECH_PHRASES: Record<Exclude<MoveId, 'idle'>, { ar: string; en: string }> = {
+  jab: { ar: 'جاب', en: 'Jab' },
+  cross: { ar: 'كروس', en: 'Cross' },
+  lead_hook: { ar: 'هوك أمامي', en: 'Left Hook' },
+  rear_hook: { ar: 'هوك خلفي', en: 'Right Hook' },
+  lead_uppercut: { ar: 'أبركت أمامي', en: 'Left Uppercut' },
+  rear_uppercut: { ar: 'أبركت خلفي', en: 'Right Uppercut' },
+  body_left: { ar: 'جسم يسار', en: 'Body Hook' },
+  body_right: { ar: 'جسم يمين', en: 'Body Cross' },
+  slip_left: { ar: 'انزلاق يسار', en: 'Slip Left' },
+  slip_right: { ar: 'انزلاق يمين', en: 'Slip Right' },
+  roll_left: { ar: 'دحرجة يسار', en: 'Roll Left' },
+  roll_right: { ar: 'دحرجة يمين', en: 'Roll Right' },
+  pull_back: { ar: 'سحب للخلف', en: 'Pull Back' },
+  step_in: { ar: 'خطوة دخول', en: 'Step In' },
+  step_back: { ar: 'خطوة للخلف', en: 'Step Back' },
+  pivot_left: { ar: 'دوران يسار', en: 'Pivot Left' },
+  pivot_right: { ar: 'دوران يمين', en: 'Pivot Right' },
+};
+
+const MOVE_NUMBER_PHRASES: Record<Exclude<MoveId, 'idle'>, { ar: string; en: string }> = {
+  jab: { ar: 'واحد', en: 'One' },
+  cross: { ar: 'اثنين', en: 'Two' },
+  lead_hook: { ar: 'ثلاثة', en: 'Three' },
+  rear_hook: { ar: 'أربعة', en: 'Four' },
+  lead_uppercut: { ar: 'خمسة', en: 'Five' },
+  rear_uppercut: { ar: 'ستة', en: 'Six' },
+  body_left: { ar: 'ثلاثة جسم', en: 'Three Body' },
+  body_right: { ar: 'اثنين جسم', en: 'Two Body' },
+  slip_left: { ar: 'سليب يسار', en: 'Slip Left' },
+  slip_right: { ar: 'سليب يمين', en: 'Slip Right' },
+  roll_left: { ar: 'رول يسار', en: 'Roll Left' },
+  roll_right: { ar: 'رول يمين', en: 'Roll Right' },
+  pull_back: { ar: 'بول', en: 'Pull' },
+  step_in: { ar: 'ادخل', en: 'In' },
+  step_back: { ar: 'اخرج', en: 'Out' },
+  pivot_left: { ar: 'بيفوت يسار', en: 'Pivot Left' },
+  pivot_right: { ar: 'بيفوت يمين', en: 'Pivot Right' },
+};
+
 class BoxingAudioEngine {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private cachedVoices: SpeechSynthesisVoice[] = [];
 
   private enabled = true;
   private voiceEnabled = true;
-  private speechRate = 1.0;
+  private calloutFormat: VoiceCalloutFormat = 'names';
+  private speechRate = 1.05;
 
   private ttsQueue: QueuedUtterance[] = [];
   private isSpeaking = false;
-  private lastSpokenAt = 0;
   private safetyTimer = 0;
   private queueTimer = 0;
 
-  /** Initializes or resumes Web Audio API AudioContext (works natively in Android WebView & Web) */
+  constructor() {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const loadVoices = () => {
+        try {
+          const list = window.speechSynthesis.getVoices();
+          if (list && list.length > 0) {
+            this.cachedVoices = list;
+          }
+        } catch {
+          // ignore
+        }
+      };
+      loadVoices();
+      try {
+        window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices);
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     try {
@@ -76,7 +138,6 @@ class BoxingAudioEngine {
     }
   }
 
-  /** Runs an audio synthesis routine safely even if AudioContext was just resumed on first tap */
   private runWithAudio(fn: (ctx: AudioContext, now: number) => void) {
     if (!this.enabled) return;
     const ctx = this.ensureContext();
@@ -86,7 +147,7 @@ class BoxingAudioEngine {
       try {
         fn(ctx, ctx.currentTime);
       } catch {
-        // ignore transient WebAudio scheduling errors
+        // ignore
       }
     };
 
@@ -100,7 +161,6 @@ class BoxingAudioEngine {
     }
   }
 
-  /** Unlock WebAudio and warm up voices on first user interaction */
   public unlock() {
     const ctx = this.ensureContext();
     if (ctx) {
@@ -116,7 +176,13 @@ class BoxingAudioEngine {
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        window.speechSynthesis.getVoices();
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        const voices = window.speechSynthesis.getVoices();
+        if (voices && voices.length > 0) {
+          this.cachedVoices = voices;
+        }
       } catch {
         // ignore
       }
@@ -134,8 +200,12 @@ class BoxingAudioEngine {
     }
   }
 
+  public setCalloutFormat(format: VoiceCalloutFormat) {
+    this.calloutFormat = format;
+  }
+
   public setRate(rate: number) {
-    this.speechRate = Math.max(0.65, Math.min(1.45, rate));
+    this.speechRate = Math.max(0.75, Math.min(1.5, rate * 1.05));
     try {
       window.AndroidTTS?.setRate?.(this.speechRate);
     } catch {
@@ -177,7 +247,6 @@ class BoxingAudioEngine {
     }
   }
 
-  /** Metallic multi-harmonic boxing ring bell (proven direct AudioContext oscillators) */
   public playBell(strikes: 1 | 3 = 1) {
     this.vibrate(strikes === 1 ? [140, 60, 140] : [110, 60, 110, 60, 110]);
     this.runWithAudio((ctx, now) => {
@@ -200,7 +269,6 @@ class BoxingAudioEngine {
     });
   }
 
-  /** 10-second wooden ring clapper warning */
   public playClapper() {
     this.vibrate([60, 40, 60]);
     this.runWithAudio((ctx, now) => {
@@ -220,7 +288,6 @@ class BoxingAudioEngine {
     });
   }
 
-  /** Crisp leather focus-mitt snap + low impact punch */
   public playMittPop() {
     this.vibrate(40);
     this.runWithAudio((ctx, now) => {
@@ -254,7 +321,6 @@ class BoxingAudioEngine {
     });
   }
 
-  /** Deep heavy-bag leather thud */
   public playBagThud() {
     this.vibrate(55);
     this.runWithAudio((ctx, now) => {
@@ -272,7 +338,6 @@ class BoxingAudioEngine {
     });
   }
 
-  /** Fast air-cut whoosh for shadowboxing punches and stick swings */
   public playWhoosh() {
     this.runWithAudio((ctx, now) => {
       if (!this.noiseBuffer) return;
@@ -286,7 +351,7 @@ class BoxingAudioEngine {
       filter.Q.value = 1.4;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.38, now + 0.07);
+      gain.gain.linearRampToValueAtTime(0.32, now + 0.07);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
       src.connect(filter);
       filter.connect(gain);
@@ -296,7 +361,6 @@ class BoxingAudioEngine {
     });
   }
 
-  /** Clean positive double chime for dodges, counters, and tactics reads */
   public playSuccessChime() {
     this.vibrate(30);
     this.runWithAudio((ctx, now) => {
@@ -316,7 +380,6 @@ class BoxingAudioEngine {
     });
   }
 
-  /** Low warning buzz for stick hits, feint mistakes, or low guard */
   public playMissThud() {
     this.vibrate([90, 45, 90]);
     this.runWithAudio((ctx, now) => {
@@ -334,34 +397,60 @@ class BoxingAudioEngine {
     });
   }
 
-  /** Instant synchronous test button (preserves user-gesture activation on Android & Web!) */
-  public testAudio(lang: Lang, voiceLang: VoiceCoachLang) {
+  /** Instant synchronous audio + spoken coach test */
+  public testAudio(_lang: Lang, voiceLang: VoiceCoachLang) {
     this.unlock();
     const prevEn = this.enabled;
     const prevVoice = this.voiceEnabled;
     this.enabled = true;
     this.voiceEnabled = true;
 
-    // Trigger both bell AND speech synchronously inside click handler
     this.playBell(1);
     this.speak(
-      'الصوت والجرس يعملان بنجاح! واحد، اثنان، هوك أمامي',
-      'Audio and bell active! One, two, lead hook!',
-      voiceLang || (lang === 'ar' ? 'ar' : 'en')
+      'جاب، كروس، هوك أمامي، انزلاق يمين!',
+      'Jab, Cross, Left Hook, Slip Right!',
+      voiceLang
     );
 
     this.enabled = prevEn;
     this.voiceEnabled = prevVoice;
   }
 
-  private pickVoice(langPrefix: string): SpeechSynthesisVoice | null {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  /** Crisp, immediate callout for a single boxing move synchronized with the boxer */
+  public speakMove(move: Exclude<MoveId, 'idle'>, voiceLang: VoiceCoachLang) {
+    const dict = this.calloutFormat === 'numbers' ? MOVE_NUMBER_PHRASES : MOVE_SPEECH_PHRASES;
+    const phrase = dict[move];
+    if (!phrase) return;
+    this.speak(phrase.ar, phrase.en, voiceLang, true);
+  }
+
+  /** Announce a full sequence in either names or fast boxing numbers (1-2-3-Slip-2) */
+  public speakCombo(moves: Exclude<MoveId, 'idle'>[], voiceLang: VoiceCoachLang) {
+    if (moves.length === 0) return;
+    const dict = this.calloutFormat === 'numbers' ? MOVE_NUMBER_PHRASES : MOVE_SPEECH_PHRASES;
+    const ar = moves.map((m) => dict[m]?.ar ?? m).join('، ');
+    const en = moves.map((m) => dict[m]?.en ?? m).join(', ');
+    this.speak(ar, en, voiceLang, false);
+  }
+
+  private getVoicesList(): SpeechSynthesisVoice[] {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
     try {
-      const voices = window.speechSynthesis.getVoices() || [];
-      return voices.find((v) => (v.lang || '').toLowerCase().startsWith(langPrefix)) || null;
+      const live = window.speechSynthesis.getVoices();
+      if (live && live.length > 0) {
+        this.cachedVoices = live;
+      }
     } catch {
-      return null;
+      // ignore
     }
+    return this.cachedVoices;
+  }
+
+  private pickVoice(langPrefix: string): SpeechSynthesisVoice | null {
+    const voices = this.getVoicesList();
+    if (voices.length === 0) return null;
+    const exact = voices.find((v) => (v.lang || '').toLowerCase().startsWith(langPrefix));
+    return exact || null;
   }
 
   private flushQueue() {
@@ -374,15 +463,25 @@ class BoxingAudioEngine {
       return;
     }
 
+    try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+    } catch {
+      // ignore
+    }
+
     this.isSpeaking = true;
     const utter = new SpeechSynthesisUtterance(next.text);
     utter.lang = next.lang;
-    utter.rate = Math.max(0.7, Math.min(1.35, this.speechRate));
+    utter.rate = Math.max(0.8, Math.min(1.45, this.speechRate));
     utter.pitch = 1.02;
     utter.volume = 1.0;
 
     const matchedVoice = this.pickVoice(next.lang.slice(0, 2));
-    if (matchedVoice) utter.voice = matchedVoice;
+    if (matchedVoice) {
+      utter.voice = matchedVoice;
+    }
 
     let finished = false;
     const done = () => {
@@ -390,13 +489,13 @@ class BoxingAudioEngine {
       finished = true;
       clearTimeout(this.safetyTimer);
       this.isSpeaking = false;
-      this.queueTimer = window.setTimeout(() => this.flushQueue(), 65);
+      this.queueTimer = window.setTimeout(() => this.flushQueue(), 45);
     };
 
     utter.onend = done;
     utter.onerror = done;
 
-    const safetyMs = Math.max(1400, next.text.length * 140);
+    const safetyMs = Math.max(1200, next.text.length * 115);
     this.safetyTimer = window.setTimeout(done, safetyMs);
 
     try {
@@ -407,16 +506,18 @@ class BoxingAudioEngine {
   }
 
   /**
-   * Priority 1: Native Android MainActivity JavascriptInterface `window.AndroidTTS`
-   * Priority 2: Capacitor TextToSpeech Plugin (if installed)
-   * Priority 3: Browser Web SpeechSynthesis with chunked Arabic/English queue
+   * Spoken Boxing Coach:
+   * 1) Native Android MainActivity JavascriptInterface `window.AndroidTTS`
+   * 2) Capacitor TextToSpeech Plugin (if present)
+   * 3) Browser SpeechSynthesis with smart English fallback if Arabic voice pack is missing
    */
-  public speak(textAr: string, textEn: string, voiceLang: VoiceCoachLang) {
+  public speak(
+    textAr: string,
+    textEn: string,
+    voiceLang: VoiceCoachLang,
+    snappy = false
+  ) {
     if (!this.voiceEnabled || typeof window === 'undefined') return;
-
-    const now = performance.now();
-    if (now - this.lastSpokenAt < 180 && this.ttsQueue.length > 1) return;
-    this.lastSpokenAt = now;
 
     const finalText =
       voiceLang === 'ar'
@@ -426,22 +527,24 @@ class BoxingAudioEngine {
         : `${textEn}. ${textAr}`;
     const primaryLang = voiceLang === 'en' ? 'en-US' : 'ar-SA';
 
-    // 1. Native Android MainActivity TTS Bridge (proven architecture from Boxing Coach Pro!)
+    // 1. Native Android APK TTS Bridge
     if (window.AndroidTTS && typeof window.AndroidTTS.speak === 'function') {
       try {
-        window.AndroidTTS.setRate?.(this.speechRate);
-        if (typeof window.AndroidTTS.speakWithLang === 'function') {
+        window.AndroidTTS.setRate?.(snappy ? Math.min(1.5, this.speechRate * 1.08) : this.speechRate);
+        if (typeof window.AndroidTTS.speakWithFallback === 'function') {
+          window.AndroidTTS.speakWithFallback(finalText, primaryLang, textEn);
+        } else if (typeof window.AndroidTTS.speakWithLang === 'function') {
           window.AndroidTTS.speakWithLang(finalText, primaryLang);
         } else {
           window.AndroidTTS.speak(finalText);
         }
         return;
       } catch {
-        // fall through to backup engines
+        // fall through
       }
     }
 
-    // 2. Capacitor native TTS plugin backup
+    // 2. Capacitor TTS plugin backup
     const capTts = window.Capacitor?.Plugins?.TextToSpeech;
     if (capTts?.speak) {
       capTts
@@ -457,11 +560,19 @@ class BoxingAudioEngine {
       return;
     }
 
-    // 3. Browser SpeechSynthesis with Android-safe chunk queue
+    // 3. Browser SpeechSynthesis with automatic English fallback when device lacks Arabic TTS voice
     if (!('speechSynthesis' in window)) return;
+
+    const voices = this.getVoicesList();
+    const hasArabicVoice = voices.length === 0 ? true : voices.some((v) => (v.lang || '').toLowerCase().startsWith('ar'));
 
     const segments: QueuedUtterance[] = [];
     const pushSplit = (phrase: string, langCode: string) => {
+      if (snappy) {
+        const clean = phrase.trim();
+        if (clean) segments.push({ text: clean, lang: langCode });
+        return;
+      }
       phrase
         .split(/[,،.!؟]+|\.\.+/)
         .map((s) => s.trim())
@@ -469,26 +580,35 @@ class BoxingAudioEngine {
         .forEach((part) => segments.push({ text: part, lang: langCode }));
     };
 
-    if (voiceLang === 'ar') {
-      pushSplit(textAr, 'ar-SA');
-    } else if (voiceLang === 'en') {
+    if (voiceLang === 'en') {
       pushSplit(textEn, 'en-US');
+    } else if (voiceLang === 'ar') {
+      if (hasArabicVoice) {
+        pushSplit(textAr, 'ar-SA');
+      } else {
+        // Never stay silent if browser has no Arabic voice installed!
+        pushSplit(textEn, 'en-US');
+      }
     } else {
       pushSplit(textEn, 'en-US');
-      pushSplit(textAr, 'ar-SA');
+      if (hasArabicVoice) {
+        pushSplit(textAr, 'ar-SA');
+      }
     }
 
     if (segments.length === 0) return;
 
-    this.ttsQueue = segments;
-    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-      try {
+    clearTimeout(this.safetyTimer);
+    clearTimeout(this.queueTimer);
+    try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
         window.speechSynthesis.cancel();
-      } catch {
-        // ignore
       }
-      this.isSpeaking = false;
+    } catch {
+      // ignore
     }
+    this.isSpeaking = false;
+    this.ttsQueue = segments;
     this.flushQueue();
   }
 }

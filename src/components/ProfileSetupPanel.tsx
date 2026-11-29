@@ -1,15 +1,20 @@
-import { BatteryCharging, Bell, Camera, Check, Globe, Volume2 } from 'lucide-react';
+import { BatteryCharging, Bell, Camera, Check, Flame, Globe, ShieldAlert, Trophy, Volume2 } from 'lucide-react';
 import type {
   ArenaTheme,
+  FighterProfile,
   SessionRecord,
   TrainingSettings,
+  VoiceCalloutFormat,
   VoiceCoachLang,
 } from '../types/boxing';
 import { BRAND_ASSETS } from '../data/boxingData';
+import { getTierMeta } from '../utils/fighterProfile';
 
 interface ProfileSetupPanelProps {
   settings: TrainingSettings;
   onUpdateSettings: (patch: Partial<TrainingSettings>) => void;
+  profile: FighterProfile;
+  onOpenFighterCard: () => void;
   history: SessionRecord[];
   onClearHistory: () => void;
   cameraActive: boolean;
@@ -21,6 +26,8 @@ interface ProfileSetupPanelProps {
 export function ProfileSetupPanel({
   settings,
   onUpdateSettings,
+  profile,
+  onOpenFighterCard,
   history,
   onClearHistory,
   cameraActive,
@@ -29,6 +36,7 @@ export function ProfileSetupPanel({
   onTestAudio,
 }: ProfileSetupPanelProps) {
   const { lang } = settings;
+  const tierMeta = getTierMeta(profile.tier);
 
   const totalStrikes = history.reduce((acc, r) => acc + r.strikes, 0);
   const totalSessions = history.length;
@@ -56,14 +64,53 @@ export function ProfileSetupPanel({
                 : 'Test bell & voice coach, customize rounds & ring environment, and track performance.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => onUpdateSettings({ lang: lang === 'ar' ? 'en' : 'ar' })}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#141923] hover:bg-[#1D2432] border border-white/12 text-xs font-semibold text-white cursor-pointer"
-          >
-            <Globe className="w-4 h-4 text-[#F59E0B]" />
-            <span>{lang === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={onOpenFighterCard}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-bold text-white cursor-pointer"
+            >
+              <Trophy className="w-4 h-4 text-[#FEF08A]" />
+              <span>
+                {lang === 'ar'
+                  ? `بطاقة الملاكم (${tierMeta.nameAr} • ${profile.xp} XP)`
+                  : `Fighter Card (${tierMeta.nameEn} • ${profile.xp} XP)`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ lang: lang === 'ar' ? 'en' : 'ar' })}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#141923] hover:bg-[#1D2432] border border-white/12 text-xs font-semibold text-white cursor-pointer"
+            >
+              <Globe className="w-4 h-4 text-[#F59E0B]" />
+              <span>{lang === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Streak & Rank Ribbon */}
+        <div className="mt-4 bg-[#121722] border border-white/[0.08] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span
+              className="px-2.5 py-1 rounded-lg text-xs font-bold text-[#090B0E]"
+              style={{ backgroundColor: tierMeta.color }}
+            >
+              {lang === 'ar' ? tierMeta.nameAr : tierMeta.nameEn}
+            </span>
+            <span className="text-xs font-mono-tabular font-bold text-white">
+              {profile.xp} XP
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#F59E0B]">
+              <Flame className="w-3.5 h-3.5" />
+              {lang === 'ar' ? `سلسلة ${profile.dailyStreak} أيام` : `${profile.dailyStreak}d Streak`}
+            </span>
+          </div>
+          <div className="text-xs text-[#94A3B8]">
+            {lang === 'ar'
+              ? `أفضل إيقاع: ${profile.bestRoundPace} لكمة/د • الشارات: ${profile.badges.length}`
+              : `Best Pace: ${profile.bestRoundPace} SPM • Badges: ${profile.badges.length}`}
+          </div>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
@@ -195,21 +242,92 @@ export function ProfileSetupPanel({
             </label>
 
             {settings.voiceCoachEnabled && (
-              <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">
-                <span>{lang === 'ar' ? 'لغة المدرب الصوتي' : 'Voice Language'}</span>
-                <select
-                  value={settings.voiceCoachLang}
-                  onChange={(e) =>
-                    onUpdateSettings({ voiceCoachLang: e.target.value as VoiceCoachLang })
-                  }
-                  className="bg-[#161B26] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                >
-                  <option value="ar">{lang === 'ar' ? 'العربية' : 'Arabic'}</option>
-                  <option value="en">{lang === 'ar' ? 'الإنجليزية' : 'English'}</option>
-                  <option value="both">{lang === 'ar' ? 'عربي + إنجليزي' : 'Bilingual'}</option>
-                </select>
-              </div>
+              <>
+                <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">
+                  <span>{lang === 'ar' ? 'لغة المدرب الصوتي' : 'Voice Language'}</span>
+                  <select
+                    value={settings.voiceCoachLang}
+                    onChange={(e) =>
+                      onUpdateSettings({ voiceCoachLang: e.target.value as VoiceCoachLang })
+                    }
+                    className="bg-[#161B26] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  >
+                    <option value="en">{lang === 'ar' ? 'الإنجليزية (موصى به)' : 'English (Recommended)'}</option>
+                    <option value="ar">{lang === 'ar' ? 'العربية' : 'Arabic'}</option>
+                    <option value="both">{lang === 'ar' ? 'إنجليزي + عربي' : 'Bilingual'}</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">
+                  <span>{lang === 'ar' ? 'أسلوب النطق في الحلبة والكومبو' : 'Shadowboxing Callout Style'}</span>
+                  <select
+                    value={settings.shadowVoiceStyle}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        shadowVoiceStyle: e.target.value as 'each_move' | 'combo_first',
+                      })
+                    }
+                    className="bg-[#161B26] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  >
+                    <option value="each_move">
+                      {lang === 'ar' ? 'نطق كل حركة لحظياً مع المجسم' : 'Call Each Move Live'}
+                    </option>
+                    <option value="combo_first">
+                      {lang === 'ar' ? 'قراءة الكومبو أولاً ثم التنفيذ' : 'Announce Full Combo First'}
+                    </option>
+                  </select>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">
+                  <span>{lang === 'ar' ? 'صيغة نداء اللكمات' : 'Callout Format'}</span>
+                  <select
+                    value={settings.voiceCalloutFormat}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        voiceCalloutFormat: e.target.value as VoiceCalloutFormat,
+                      })
+                    }
+                    className="bg-[#161B26] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  >
+                    <option value="names">
+                      {lang === 'ar' ? 'أسماء اللكمات (Jab / Cross)' : 'Punch Names (Jab / Cross)'}
+                    </option>
+                    <option value="numbers">
+                      {lang === 'ar' ? 'أرقام الحلبة السريعة (1-2-3-Slip-2)' : 'Fast Boxing Numbers (1-2-3)'}
+                    </option>
+                  </select>
+                </div>
+              </>
             )}
+
+            <label className="flex items-center justify-between text-xs text-[#E2E8F0] cursor-pointer">
+              <span className="inline-flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-[#EF4444]" />
+                {lang === 'ar'
+                  ? 'تنبيه هبوط الدفاع الحي بالكاميرا (Hands Up!)'
+                  : 'Live Camera Guard Drop Alert (Hands Up!)'}
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.guardAlertEnabled}
+                onChange={(e) => onUpdateSettings({ guardAlertEnabled: e.target.checked })}
+                className="accent-[#DC2626] w-4 h-4"
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-xs text-[#E2E8F0] cursor-pointer">
+              <span className="inline-flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[#F59E0B]" />
+                {lang === 'ar'
+                  ? 'وضع «تحدي ظلك» لمقارنة سرعتك بأفضل جولة'
+                  : 'Beat Your Shadow Live Pace Mode'}
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.beatShadowEnabled}
+                onChange={(e) => onUpdateSettings({ beatShadowEnabled: e.target.checked })}
+                className="accent-[#F59E0B] w-4 h-4"
+              />
+            </label>
 
             <label className="flex items-center justify-between text-xs text-[#E2E8F0] cursor-pointer">
               <span className="inline-flex items-center gap-2">
