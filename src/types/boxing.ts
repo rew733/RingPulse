@@ -1,15 +1,19 @@
 export type Lang = 'ar' | 'en';
 
+export type VoiceCoachLang = 'ar' | 'en' | 'both';
+
 export type MainSection = 'arena' | 'reflex' | 'lab' | 'profile';
 
 export type ArenaSubMode = 'shadow' | 'mitts' | 'heavybag';
 
-export type ReflexSubMode = 'sticks' | 'counter' | 'tactics';
+export type ReflexSubMode = 'sparring' | 'headfoot' | 'sticks' | 'counter' | 'tactics';
 
 export type TrainingMode =
   | 'shadow'
   | 'mitts'
   | 'heavybag'
+  | 'sparring'
+  | 'headfoot'
   | 'sticks'
   | 'counter'
   | 'tactics'
@@ -26,6 +30,8 @@ export type CameraPreset = 'front' | 'corner' | 'pov' | 'side';
 export type TacticsArchetype = 'pressure' | 'counter' | 'outboxer';
 
 export type HeavyBagPhase = 'power' | 'speed' | 'volume' | 'burnout';
+
+export type HeadFootFocus = 'both' | 'head' | 'foot';
 
 export type MoveCategory = 'punch' | 'body' | 'defense' | 'footwork';
 
@@ -44,6 +50,8 @@ export type MoveId =
   | 'roll_left'
   | 'roll_right'
   | 'pull_back'
+  | 'step_in'
+  | 'step_back'
   | 'pivot_left'
   | 'pivot_right';
 
@@ -88,6 +96,24 @@ export interface ActiveStickAttack {
   spawnedAt: number;
 }
 
+export interface SparringHudState {
+  playerHp: number;
+  opponentHp: number;
+  score: number;
+  phase: 'idle' | 'guard' | 'telegraph' | 'counter_window' | 'opponent_dodged';
+  incomingAttack: StickAttackType | null;
+  statusAr: string;
+  statusEn: string;
+}
+
+export interface HeadFootHudState {
+  activeMove: Exclude<MoveId, 'idle'> | null;
+  successCount: number;
+  streak: number;
+  points: number;
+  resolved: boolean;
+}
+
 export interface SessionRecord {
   id: string;
   dateIso: string;
@@ -112,6 +138,9 @@ export interface TrainingSettings {
   tempoSpeed: number; // 0.35 to 1.35
   soundEnabled: boolean;
   voiceCoachEnabled: boolean;
+  voiceCoachLang: VoiceCoachLang;
+  audioOnlyMode: boolean;
+  mirrorView: boolean;
 }
 
 export interface CameraTrackerState {

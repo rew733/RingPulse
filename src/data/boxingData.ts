@@ -1,8 +1,20 @@
-import type { ArenaTheme, BoxingMove, ComboDefinition, HeavyBagPhase, MoveId, TacticsArchetype } from '../types/boxing';
+import logoImg from '../assets/images/ringpulse_brand_mark_1795936249386.jpg';
+import cameraGuideImg from '../assets/images/guide_camera_stance_1795936251613.jpg';
+import championshipImg from '../assets/images/arena_championship_ring_1795936247993.jpg';
+import darkGymImg from '../assets/images/arena_dark_gym_1795936250495.jpg';
+import sunriseImg from '../assets/images/arena_sunrise_studio_1795936252826.jpg';
+import type {
+  ArenaTheme,
+  BoxingMove,
+  ComboDefinition,
+  HeavyBagPhase,
+  MoveId,
+  TacticsArchetype,
+} from '../types/boxing';
 
 export const BRAND_ASSETS = {
-  logo: '/src/assets/images/ringpulse_brand_mark_1795936249386.jpg',
-  cameraGuide: '/src/assets/images/guide_camera_stance_1795936251613.jpg',
+  logo: logoImg,
+  cameraGuide: cameraGuideImg,
   arenas: {
     championship: {
       id: 'championship' as ArenaTheme,
@@ -10,7 +22,7 @@ export const BRAND_ASSETS = {
       nameEn: 'Championship Ring',
       subtitleAr: 'إضاءة استادات احترافية وضباب درامي',
       subtitleEn: 'Overhead stadium beams & fight-night focus',
-      image: '/src/assets/images/arena_championship_ring_1795936247993.jpg',
+      image: championshipImg,
       fogColor: 0x070a0f,
       keyColor: 0xfff3e0,
       rimColor: 0xdc2626,
@@ -23,7 +35,7 @@ export const BRAND_ASSETS = {
       nameEn: 'Underground Gym',
       subtitleAr: 'جدران طوب وإضاءة تنغستن دافئة',
       subtitleEn: 'Raw weathered brick & tungsten pendant glow',
-      image: '/src/assets/images/arena_dark_gym_1795936250495.jpg',
+      image: darkGymImg,
       fogColor: 0x0c0907,
       keyColor: 0xffd194,
       rimColor: 0xea580c,
@@ -36,7 +48,7 @@ export const BRAND_ASSETS = {
       nameEn: 'Sunrise Studio',
       subtitleAr: 'إطلالة بانورامية وضوء صباحي ذهبي',
       subtitleEn: 'Golden-hour skyline & architectural slate floor',
-      image: '/src/assets/images/arena_sunrise_studio_1795936252826.jpg',
+      image: sunriseImg,
       fogColor: 0x131110,
       keyColor: 0xffe4b5,
       rimColor: 0xf59e0b,
@@ -136,7 +148,7 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
   slip_left: {
     id: 'slip_left',
     code: 'SL',
-    nameAr: 'تفادي يسار',
+    nameAr: 'انزلاق يسار',
     nameEn: 'Slip Left',
     category: 'defense',
     durationMs: 460,
@@ -147,7 +159,7 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
   slip_right: {
     id: 'slip_right',
     code: 'SR',
-    nameAr: 'تفادي يمين',
+    nameAr: 'انزلاق يمين',
     nameEn: 'Slip Right',
     category: 'defense',
     durationMs: 460,
@@ -180,11 +192,32 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
     id: 'pull_back',
     code: 'PB',
     nameAr: 'سحب للخلف',
-    nameEn: 'Pull Counter',
+    nameEn: 'Pull Back',
     category: 'defense',
     durationMs: 480,
     tipAr: 'اسحب الجذع العلوي للخلف مع ثبات القدم الأمامية لإفشال اللكمة والرد بكروس.',
     tipEn: 'Lean back from the hips while staying balanced to make the shot miss by inches.',
+    keyHint: 'W',
+  },
+  step_in: {
+    id: 'step_in',
+    code: 'SI',
+    nameAr: 'خطوة دخول',
+    nameEn: 'Step In',
+    category: 'footwork',
+    durationMs: 460,
+    tipAr: 'تقدم بالقدم الأمامية أولاً ثم الخلفية مع الحفاظ على عرض الوقفة وتوازن الذقن.',
+    tipEn: 'Drive off the rear foot and advance smoothly without crossing your feet.',
+  },
+  step_back: {
+    id: 'step_back',
+    code: 'SB',
+    nameAr: 'خطوة تراجع',
+    nameEn: 'Step Back',
+    category: 'footwork',
+    durationMs: 460,
+    tipAr: 'ارجع بالقدم الخلفية أولاً لتخرج من مدى الخصم مع جاهزية الرد الفوري.',
+    tipEn: 'Push off the lead foot first to exit range while keeping your base ready to fire.',
   },
   pivot_left: {
     id: 'pivot_left',
@@ -210,6 +243,20 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
 
 export const MOVE_LIST: BoxingMove[] = Object.values(BOXING_MOVES);
 
+export const HEAD_DRILL_MOVES: Exclude<MoveId, 'idle'>[] = [
+  'slip_left',
+  'slip_right',
+  'roll_left',
+  'pull_back',
+];
+
+export const FOOT_DRILL_MOVES: Exclude<MoveId, 'idle'>[] = [
+  'step_in',
+  'step_back',
+  'pivot_left',
+  'pivot_right',
+];
+
 export const PRESET_COMBOS: ComboDefinition[] = [
   {
     id: 'classic-1-2',
@@ -221,7 +268,7 @@ export const PRESET_COMBOS: ComboDefinition[] = [
   },
   {
     id: 'double-jab-cross',
-    nameAr: 'دبل جاب وكروس',
+    nameAr: 'دبل جاب وكروس 1-1-2',
     nameEn: 'Double Jab Cross',
     level: 'beginner',
     moves: ['jab', 'jab', 'cross'],
@@ -236,8 +283,24 @@ export const PRESET_COMBOS: ComboDefinition[] = [
     archetype: 'pressure',
   },
   {
+    id: 'four-piece-1-2-3-2',
+    nameAr: 'الرباعية السريعة 1-2-3-2',
+    nameEn: 'Four-Piece 1-2-3-2',
+    level: 'beginner',
+    moves: ['jab', 'cross', 'lead_hook', 'cross'],
+    archetype: 'pressure',
+  },
+  {
+    id: 'jab-step-in-cross',
+    nameAr: 'دخول سريع وجاب كروس',
+    nameEn: 'Step-In Jab Cross',
+    level: 'beginner',
+    moves: ['step_in', 'jab', 'cross', 'step_back'],
+    archetype: 'outboxer',
+  },
+  {
     id: 'slip-counter-2-3',
-    nameAr: 'تفادي ورد سريع',
+    nameAr: 'تفادي ورد سريع SR-2-3-2',
     nameEn: 'Slip & Rip Counter',
     level: 'intermediate',
     moves: ['slip_right', 'cross', 'lead_hook', 'cross'],
@@ -252,11 +315,35 @@ export const PRESET_COMBOS: ComboDefinition[] = [
     archetype: 'pressure',
   },
   {
+    id: 'liver-shot-special',
+    nameAr: 'ضربة الكبد الكلاسيكية',
+    nameEn: 'Liver Shot Special',
+    level: 'intermediate',
+    moves: ['jab', 'cross', 'body_left', 'rear_hook'],
+    archetype: 'pressure',
+  },
+  {
     id: 'uppercut-chain',
     nameAr: 'سلسلة الأبركت القاضية',
     nameEn: 'Inside Uppercut Chain',
     level: 'intermediate',
     moves: ['jab', 'rear_uppercut', 'lead_hook', 'cross'],
+    archetype: 'pressure',
+  },
+  {
+    id: 'roll-and-fire',
+    nameAr: 'دحرجة تحت الهوك ورد مزدوج',
+    nameEn: 'Roll Under & Fire',
+    level: 'intermediate',
+    moves: ['roll_left', 'lead_hook', 'cross', 'pivot_left'],
+    archetype: 'counter',
+  },
+  {
+    id: 'double-hook-trap',
+    nameAr: 'فخ الهوك المزدوج جسم-رأس',
+    nameEn: 'Double Hook High-Low',
+    level: 'intermediate',
+    moves: ['jab', 'body_left', 'lead_hook', 'cross'],
     archetype: 'pressure',
   },
   {
@@ -282,6 +369,22 @@ export const PRESET_COMBOS: ComboDefinition[] = [
     level: 'pro',
     moves: ['jab', 'cross', 'slip_left', 'jab', 'pivot_left', 'cross'],
     archetype: 'outboxer',
+  },
+  {
+    id: 'counter-check-hook',
+    nameAr: 'هوك إيقاف ودوران خارجي',
+    nameEn: 'Check Hook Escape',
+    level: 'pro',
+    moves: ['step_back', 'lead_hook', 'pivot_right', 'cross', 'lead_hook'],
+    archetype: 'counter',
+  },
+  {
+    id: 'championship-six',
+    nameAr: 'عاصفة البطولة السداسية',
+    nameEn: 'Championship Six-Piece',
+    level: 'pro',
+    moves: ['jab', 'cross', 'lead_uppercut', 'rear_hook', 'body_left', 'cross'],
+    archetype: 'pressure',
   },
 ];
 

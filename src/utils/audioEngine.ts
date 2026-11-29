@@ -1,9 +1,28 @@
-import type { Lang } from '../types/boxing';
+import type { VoiceCoachLang } from '../types/boxing';
+
+interface QueuedUtterance {
+  text: string;
+  lang: string;
+}
+
+declare global {
+  interface Window {
+    AndroidTTS?: {
+      speak: (text: string) => void;
+      setRate?: (rate: number) => void;
+    };
+  }
+}
 
 class BoxingAudioEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private voiceEnabled = true;
+  private ttsQueue: QueuedUtterance[] = [];
+  private isSpeaking = false;
+  private lastSpokenAt = 0;
+  private safetyTimer = 0;
+  private queueTimer = 0;
 
   private ensureContext(): AudioContext | null {
     if (!this.enabled) return null;
@@ -21,14 +40,43 @@ class BoxingAudioEngine {
     return this.ctx;
   }
 
+  /** Unlock WebAudio cleanly on first user tap (required for Android WebView & iOS) */
+  public unlock() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignore unlock errors
+    }
+  }
+
   public setEnabled(enabled: boolean) {
     this.enabled = enabled;
   }
 
   public setVoiceEnabled(enabled: boolean) {
     this.voiceEnabled = enabled;
-    if (!enabled && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (!enabled) {
+      this.stopSpeech();
+    }
+  }
+
+  public stopSpeech() {
+    this.ttsQueue = [];
+    this.isSpeaking = false;
+    clearTimeout(this.safetyTimer);
+    clearTimeout(this.queueTimer);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
     }
   }
 
@@ -91,7 +139,6 @@ class BoxingAudioEngine {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // Noise burst through bandpass for leather snap
     const bufferSize = Math.floor(ctx.sampleRate * 0.09);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -116,7 +163,6 @@ class BoxingAudioEngine {
     nGain.connect(ctx.destination);
     noise.start(now);
 
-    // Punchy body thump
     const osc = ctx.createOscillator();
     const oGain = ctx.createGain();
     osc.type = 'sine';
@@ -150,7 +196,6 @@ class BoxingAudioEngine {
     osc.start(now);
     osc.stop(now + 0.23);
 
-    // Subtle leather slap transient
     const bufferSize = Math.floor(ctx.sampleRate * 0.06);
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -171,7 +216,7 @@ class BoxingAudioEngine {
     noise.start(now);
   }
 
-  /** Stick thrust air whoosh */
+  /** Stick / punch air whoosh */
   public playWhoosh() {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -243,22 +288,104 @@ class BoxingAudioEngine {
     osc.stop(now + 0.19);
   }
 
-  /** Spoken voice coach cue */
-  public speak(text: string, lang: Lang) {
-    if (!this.voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  private pickVoice(langPrefix: string): SpeechSynthesisVoice | null {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    try {
+      const voices = window.speechSynthesis.getVoices() || [];
+      return voices.find((v) => (v.lang || '').toLowerCase().startsWith(langPrefix)) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private flushQueue() {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (this.isSpeaking || this.ttsQueue.length === 0) return;
+
+    const next = this.ttsQueue.shift();
+    if (!next || !next.text) {
+      this.flushQueue();
       return;
     }
+
+    this.isSpeaking = true;
+    const utter = new SpeechSynthesisUtterance(next.text);
+    utter.lang = next.lang;
+    utter.rate = next.lang.startsWith('ar') ? 1.05 : 1.12;
+    utter.pitch = 0.98;
+    utter.volume = 0.95;
+
+    const matchedVoice = this.pickVoice(next.lang.slice(0, 2));
+    if (matchedVoice) utter.voice = matchedVoice;
+
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(this.safetyTimer);
+      this.isSpeaking = false;
+      this.queueTimer = window.setTimeout(() => this.flushQueue(), 65);
+    };
+
+    utter.onend = done;
+    utter.onerror = done;
+
+    // Android WebView safety fallback when speechSynthesis fails to fire onend
+    const safetyMs = Math.max(1400, next.text.length * 130);
+    this.safetyTimer = window.setTimeout(done, safetyMs);
+
     try {
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang === 'ar' ? 'ar-SA' : 'en-US';
-      utter.rate = lang === 'ar' ? 1.12 : 1.18;
-      utter.pitch = 0.96;
-      utter.volume = 0.9;
       window.speechSynthesis.speak(utter);
     } catch {
-      // Ignore synthesis errors in restricted contexts
+      done();
     }
+  }
+
+  /** Android-safe segmented spoken voice coach callout */
+  public speak(textAr: string, textEn: string, voiceLang: VoiceCoachLang) {
+    if (!this.voiceEnabled || typeof window === 'undefined') return;
+
+    const now = performance.now();
+    if (now - this.lastSpokenAt < 180 && this.ttsQueue.length > 1) return;
+    this.lastSpokenAt = now;
+
+    // Native Android bridge support if present in APK WebView
+    if (window.AndroidTTS?.speak) {
+      const combined =
+        voiceLang === 'ar'
+          ? textAr
+          : voiceLang === 'en'
+          ? textEn
+          : `${textEn}. ${textAr}`;
+      window.AndroidTTS.speak(combined);
+      return;
+    }
+
+    if (!('speechSynthesis' in window)) return;
+
+    const segments: QueuedUtterance[] = [];
+    const pushSplit = (phrase: string, langCode: string) => {
+      phrase
+        .split(/[,،.!؟]+|\.\.+/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .forEach((part) => segments.push({ text: part, lang: langCode }));
+    };
+
+    if (voiceLang === 'ar') {
+      pushSplit(textAr, 'ar-SA');
+    } else if (voiceLang === 'en') {
+      pushSplit(textEn, 'en-US');
+    } else {
+      pushSplit(textEn, 'en-US');
+      pushSplit(textAr, 'ar-SA');
+    }
+
+    if (segments.length === 0) return;
+
+    this.stopSpeech();
+    this.ttsQueue = segments;
+    this.flushQueue();
   }
 }
 

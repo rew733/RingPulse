@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import type {
   ArenaTheme,
   BoxerSkin,
@@ -18,7 +19,7 @@ import { BoxingRingStage, FocusMitts3D, HeavyBag3D, SparringSticks3D } from './T
 const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
   front: { pos: [0, 1.56, 3.15], target: [0, 1.24, 0] },
   corner: { pos: [2.25, 1.65, 2.35], target: [0, 1.18, 0] },
-  pov: { pos: [0, 1.54, 2.38], target: [0, 1.38, 0.7] },
+  pov: { pos: [0, 1.54, 2.28], target: [0, 1.36, 0.55] },
   side: { pos: [-2.65, 1.48, 0.85], target: [0, 1.2, 0.2] },
 };
 
@@ -43,12 +44,14 @@ export class BoxingSceneEngine {
   private isSoftwareGl: boolean;
   private frameId = 0;
   private disposed = false;
+  private renderPaused = false;
 
   // Lighting rig
   private keyLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private envTexture: THREE.Texture;
+  private baseRimColor = 0xdc2626;
 
   // 3D Actors & Props
   private ringStage: BoxingRingStage;
@@ -57,9 +60,15 @@ export class BoxingSceneEngine {
   private heavyBag: HeavyBag3D;
   private sparringSticks: SparringSticks3D;
 
-  // Optional custom uploaded GLB model
+  // Optional custom uploaded GLB or FBX model + procedural torque impulse
   private customModel: THREE.Group | null = null;
   private customMixer: THREE.AnimationMixer | null = null;
+  private customTorqueImpulse = 0;
+  private customTorqueDir = 1;
+  private customBaseZ = 0;
+
+  // Mirror view toggle
+  private mirrorView = false;
 
   // Camera damping transition
   private transitioningCamera = false;
@@ -96,7 +105,7 @@ export class BoxingSceneEngine {
 
     container.appendChild(this.renderer.domElement);
 
-    // 3. Scene + Studio PMREM RoomEnvironment (mandatory PBR reflections!)
+    // 3. Scene + Studio PMREM RoomEnvironment (mandatory PBR reflections)
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x070a0f, 0.085);
 
@@ -120,11 +129,10 @@ export class BoxingSceneEngine {
     this.controls.minPolarAngle = 0.45;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.addEventListener('start', () => {
-      // Cancel scripted transition immediately when user orbits manually
       this.transitioningCamera = false;
     });
 
-    // 5. Three-Point Championship Lighting Rig (Warm Key, Cool Hemi Fill, Crimson/Gold Rim)
+    // 5. Three-Point Championship Lighting Rig
     this.hemiLight = new THREE.HemisphereLight(0x94a3b8, 0x18181b, 0.72);
     this.scene.add(this.hemiLight);
 
@@ -143,7 +151,7 @@ export class BoxingSceneEngine {
     this.keyLight.shadow.normalBias = 0.02;
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xdc2626, 1.35);
+    this.rimLight = new THREE.DirectionalLight(this.baseRimColor, 1.35);
     this.rimLight.position.set(-2.6, 2.8, -2.5);
     this.scene.add(this.rimLight);
 
@@ -168,7 +176,6 @@ export class BoxingSceneEngine {
       this.renderer.compile(this.scene, this.camera);
     }
 
-    // Attach pointer interaction for directly tapping 3D mitts / heavy bag
     this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
     window.addEventListener('resize', this.handleResize);
@@ -217,6 +224,7 @@ export class BoxingSceneEngine {
   public setArenaTheme(theme: ArenaTheme) {
     const cfg = BRAND_ASSETS.arenas[theme];
     if (!cfg) return;
+    this.baseRimColor = cfg.rimColor;
     this.scene.fog = new THREE.FogExp2(cfg.fogColor, 0.082);
     this.keyLight.color.setHex(cfg.keyColor);
     this.rimLight.color.setHex(cfg.rimColor);
@@ -236,6 +244,41 @@ export class BoxingSceneEngine {
     this.boxer.setSpeed(speed);
   }
 
+  public setMirrorView(mirrored: boolean) {
+    this.mirrorView = mirrored;
+    this.renderer.domElement.style.transform = mirrored ? 'scaleX(-1)' : '';
+  }
+
+  /** Battery-saver Audio-Only Mode: pauses WebGL loop without losing context */
+  public setAudioOnlyMode(paused: boolean) {
+    if (this.renderPaused === paused) return;
+    this.renderPaused = paused;
+    if (paused) {
+      cancelAnimationFrame(this.frameId);
+      clearTimeout(this.frameId);
+    } else if (!this.disposed) {
+      this.clock.getDelta();
+      this.startLoop();
+    }
+  }
+
+  /** Dynamic rim-light cue for Live AI Sparring combat phases */
+  public setSparringVisualState(state: 'idle' | 'telegraph' | 'counter' | 'hit') {
+    if (state === 'telegraph') {
+      this.rimLight.color.setHex(0xef4444);
+      this.rimLight.intensity = 2.4;
+    } else if (state === 'counter') {
+      this.rimLight.color.setHex(0x10b981);
+      this.rimLight.intensity = 2.2;
+    } else if (state === 'hit') {
+      this.rimLight.color.setHex(0xf59e0b);
+      this.rimLight.intensity = 2.6;
+    } else {
+      this.rimLight.color.setHex(this.baseRimColor);
+      this.rimLight.intensity = 1.35;
+    }
+  }
+
   public setCameraPreset(preset: CameraPreset) {
     const cfg = CAMERA_PRESETS[preset];
     _camGoalPos.set(...cfg.pos);
@@ -252,25 +295,37 @@ export class BoxingSceneEngine {
     this.heavyBag.group.visible = showBag;
     this.sparringSticks.group.visible = showSticks;
 
-    // Position boxer naturally depending on prop presence
+    if (mode !== 'sparring') {
+      this.setSparringVisualState('idle');
+    }
+
     if (showBag) {
+      this.customBaseZ = -0.35;
       this.boxer.root.visible = !this.customModel;
       this.boxer.root.position.set(0, 0, -0.35);
-      if (this.customModel) this.customModel.position.set(0, 0, -0.35);
+      if (this.customModel) this.customModel.position.z = -0.35;
     } else if (showMitts || showSticks) {
-      // Keep boxer as subtle coach silhouette behind mitts/sticks
+      this.customBaseZ = -0.15;
       this.boxer.root.visible = !this.customModel;
       this.boxer.root.position.set(0, 0, -0.15);
-      if (this.customModel) this.customModel.position.set(0, 0, -0.15);
+      if (this.customModel) this.customModel.position.z = -0.15;
     } else {
+      this.customBaseZ = 0;
       this.boxer.root.visible = !this.customModel;
       this.boxer.root.position.set(0, 0, 0);
-      if (this.customModel) this.customModel.position.set(0, 0, 0);
+      if (this.customModel) this.customModel.position.z = 0;
     }
   }
 
   public triggerMove(move: MoveId) {
     this.boxer.triggerMove(move);
+    if (this.customModel && move !== 'idle') {
+      this.customTorqueImpulse = 1.0;
+      this.customTorqueDir =
+        move === 'jab' || move === 'lead_hook' || move === 'slip_left' || move === 'pivot_left'
+          ? 1
+          : -1;
+    }
   }
 
   public setMittPrompt(move: Exclude<MoveId, 'idle'>, label: string, side: 'left' | 'right') {
@@ -289,16 +344,31 @@ export class BoxingSceneEngine {
     this.sparringSticks.setAttack(type, progress);
   }
 
-  /** Optional custom GLB fighter loader */
-  public async loadCustomGlb(file: File): Promise<string> {
+  /** Supports custom .fbx (Mixamo/Blender), .glb, and .gltf fighter models */
+  public async loadCustomModel(file: File): Promise<string> {
     const url = URL.createObjectURL(file);
-    const loader = new GLTFLoader();
-    try {
-      const gltf = await loader.loadAsync(url);
-      this.clearCustomGlb();
+    const lowerName = file.name.toLowerCase();
+    const isFbx = lowerName.endsWith('.fbx');
 
-      const model = gltf.scene;
-      // Auto-scale to 1.82m athletic fighter height & ground feet to y=0
+    try {
+      let model: THREE.Group;
+      let animations: THREE.AnimationClip[] = [];
+
+      if (isFbx) {
+        const fbxLoader = new FBXLoader();
+        const fbxObj = await fbxLoader.loadAsync(url);
+        model = fbxObj;
+        animations = fbxObj.animations || [];
+      } else {
+        const gltfLoader = new GLTFLoader();
+        const gltf = await gltfLoader.loadAsync(url);
+        model = gltf.scene;
+        animations = gltf.animations || [];
+      }
+
+      this.clearCustomModel();
+
+      // Auto-scale to 1.82m athletic fighter height & ground feet flush to y=0
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
       box.getSize(size);
@@ -309,13 +379,14 @@ export class BoxingSceneEngine {
       const center = new THREE.Vector3();
       boxScaled.getCenter(center);
       model.position.x -= center.x;
-      model.position.z -= center.z;
+      model.position.z = this.customBaseZ - center.z;
       model.position.y -= boxScaled.min.y;
 
       model.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
-          obj.castShadow = !this.isSoftwareGl;
-          obj.receiveShadow = true;
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = !this.isSoftwareGl;
+          mesh.receiveShadow = true;
         }
       });
 
@@ -323,9 +394,9 @@ export class BoxingSceneEngine {
       this.scene.add(model);
       this.boxer.root.visible = false;
 
-      if (gltf.animations.length > 0) {
+      if (animations.length > 0) {
         this.customMixer = new THREE.AnimationMixer(model);
-        const action = this.customMixer.clipAction(gltf.animations[0]);
+        const action = this.customMixer.clipAction(animations[0]);
         action.play();
       }
       return file.name;
@@ -334,7 +405,11 @@ export class BoxingSceneEngine {
     }
   }
 
-  public clearCustomGlb() {
+  public loadCustomGlb(file: File): Promise<string> {
+    return this.loadCustomModel(file);
+  }
+
+  public clearCustomModel() {
     if (this.customModel) {
       this.scene.remove(this.customModel);
       this.customModel = null;
@@ -346,12 +421,16 @@ export class BoxingSceneEngine {
     this.boxer.root.visible = true;
   }
 
+  public clearCustomGlb() {
+    this.clearCustomModel();
+  }
+
   private afterDraw(cb: () => void) {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const sync = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
     const poll = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.renderPaused) return;
       const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
       if (state === gl.UNSIGNALED) {
         this.frameId = window.setTimeout(poll, 5);
@@ -365,13 +444,12 @@ export class BoxingSceneEngine {
 
   private startLoop() {
     const tick = () => {
-      if (this.disposed) return;
+      if (this.disposed || this.renderPaused) return;
       const delta = this.clock.getDelta();
       const elapsed = this.clock.elapsedTime;
+      const dt = Math.min(delta, 0.05);
 
-      // Smooth damped camera preset transitions
       if (this.transitioningCamera) {
-        const dt = Math.min(delta, 0.05);
         this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camGoalPos.x, 7, dt);
         this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camGoalPos.y, 7, dt);
         this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camGoalPos.z, 7, dt);
@@ -393,7 +471,14 @@ export class BoxingSceneEngine {
       this.focusMitts.update(delta, elapsed);
       this.heavyBag.update(delta);
       this.sparringSticks.update(delta, elapsed);
-      this.customMixer?.update(delta);
+
+      if (this.customModel) {
+        this.customMixer?.update(delta);
+        // Subtle procedural torque impulse & fighter bounce for static FBX/GLB models
+        this.customTorqueImpulse = THREE.MathUtils.damp(this.customTorqueImpulse, 0, 8, dt);
+        this.customModel.rotation.y = this.customTorqueImpulse * 0.32 * this.customTorqueDir;
+        this.customModel.position.z = this.customBaseZ + this.customTorqueImpulse * 0.14;
+      }
 
       this.renderer.render(this.scene, this.camera);
 
@@ -413,6 +498,7 @@ export class BoxingSceneEngine {
 
   public dispose() {
     this.disposed = true;
+    this.renderPaused = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
 
@@ -420,7 +506,7 @@ export class BoxingSceneEngine {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     window.removeEventListener('resize', this.handleResize);
 
-    this.clearCustomGlb();
+    this.clearCustomModel();
     this.boxer.dispose();
     this.ringStage.dispose();
     this.focusMitts.dispose();

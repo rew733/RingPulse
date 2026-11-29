@@ -760,6 +760,21 @@ export class BoxerRig {
           p.headPitch -= k * 0.12;
           break;
 
+        case 'step_in':
+          p.rootZ += k * 0.28;
+          p.pelvisY -= Math.sin(progress * Math.PI) * 0.06;
+          p.leftKnee += k * 0.16;
+          p.rightKnee += k * 0.12;
+          p.torsoPitch += k * 0.08;
+          break;
+
+        case 'step_back':
+          p.rootZ -= k * 0.28;
+          p.pelvisY -= Math.sin(progress * Math.PI) * 0.05;
+          p.rightKnee += k * 0.18;
+          p.torsoPitch -= k * 0.06;
+          break;
+
         case 'pivot_left':
           p.rootYaw += k * 0.65;
           p.rootX += k * 0.18;

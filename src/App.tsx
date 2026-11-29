@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Brain, Flame, FlaskConical, Settings, Swords } from 'lucide-react';
 import { TopBar } from './components/TopBar';
 import { ArenaViewport } from './components/ArenaViewport';
 import { ControlDock } from './components/ControlDock';
 import { ProfileSetupPanel } from './components/ProfileSetupPanel';
+import { GuideModal } from './components/GuideModal';
 import {
   ARCHETYPE_PROFILES,
   BOXING_MOVES,
+  FOOT_DRILL_MOVES,
+  HEAD_DRILL_MOVES,
   HEAVY_BAG_PHASES,
   PRESET_COMBOS,
 } from './data/boxingData';
@@ -15,11 +19,14 @@ import type {
   ActiveStickAttack,
   ArenaSubMode,
   ComboDefinition,
+  HeadFootFocus,
+  HeadFootHudState,
   HeavyBagPhase,
   MainSection,
   MoveId,
   ReflexSubMode,
   SessionRecord,
+  SparringHudState,
   StickAttackType,
   TacticsArchetype,
   TrainingMode,
@@ -27,7 +34,7 @@ import type {
 } from './types/boxing';
 import { audioEngine } from './utils/audioEngine';
 
-const STORAGE_SETTINGS_KEY = 'ringpulse_settings_v1';
+const STORAGE_SETTINGS_KEY = 'ringpulse_settings_v2';
 const STORAGE_HISTORY_KEY = 'ringpulse_history_v1';
 const STORAGE_COMBOS_KEY = 'ringpulse_custom_combos_v1';
 
@@ -43,6 +50,27 @@ const DEFAULT_SETTINGS: TrainingSettings = {
   tempoSpeed: 1.0,
   soundEnabled: true,
   voiceCoachEnabled: true,
+  voiceCoachLang: 'ar',
+  audioOnlyMode: false,
+  mirrorView: false,
+};
+
+const INITIAL_SPARRING_HUD: SparringHudState = {
+  playerHp: 100,
+  opponentHp: 100,
+  score: 0,
+  phase: 'idle',
+  incomingAttack: null,
+  statusAr: 'اضغط ابدأ لبدء نزال الاسبارنج التفاعلي',
+  statusEn: 'Tap Start to begin Live AI Sparring',
+};
+
+const INITIAL_HEADFOOT_HUD: HeadFootHudState = {
+  activeMove: null,
+  successCount: 0,
+  streak: 0,
+  points: 0,
+  resolved: false,
 };
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -91,8 +119,10 @@ export default function App() {
 
   const [section, setSection] = useState<MainSection>('arena');
   const [arenaSubMode, setArenaSubMode] = useState<ArenaSubMode>('shadow');
-  const [reflexSubMode, setReflexSubMode] = useState<ReflexSubMode>('sticks');
+  const [reflexSubMode, setReflexSubMode] = useState<ReflexSubMode>('sparring');
+  const [headFootFocus, setHeadFootFocus] = useState<HeadFootFocus>('both');
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const [selectedComboId, setSelectedComboId] = useState<string>('auto');
   const [heavyBagPhase, setHeavyBagPhase] = useState<HeavyBagPhase>('power');
@@ -125,6 +155,10 @@ export default function App() {
     bestReactionMs: null as number | null,
   });
 
+  // Live AI Sparring & Head/Footwork HUDs
+  const [sparringHud, setSparringHud] = useState<SparringHudState>(INITIAL_SPARRING_HUD);
+  const [headFootHud, setHeadFootHud] = useState<HeadFootHudState>(INITIAL_HEADFOOT_HUD);
+
   // Combo Lab state
   const [labSequence, setLabSequence] = useState<Exclude<MoveId, 'idle'>[]>([
     'jab',
@@ -136,9 +170,9 @@ export default function App() {
   const [labName, setLabName] = useState('');
   const [activeLabMove, setActiveLabMove] = useState<Exclude<MoveId, 'idle'> | null>('jab');
 
-  // Custom GLB state
+  // Custom FBX / GLB state
   const [customModelName, setCustomModelName] = useState<string | null>(null);
-  const [glbStatus, setGlbStatus] = useState<string | null>(null);
+  const [modelStatus, setModelStatus] = useState<string | null>(null);
 
   const allCombos = useMemo(() => [...customCombos, ...PRESET_COMBOS], [customCombos]);
 
@@ -148,12 +182,24 @@ export default function App() {
     return arenaSubMode;
   }, [section, arenaSubMode, reflexSubMode]);
 
-  // Refs for persistent Three.js engine and real-time timers
+  // Persistent refs for Three.js engine and real-time loops
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<BoxingSceneEngine | null>(null);
   const flashTimerRef = useRef<number>(0);
   const stickAttackRef = useRef<ActiveStickAttack | null>(null);
+  const sparringAttackRef = useRef<{
+    type: StickAttackType;
+    requiredDodge: 'slip_left' | 'slip_right' | 'roll_left';
+    spawnedAt: number;
+    resolved: 'pending' | 'dodged' | 'hit';
+    counterWindowUntil: number;
+  } | null>(null);
+  const headFootTargetRef = useRef<{
+    move: Exclude<MoveId, 'idle'>;
+    resolved: boolean;
+  } | null>(null);
   const sessionStartRef = useRef<number>(0);
+
   const liveStatsRef = useRef(liveStats);
   liveStatsRef.current = liveStats;
   const activeModeRef = useRef(activeMode);
@@ -166,15 +212,32 @@ export default function App() {
   settingsRef.current = settings;
   const sessionRunningRef = useRef(sessionRunning);
   sessionRunningRef.current = sessionRunning;
+  const headFootFocusRef = useRef(headFootFocus);
+  headFootFocusRef.current = headFootFocus;
 
   const showFlash = useCallback(
     (text: string, tone: 'success' | 'danger' | 'neutral' = 'neutral') => {
       setFeedbackFlash({ text, tone });
       clearTimeout(flashTimerRef.current);
-      flashTimerRef.current = window.setTimeout(() => setFeedbackFlash(null), 1100);
+      flashTimerRef.current = window.setTimeout(() => setFeedbackFlash(null), 1150);
     },
     []
   );
+
+  // Unlock Android WebView AudioContext on first user gesture
+  useEffect(() => {
+    const unlockOnce = () => {
+      audioEngine.unlock();
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce);
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
 
   // Sync document lang/dir + localStorage + audio settings
   useEffect(() => {
@@ -214,7 +277,6 @@ export default function App() {
     }
   }, [settings.roundSeconds, sessionRunning]);
 
-  // Helper to pick next combo based on mode
   const pickNextCombo = useCallback((): ComboDefinition => {
     if (selectedComboId !== 'auto') {
       const found = allCombos.find((c) => c.id === selectedComboId);
@@ -238,7 +300,6 @@ export default function App() {
     return allCombos[Math.floor(Math.random() * allCombos.length)];
   }, [allCombos, selectedComboId, tacticsArchetype, heavyBagPhase]);
 
-  // Advance Mitt Target smoothly
   const presentMittStep = useCallback((moves: Exclude<MoveId, 'idle'>[], idx: number) => {
     const mv = moves[idx] ?? 'jab';
     const def = BOXING_MOVES[mv];
@@ -252,13 +313,129 @@ export default function App() {
     );
   }, []);
 
-  // Register a successful Strike (from 3D click, keyboard 1-6, button, or Camera impulse)
+  // Register a Head & Footwork drill completion
+  const registerHeadFootAction = useCallback(
+    (move: Exclude<MoveId, 'idle'>) => {
+      const lang = settingsRef.current.lang;
+      engineRef.current?.triggerMove(move);
+      const target = headFootTargetRef.current;
+
+      if (activeModeRef.current !== 'headfoot' || !target || target.resolved) {
+        showFlash(lang === 'ar' ? BOXING_MOVES[move].nameAr : BOXING_MOVES[move].nameEn, 'neutral');
+        return;
+      }
+
+      if (target.move === move) {
+        target.resolved = true;
+        audioEngine.playSuccessChime();
+        setLiveStats((prev) => ({ ...prev, dodges: prev.dodges + 1 }));
+        setHeadFootHud((prev) => {
+          const nextStreak = prev.streak + 1;
+          return {
+            ...prev,
+            resolved: true,
+            successCount: prev.successCount + 1,
+            streak: nextStreak,
+            points: prev.points + 10 + Math.min(20, nextStreak * 2),
+          };
+        });
+        showFlash(
+          lang === 'ar'
+            ? `أداء ممتاز! ${BOXING_MOVES[move].nameAr}`
+            : `Clean! ${BOXING_MOVES[move].nameEn}`,
+          'success'
+        );
+      } else {
+        setHeadFootHud((prev) => ({ ...prev, streak: 0 }));
+        audioEngine.playMissThud();
+        showFlash(
+          lang === 'ar'
+            ? `المطلوب: ${BOXING_MOVES[target.move].nameAr}`
+            : `Target: ${BOXING_MOVES[target.move].nameEn}`,
+          'danger'
+        );
+      }
+    },
+    [showFlash]
+  );
+
+  // Register a Strike (from 3D click, keyboard 1-6, button, or Camera punch impulse)
   const registerStrike = useCallback(
     (move?: Exclude<MoveId, 'idle'>, sideOverride?: 'left' | 'right') => {
       const mode = activeModeRef.current;
       const lang = settingsRef.current.lang;
 
-      // Check if counter window is open in Dodge & Counter mode
+      // Live AI Sparring counter / offense handling
+      if (mode === 'sparring') {
+        const chosen = move ?? (sideOverride === 'right' ? 'cross' : 'jab');
+        const sa = sparringAttackRef.current;
+        const now = performance.now();
+
+        setLiveStats((prev) => ({ ...prev, strikes: prev.strikes + 1 }));
+
+        if (sa && sa.resolved === 'dodged' && now <= sa.counterWindowUntil) {
+          // Clean Counter Hit on AI Opponent!
+          sa.counterWindowUntil = 0;
+          engineRef.current?.triggerMove('pull_back');
+          engineRef.current?.setSparringVisualState('hit');
+          audioEngine.playMittPop();
+          const dmg = chosen === 'cross' || chosen === 'rear_uppercut' ? 18 : 14;
+          setSparringHud((prev) => {
+            const nextOppHp = Math.max(0, prev.opponentHp - dmg);
+            if (nextOppHp === 0) {
+              audioEngine.playBell(3);
+              showFlash(
+                lang === 'ar' ? 'ضربة قاضية! خصم جديد قادم' : 'TKO! Fresh opponent entering',
+                'success'
+              );
+              return {
+                ...prev,
+                opponentHp: 100,
+                score: prev.score + 100,
+                phase: 'guard',
+              };
+            }
+            return {
+              ...prev,
+              opponentHp: nextOppHp,
+              score: prev.score + 25,
+              phase: 'guard',
+            };
+          });
+          showFlash(
+            lang === 'ar'
+              ? `كاونتر مثالي بـ ${BOXING_MOVES[chosen].nameAr}! (-${dmg} HP)`
+              : `Clean ${BOXING_MOVES[chosen].nameEn} Counter! (-${dmg} HP)`,
+            'success'
+          );
+          return;
+        }
+
+        // Standard strike during AI guard phase — AI slips ~35% of raw punches
+        if (Math.random() < 0.35) {
+          engineRef.current?.triggerMove(Math.random() < 0.5 ? 'slip_left' : 'slip_right');
+          audioEngine.playWhoosh();
+          showFlash(
+            lang === 'ar' ? 'الخصم تفادى لكمتك! انتظر نافذة الكاونتر' : 'Opponent slipped! Time your counter',
+            'neutral'
+          );
+        } else {
+          engineRef.current?.triggerMove('pull_back');
+          audioEngine.playBagThud();
+          setSparringHud((prev) => ({
+            ...prev,
+            opponentHp: Math.max(0, prev.opponentHp - 6),
+            score: prev.score + 8,
+          }));
+          showFlash(
+            lang === 'ar' ? `لكمة مباشرة (${BOXING_MOVES[chosen].nameAr})` : `Direct hit (${BOXING_MOVES[chosen].nameEn})`,
+            'neutral'
+          );
+        }
+        return;
+      }
+
+      // Check counter window in Dodge & Counter mode
       const atk = stickAttackRef.current;
       if (mode === 'counter' && atk && atk.counterWindowOpen && atk.counterMove) {
         const cmv = atk.counterMove;
@@ -354,6 +531,52 @@ export default function App() {
   const registerDodge = useCallback(
     (dodge: 'slip_left' | 'slip_right' | 'roll_left') => {
       const lang = settingsRef.current.lang;
+      const mode = activeModeRef.current;
+
+      if (mode === 'headfoot') {
+        registerHeadFootAction(dodge);
+        return;
+      }
+
+      // Live AI Sparring defensive check
+      if (mode === 'sparring') {
+        const sa = sparringAttackRef.current;
+        if (!sa || sa.resolved !== 'pending') {
+          showFlash(lang === 'ar' ? BOXING_MOVES[dodge].nameAr : BOXING_MOVES[dodge].nameEn, 'neutral');
+          return;
+        }
+        if (sa.requiredDodge === dodge) {
+          sa.resolved = 'dodged';
+          const reactionMs = Math.max(120, Math.round(performance.now() - sa.spawnedAt));
+          sa.counterWindowUntil = performance.now() + 1850;
+          engineRef.current?.setSparringVisualState('counter');
+          audioEngine.playSuccessChime();
+          setLiveStats((prev) => ({
+            ...prev,
+            dodges: prev.dodges + 1,
+            bestReactionMs:
+              prev.bestReactionMs === null
+                ? reactionMs
+                : Math.min(prev.bestReactionMs, reactionMs),
+          }));
+          setSparringHud((prev) => ({
+            ...prev,
+            score: prev.score + 15,
+            phase: 'counter_window',
+          }));
+          setActiveCueTitle(
+            lang === 'ar' ? 'نافذة كاونتر مفتوحة! رد الآن (1-6)' : 'Counter Window Open! Fire Back (1-6)'
+          );
+          showFlash(
+            lang === 'ar' ? `تفادي رائع (${reactionMs}ms) — رد الآن!` : `Clean Evade (${reactionMs}ms) — Counter!`,
+            'success'
+          );
+        } else {
+          showFlash(lang === 'ar' ? 'اتجاه تفادي خاطئ!' : 'Wrong evade direction!', 'danger');
+        }
+        return;
+      }
+
       engineRef.current?.triggerMove(dodge);
 
       const atk = stickAttackRef.current;
@@ -383,7 +606,7 @@ export default function App() {
               : Math.min(prev.bestReactionMs, reactionMs),
         }));
 
-        if (activeModeRef.current === 'counter') {
+        if (mode === 'counter') {
           const counterMove: Exclude<MoveId, 'idle'> =
             dodge === 'slip_right' ? 'cross' : dodge === 'slip_left' ? 'lead_hook' : 'rear_uppercut';
           atk.counterMove = counterMove;
@@ -413,14 +636,19 @@ export default function App() {
         );
       }
     },
-    [showFlash]
+    [registerHeadFootAction, showFlash]
   );
 
   // Camera Referee Hook
   const { videoRef, overlayCanvasRef, cameraState, startCamera, stopCamera, calibrate } =
     useCameraTracker({
       onPunchImpulse: (side) => {
-        if (activeModeRef.current === 'mitts' || activeModeRef.current === 'heavybag' || activeModeRef.current === 'counter') {
+        if (
+          activeModeRef.current === 'mitts' ||
+          activeModeRef.current === 'heavybag' ||
+          activeModeRef.current === 'counter' ||
+          activeModeRef.current === 'sparring'
+        ) {
           registerStrike(undefined, side);
         }
       },
@@ -472,16 +700,29 @@ export default function App() {
     engineRef.current?.setCameraPreset(settings.cameraPreset);
   }, [settings.cameraPreset]);
 
+  useEffect(() => {
+    engineRef.current?.setAudioOnlyMode(settings.audioOnlyMode);
+  }, [settings.audioOnlyMode]);
+
+  useEffect(() => {
+    engineRef.current?.setMirrorView(settings.mirrorView);
+  }, [settings.mirrorView]);
+
   // Sync active training mode to 3D props + smart camera preset
   useEffect(() => {
     engineRef.current?.setTrainingMode(activeMode);
-    if (activeMode === 'mitts' || activeMode === 'sticks' || activeMode === 'counter') {
+    if (
+      activeMode === 'mitts' ||
+      activeMode === 'sticks' ||
+      activeMode === 'counter' ||
+      activeMode === 'sparring'
+    ) {
       engineRef.current?.setCameraPreset('pov');
       setSettings((s) => (s.cameraPreset === 'pov' ? s : { ...s, cameraPreset: 'pov' }));
     } else if (activeMode === 'heavybag') {
       engineRef.current?.setCameraPreset('corner');
       setSettings((s) => (s.cameraPreset === 'corner' ? s : { ...s, cameraPreset: 'corner' }));
-    } else if (activeMode === 'shadow' || activeMode === 'lab' || activeMode === 'tactics') {
+    } else {
       engineRef.current?.setCameraPreset('front');
       setSettings((s) => (s.cameraPreset === 'front' ? s : { ...s, cameraPreset: 'front' }));
     }
@@ -492,6 +733,26 @@ export default function App() {
       const arch = ARCHETYPE_PROFILES[tacticsArchetype];
       setActiveCueTitle(settings.lang === 'ar' ? arch.nameAr : arch.nameEn);
       setActiveCueSub(settings.lang === 'ar' ? arch.cueAr : arch.cueEn);
+    } else if (activeMode === 'sparring') {
+      setActiveComboMoves([]);
+      setActiveCueTitle(
+        settings.lang === 'ar' ? 'نزال اسبارنج AI — جاهز!' : 'Live AI Sparring — Ready!'
+      );
+      setActiveCueSub(
+        settings.lang === 'ar'
+          ? 'تفادَ ضربات الخصم ثم رد فوراً في نافذة الكاونتر'
+          : 'Evade incoming AI attacks then punish the counter window'
+      );
+    } else if (activeMode === 'headfoot') {
+      setActiveComboMoves([]);
+      setActiveCueTitle(
+        settings.lang === 'ar' ? 'تمرين حركة الرأس والقدمين' : 'Head Movement & Footwork'
+      );
+      setActiveCueSub(
+        settings.lang === 'ar'
+          ? 'انزلاق · دحرجة · سحب · دخول · تراجع · دوران زاوية'
+          : 'Slip · Roll · Pull Back · Step In/Back · Pivot'
+      );
     }
   }, [activeMode, presentMittStep, tacticsArchetype, settings.lang]);
 
@@ -503,7 +764,6 @@ export default function App() {
     }
   }, [section]);
 
-  // Save completed session record
   const logCompletedSession = useCallback(() => {
     const durationSec = Math.max(1, Math.round((Date.now() - sessionStartRef.current) / 1000));
     const st = liveStatsRef.current;
@@ -526,13 +786,35 @@ export default function App() {
     setHistory((prev) => [record, ...prev].slice(0, 30));
   }, []);
 
-  // Start / Stop session toggle
+  const resetSession = useCallback(() => {
+    setSessionRunning(false);
+    setIsRestPhase(false);
+    setCurrentRound(1);
+    setSecondsLeft(settingsRef.current.roundSeconds);
+    setLiveStats({ strikes: 0, dodges: 0, hitsTaken: 0, bestReactionMs: null });
+    setSparringHud(INITIAL_SPARRING_HUD);
+    setHeadFootHud(INITIAL_HEADFOOT_HUD);
+    stickAttackRef.current = null;
+    sparringAttackRef.current = null;
+    headFootTargetRef.current = null;
+    engineRef.current?.setStickAttack(null, 0);
+    engineRef.current?.setSparringVisualState('idle');
+    audioEngine.stopSpeech();
+    showFlash(settingsRef.current.lang === 'ar' ? 'تمت إعادة الجولة' : 'Round Reset', 'neutral');
+  }, [showFlash]);
+
   const toggleSession = useCallback(() => {
+    audioEngine.unlock();
+
     if (sessionRunningRef.current) {
       setSessionRunning(false);
       setIsRestPhase(false);
       stickAttackRef.current = null;
+      sparringAttackRef.current = null;
+      headFootTargetRef.current = null;
       engineRef.current?.setStickAttack(null, 0);
+      engineRef.current?.setSparringVisualState('idle');
+      audioEngine.stopSpeech();
       audioEngine.playBell(3);
       logCompletedSession();
       return;
@@ -544,6 +826,8 @@ export default function App() {
 
     sessionStartRef.current = Date.now();
     setLiveStats({ strikes: 0, dodges: 0, hitsTaken: 0, bestReactionMs: null });
+    setSparringHud({ ...INITIAL_SPARRING_HUD, phase: 'guard' });
+    setHeadFootHud(INITIAL_HEADFOOT_HUD);
     setCurrentRound(1);
     setIsRestPhase(false);
     setSecondsLeft(settings.roundSeconds);
@@ -569,7 +853,6 @@ export default function App() {
         }
         if (prev <= 1) {
           if (!isRestPhase) {
-            // Round finished
             audioEngine.playBell(3);
             if (currentRound >= settings.totalRounds) {
               setSessionRunning(false);
@@ -587,7 +870,6 @@ export default function App() {
             );
             return settings.restSeconds;
           } else {
-            // Rest finished -> start next round
             setIsRestPhase(false);
             setCurrentRound((r) => r + 1);
             audioEngine.playBell(1);
@@ -643,9 +925,9 @@ export default function App() {
         );
       }
 
-      // Speak voice callout for combo
-      const spoken = combo.moves.map((m) => BOXING_MOVES[m].code).join(', ');
-      audioEngine.speak(spoken, settingsRef.current.lang);
+      const spokenAr = combo.moves.map((m) => BOXING_MOVES[m].nameAr).join('، ');
+      const spokenEn = combo.moves.map((m) => BOXING_MOVES[m].code).join(', ');
+      audioEngine.speak(spokenAr, spokenEn, settingsRef.current.voiceCoachLang);
 
       let idx = 0;
       const paceFactor =
@@ -656,7 +938,6 @@ export default function App() {
       const stepNext = () => {
         if (cancelled) return;
         if (idx >= combo.moves.length) {
-          // Brief recovery pause between combos
           stepTimer = window.setTimeout(runComboCycle, Math.max(650, 1250 / paceFactor));
           return;
         }
@@ -688,6 +969,174 @@ export default function App() {
       clearTimeout(stepTimer);
     };
   }, [sessionRunning, isRestPhase, activeMode, heavyBagPhase, tacticsArchetype, pickNextCombo]);
+
+  // Live AI Sparring Combat Loop (اسبارنج AI)
+  useEffect(() => {
+    if (!sessionRunning || isRestPhase || activeMode !== 'sparring') return;
+
+    let cancelled = false;
+    let turnTimer = 0;
+    let resolveTimer = 0;
+
+    const attacks: {
+      type: StickAttackType;
+      oppMove: Exclude<MoveId, 'idle'>;
+      requiredDodge: 'slip_left' | 'slip_right' | 'roll_left';
+      ar: string;
+      en: string;
+      sayAr: string;
+      sayEn: string;
+    }[] = [
+      {
+        type: 'left_high',
+        oppMove: 'jab',
+        requiredDodge: 'slip_right',
+        ar: 'جاب قادم من الخصم — انزلق يمين (D)',
+        en: 'Incoming Jab — Slip Right (D)',
+        sayAr: 'انزلق يمين',
+        sayEn: 'Slip Right',
+      },
+      {
+        type: 'right_high',
+        oppMove: 'cross',
+        requiredDodge: 'slip_left',
+        ar: 'كروس قوي قادم — انزلق يسار (A)',
+        en: 'Incoming Cross — Slip Left (A)',
+        sayAr: 'انزلق يسار',
+        sayEn: 'Slip Left',
+      },
+      {
+        type: 'overhead_duck',
+        oppMove: 'lead_hook',
+        requiredDodge: 'roll_left',
+        ar: 'هوك عريض قادم — دحرجة للأسفل (S)',
+        en: 'Wide Hook Incoming — Duck & Roll (S)',
+        sayAr: 'انخفض ودُر',
+        sayEn: 'Roll Under',
+      },
+    ];
+
+    const runTurn = () => {
+      if (cancelled) return;
+      const spd = Math.max(0.6, settingsRef.current.tempoSpeed);
+      const picked = attacks[Math.floor(Math.random() * attacks.length)];
+
+      sparringAttackRef.current = {
+        type: picked.type,
+        requiredDodge: picked.requiredDodge,
+        spawnedAt: performance.now(),
+        resolved: 'pending',
+        counterWindowUntil: 0,
+      };
+
+      engineRef.current?.setSparringVisualState('telegraph');
+      engineRef.current?.triggerMove(picked.oppMove);
+      audioEngine.playWhoosh();
+      audioEngine.speak(picked.sayAr, picked.sayEn, settingsRef.current.voiceCoachLang);
+
+      setSparringHud((prev) => ({
+        ...prev,
+        phase: 'telegraph',
+        incomingAttack: picked.type,
+      }));
+      setActiveCueTitle(settingsRef.current.lang === 'ar' ? picked.ar : picked.en);
+      setActiveComboMoves([]);
+
+      const dodgeWindowMs = Math.round(1350 / spd);
+      resolveTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        const sa = sparringAttackRef.current;
+        if (sa && sa.resolved === 'pending') {
+          sa.resolved = 'hit';
+          engineRef.current?.setSparringVisualState('idle');
+          audioEngine.playMissThud();
+          setLiveStats((prev) => ({ ...prev, hitsTaken: prev.hitsTaken + 1 }));
+          setSparringHud((prev) => {
+            const nextHp = Math.max(0, prev.playerHp - 12);
+            return {
+              ...prev,
+              playerHp: nextHp === 0 ? 100 : nextHp,
+              phase: 'guard',
+              incomingAttack: null,
+            };
+          });
+          showFlash(
+            settingsRef.current.lang === 'ar'
+              ? 'أصابك الخصم (-12 HP) — ارفع دفاعك!'
+              : 'Tagged (-12 HP) — Keep hands high!',
+            'danger'
+          );
+        }
+
+        turnTimer = window.setTimeout(() => {
+          if (cancelled) return;
+          engineRef.current?.setSparringVisualState('idle');
+          runTurn();
+        }, Math.round(1450 / spd));
+      }, dodgeWindowMs);
+    };
+
+    turnTimer = window.setTimeout(runTurn, 900);
+    return () => {
+      cancelled = true;
+      clearTimeout(turnTimer);
+      clearTimeout(resolveTimer);
+      sparringAttackRef.current = null;
+      engineRef.current?.setSparringVisualState('idle');
+    };
+  }, [sessionRunning, isRestPhase, activeMode, showFlash]);
+
+  // Head Movement & Footwork Dedicated Loop (الرأس والقدمين)
+  useEffect(() => {
+    if (!sessionRunning || isRestPhase || activeMode !== 'headfoot') return;
+
+    let cancelled = false;
+    let loopTimer = 0;
+
+    const runDrill = () => {
+      if (cancelled) return;
+      // Reset streak if previous drill was missed
+      if (headFootTargetRef.current && !headFootTargetRef.current.resolved) {
+        setHeadFootHud((prev) => ({ ...prev, streak: 0 }));
+      }
+
+      const focus = headFootFocusRef.current;
+      const pool =
+        focus === 'head'
+          ? HEAD_DRILL_MOVES
+          : focus === 'foot'
+          ? FOOT_DRILL_MOVES
+          : [...HEAD_DRILL_MOVES, ...FOOT_DRILL_MOVES];
+
+      const chosen = pool[Math.floor(Math.random() * pool.length)];
+      const def = BOXING_MOVES[chosen];
+
+      headFootTargetRef.current = { move: chosen, resolved: false };
+      setHeadFootHud((prev) => ({ ...prev, activeMove: chosen, resolved: false }));
+      setActiveComboMoves([chosen]);
+      setActiveStepIndex(0);
+      setActiveCueTitle(
+        settingsRef.current.lang === 'ar'
+          ? `${def.nameAr} (${def.code})`
+          : `${def.nameEn} (${def.code})`
+      );
+      setActiveCueSub(settingsRef.current.lang === 'ar' ? def.tipAr : def.tipEn);
+
+      engineRef.current?.triggerMove(chosen);
+      audioEngine.playWhoosh();
+      audioEngine.speak(def.nameAr, def.nameEn, settingsRef.current.voiceCoachLang);
+
+      const spd = Math.max(0.55, settingsRef.current.tempoSpeed);
+      loopTimer = window.setTimeout(runDrill, Math.round(2500 / spd));
+    };
+
+    loopTimer = window.setTimeout(runDrill, 700);
+    return () => {
+      cancelled = true;
+      clearTimeout(loopTimer);
+      headFootTargetRef.current = null;
+    };
+  }, [sessionRunning, isRestPhase, activeMode]);
 
   // 3D Sparring Sticks & Dodge-and-Counter Reflex Loop
   useEffect(() => {
@@ -751,11 +1200,12 @@ export default function App() {
           audioEngine.playMissThud();
           setLiveStats((prev) => ({ ...prev, hitsTaken: prev.hitsTaken + 1 }));
           showFlash(
-            settingsRef.current.lang === 'ar' ? 'إصابة! حافظ على حركة الرأس' : 'Tagged! Keep moving your head',
+            settingsRef.current.lang === 'ar'
+              ? 'إصابة! حافظ على حركة الرأس'
+              : 'Tagged! Keep moving your head',
             'danger'
           );
         }
-        // Keep stick retracted and schedule next wave (longer pause if counter window opened)
         if (!atk.counterWindowOpen || now - atk.spawnedAt > 1700) {
           stickAttackRef.current = null;
           engineRef.current?.setStickAttack(null, 0);
@@ -773,7 +1223,7 @@ export default function App() {
     };
   }, [sessionRunning, isRestPhase, activeMode, showFlash]);
 
-  // Global Keyboard Shortcuts (1–6 strikes, A/S/D dodges, Space hit, H hide dock)
+  // Global Keyboard Shortcuts (1–6 strikes, A/S/D/W dodges, Space hit, H hide dock)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -796,11 +1246,12 @@ export default function App() {
       } else if (key === 'a') registerDodge('slip_left');
       else if (key === 'd') registerDodge('slip_right');
       else if (key === 's') registerDodge('roll_left');
+      else if (key === 'w') registerHeadFootAction('pull_back');
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [registerStrike, registerDodge]);
+  }, [registerStrike, registerDodge, registerHeadFootAction]);
 
   // Combo Lab Playback
   const playLabCombo = useCallback(() => {
@@ -830,7 +1281,8 @@ export default function App() {
   const saveLabCombo = useCallback(() => {
     if (labSequence.length === 0) return;
     const codeStr = labSequence.map((m) => BOXING_MOVES[m].code).join('-');
-    const cleanName = labName.trim() || (settings.lang === 'ar' ? `كومبو ${codeStr}` : `Combo ${codeStr}`);
+    const cleanName =
+      labName.trim() || (settings.lang === 'ar' ? `كومبو ${codeStr}` : `Combo ${codeStr}`);
     const newCombo: ComboDefinition = {
       id: `custom-${Date.now()}`,
       nameAr: cleanName,
@@ -848,49 +1300,62 @@ export default function App() {
     );
   }, [labSequence, labName, settings.lang, showFlash]);
 
-  // Custom GLB Upload
-  const handleUploadGlb = useCallback(async (file: File) => {
-    if (!engineRef.current) return;
-    setGlbStatus(settings.lang === 'ar' ? 'جاري تحميل المجسم ثلاثي الأبعاد...' : 'Loading 3D model...');
-    try {
-      const name = await engineRef.current.loadCustomGlb(file);
-      setCustomModelName(name);
-      setGlbStatus(
-        settings.lang === 'ar'
-          ? `تم تحميل ${name} بنجاح داخل الحلبة`
-          : `Loaded ${name} inside the ring`
+  // Custom FBX / GLB Model Upload
+  const handleUploadModel = useCallback(
+    async (file: File) => {
+      if (!engineRef.current) return;
+      setModelStatus(
+        settings.lang === 'ar' ? 'جاري تحميل المجسم ثلاثي الأبعاد...' : 'Loading 3D fighter model...'
       );
-    } catch {
-      setGlbStatus(
-        settings.lang === 'ar'
-          ? 'تعذر قراءة ملف GLB — تأكد من سلامة الملف'
-          : 'Could not parse GLB file'
-      );
-    }
-  }, [settings.lang]);
+      try {
+        const name = await engineRef.current.loadCustomModel(file);
+        setCustomModelName(name);
+        setModelStatus(
+          settings.lang === 'ar'
+            ? `تم تحميل ${name} بنجاح داخل الحلبة`
+            : `Loaded ${name} inside the ring`
+        );
+      } catch {
+        setModelStatus(
+          settings.lang === 'ar'
+            ? 'تعذر قراءة الملف — تأكد أنه بصيغة FBX أو GLB/GLTF صالحة'
+            : 'Could not parse 3D model — ensure valid FBX or GLB/GLTF file'
+        );
+      }
+    },
+    [settings.lang]
+  );
 
-  const handleResetGlb = useCallback(() => {
-    engineRef.current?.clearCustomGlb();
+  const handleResetModel = useCallback(() => {
+    engineRef.current?.clearCustomModel();
     setCustomModelName(null);
-    setGlbStatus(null);
+    setModelStatus(null);
   }, []);
 
   const updateSettings = useCallback((patch: Partial<TrainingSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const isAr = settings.lang === 'ar';
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#090B0E] text-[#F4F5F7] overflow-hidden">
+    <div className="h-[100dvh] w-screen flex flex-col bg-[#090B0E] text-[#F4F5F7] overflow-hidden">
       <TopBar
         lang={settings.lang}
         section={section}
         onSelectSection={setSection}
         sessionRunning={sessionRunning}
         onToggleSession={toggleSession}
+        onResetSession={resetSession}
+        onOpenGuide={() => setGuideOpen(true)}
       />
 
-      {/* Keep 3D Arena mounted at all times so WebGL context & models never flicker on tab switch */}
-      <main className={`flex-1 flex flex-col relative min-h-0 ${section === 'profile' ? 'hidden' : 'flex'}`}>
+      {/* Keep 3D Arena mounted at all times so WebGL context & models never flicker */}
+      <main
+        className={`flex-1 flex flex-col relative min-h-0 ${
+          section === 'profile' ? 'hidden' : 'flex'
+        }`}
+      >
         <ArenaViewport
           canvasMountRef={canvasMountRef}
           videoRef={videoRef}
@@ -910,10 +1375,22 @@ export default function App() {
           feedbackFlash={feedbackFlash}
           heavyBagPhase={heavyBagPhase}
           liveStats={liveStats}
+          sparringHud={sparringHud}
+          headFootHud={headFootHud}
           cameraState={cameraState}
           onCalibrateCamera={calibrate}
           onStopCamera={stopCamera}
           customModelName={customModelName}
+          audioOnlyMode={settings.audioOnlyMode}
+          onExitAudioOnly={() => updateSettings({ audioOnlyMode: false })}
+          mirrorView={settings.mirrorView}
+          onToggleMirror={() => updateSettings({ mirrorView: !settings.mirrorView })}
+          cameraPreset={settings.cameraPreset}
+          onTogglePov={() =>
+            updateSettings({
+              cameraPreset: settings.cameraPreset === 'pov' ? 'front' : 'pov',
+            })
+          }
         />
 
         <ControlDock
@@ -925,6 +1402,8 @@ export default function App() {
           onSelectArenaSubMode={setArenaSubMode}
           reflexSubMode={reflexSubMode}
           onSelectReflexSubMode={setReflexSubMode}
+          headFootFocus={headFootFocus}
+          onSelectHeadFootFocus={setHeadFootFocus}
           combos={allCombos}
           selectedComboId={selectedComboId}
           onSelectCombo={setSelectedComboId}
@@ -946,6 +1425,7 @@ export default function App() {
           onToggleCamera={() => (cameraState.active ? stopCamera() : startCamera())}
           onTriggerManualStrike={(mv) => registerStrike(mv)}
           onTriggerManualDodge={registerDodge}
+          onTriggerHeadFootAction={registerHeadFootAction}
           labSequence={labSequence}
           labName={labName}
           onChangeLabName={setLabName}
@@ -972,11 +1452,84 @@ export default function App() {
           cameraError={cameraState.error}
           onToggleCamera={() => (cameraState.active ? stopCamera() : startCamera())}
           customModelName={customModelName}
-          onUploadGlb={handleUploadGlb}
-          onResetGlb={handleResetGlb}
-          glbStatus={glbStatus}
+          onUploadModel={handleUploadModel}
+          onResetModel={handleResetModel}
+          modelStatus={modelStatus}
         />
       )}
+
+      {/* Mobile Native-Style Bottom Navigation Bar (< md) */}
+      <nav
+        aria-label={isAr ? 'شريط التنقل السفلي' : 'Mobile Navigation'}
+        className="md:hidden shrink-0 h-14 bg-[#0B0E13] border-t border-white/[0.08] grid grid-cols-5 z-30"
+      >
+        <button
+          type="button"
+          onClick={() => setSection('arena')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+            section === 'arena' ? 'text-[#DC2626]' : 'text-[#94A3B8]'
+          }`}
+        >
+          <Flame className="w-4 h-4" />
+          <span>{isAr ? 'الحلبة' : 'Arena'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSection('reflex');
+            setReflexSubMode('sparring');
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+            section === 'reflex' && reflexSubMode !== 'headfoot'
+              ? 'text-[#DC2626]'
+              : 'text-[#94A3B8]'
+          }`}
+        >
+          <Swords className="w-4 h-4" />
+          <span>{isAr ? 'اسبارنج' : 'Sparring'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSection('reflex');
+            setReflexSubMode('headfoot');
+          }}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+            section === 'reflex' && reflexSubMode === 'headfoot'
+              ? 'text-[#DC2626]'
+              : 'text-[#94A3B8]'
+          }`}
+        >
+          <Brain className="w-4 h-4" />
+          <span>{isAr ? 'الرأس والقدم' : 'Head/Foot'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSection('lab')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+            section === 'lab' ? 'text-[#DC2626]' : 'text-[#94A3B8]'
+          }`}
+        >
+          <FlaskConical className="w-4 h-4" />
+          <span>{isAr ? 'المختبر' : 'Lab'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSection('profile')}
+          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+            section === 'profile' ? 'text-[#DC2626]' : 'text-[#94A3B8]'
+          }`}
+        >
+          <Settings className="w-4 h-4" />
+          <span>{isAr ? 'الضبط' : 'Setup'}</span>
+        </button>
+      </nav>
+
+      <GuideModal lang={settings.lang} open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 }
