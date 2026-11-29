@@ -15,6 +15,28 @@ interface StoredClipRecord {
   updatedAt: number;
 }
 
+export function inferClipMimeType(fileName: string, mimeType?: string): string {
+  if (mimeType) return mimeType;
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.webm')) return 'video/webm';
+  if (lower.endsWith('.mov')) return 'video/quicktime';
+  return 'video/mp4';
+}
+
+export function isAnimatedImageClip(mimeType?: string, fileName?: string): boolean {
+  const m = (mimeType || '').toLowerCase();
+  const n = (fileName || '').toLowerCase();
+  return (
+    m === 'image/gif' ||
+    m === 'image/webp' ||
+    m.startsWith('image/') ||
+    n.endsWith('.gif') ||
+    n.endsWith('.webp')
+  );
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -115,13 +137,14 @@ export async function saveMoveVideoClip(
   file: File
 ): Promise<MoveVideoClipInfo> {
   const db = await openDb();
+  const resolvedMime = inferClipMimeType(file.name, file.type);
   const record: StoredClipRecord = {
     key: `${packId}::${moveId}`,
     packId,
     moveId,
     blob: file,
     fileName: file.name,
-    mimeType: file.type || 'video/mp4',
+    mimeType: resolvedMime,
     updatedAt: Date.now(),
   };
   await new Promise<void>((resolve, reject) => {
@@ -134,6 +157,8 @@ export async function saveMoveVideoClip(
     moveId,
     url: URL.createObjectURL(file),
     fileName: file.name,
+    mimeType: resolvedMime,
+    isAnimatedImage: isAnimatedImageClip(resolvedMime, file.name),
     updatedAt: record.updatedAt,
   };
 }
@@ -162,10 +187,13 @@ export async function loadPackVideoClips(
     });
     const result: Partial<Record<MoveId, MoveVideoClipInfo>> = {};
     for (const rec of records) {
+      const resolvedMime = inferClipMimeType(rec.fileName, rec.mimeType);
       result[rec.moveId] = {
         moveId: rec.moveId,
         url: URL.createObjectURL(rec.blob),
         fileName: rec.fileName,
+        mimeType: resolvedMime,
+        isAnimatedImage: isAnimatedImageClip(resolvedMime, rec.fileName),
         updatedAt: rec.updatedAt,
       };
     }

@@ -324,18 +324,26 @@ export function FighterStudioPanel({
           ))}
         </div>
 
-        {/* Live Video Preview Drawer if user clicked Preview */}
+        {/* Live Video / GIF Preview Drawer if user clicked Preview */}
         {previewMove && packClips[previewMove] && (
           <div className="bg-[#090B0E] border border-[#F59E0B]/40 rounded-xl p-3 flex flex-col sm:flex-row items-center gap-4">
-            <video
-              src={packClips[previewMove]!.url}
-              controls
-              autoPlay
-              loop
-              muted
-              playsInline
-              className="w-full sm:w-56 aspect-video rounded-lg bg-black object-contain"
-            />
+            {packClips[previewMove]!.isAnimatedImage ? (
+              <img
+                src={packClips[previewMove]!.url}
+                alt={packClips[previewMove]!.fileName}
+                className="w-full sm:w-56 aspect-video rounded-lg bg-black object-contain"
+              />
+            ) : (
+              <video
+                src={packClips[previewMove]!.url}
+                controls
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="w-full sm:w-56 aspect-video rounded-lg bg-black object-contain"
+              />
+            )}
             <div className="flex-1 text-start space-y-1">
               <div className="text-sm font-bold text-white">
                 {lang === 'ar'
@@ -383,8 +391,8 @@ export function FighterStudioPanel({
                       {clip
                         ? clip.fileName
                         : lang === 'ar'
-                        ? 'لم يُضف فيديو بعد (MP4 / WebM)'
-                        : 'No clip yet (MP4 / WebM)'}
+                        ? 'لم يُضف ملف بعد (MP4 / WebM / GIF)'
+                        : 'No clip yet (MP4 / WebM / GIF)'}
                     </div>
                   </div>
                   {clip && (
@@ -403,12 +411,12 @@ export function FighterStudioPanel({
                           ? 'استبدال'
                           : 'Replace'
                         : lang === 'ar'
-                        ? 'رفع فيديو'
-                        : 'Upload Clip'}
+                        ? 'رفع فيديو / GIF'
+                        : 'Upload Video / GIF'}
                     </span>
                     <input
                       type="file"
-                      accept="video/mp4,video/webm,video/quicktime,video/*"
+                      accept="video/mp4,video/webm,video/quicktime,video/*,image/gif,image/webp,.gif,.webp"
                       onChange={handleClipInput(slot.id)}
                       className="hidden"
                     />

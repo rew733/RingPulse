@@ -112,6 +112,8 @@ export interface MoveVideoClipInfo {
   moveId: MoveId;
   url: string;
   fileName: string;
+  mimeType?: string;
+  isAnimatedImage?: boolean;
   updatedAt: number;
 }
 

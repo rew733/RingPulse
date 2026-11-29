@@ -54,7 +54,15 @@ export function VideoFighterStage({
     if (targetClip) {
       setMissingClipMove(null);
       setPlayingActionMove(activeMove);
-      // Force restart from 0 when same move repeats (e.g., Double Jab 1-1-2)
+
+      if (targetClip.isAnimatedImage) {
+        // GIF / WebP has no onEnded event — return to IDLE cleanly in sync with training tempo
+        const gifDurationMs = Math.max(460, Math.round(780 / adaptiveRate));
+        const t = window.setTimeout(() => setPlayingActionMove(null), gifDurationMs);
+        return () => window.clearTimeout(t);
+      }
+
+      // Force restart from 0 when same video move repeats (e.g., Double Jab 1-1-2)
       const vid = actionVideoRef.current;
       if (vid && vid.src === targetClip.url) {
         vid.currentTime = 0;
@@ -69,19 +77,19 @@ export function VideoFighterStage({
     }
   }, [activeMove, moveNonce, clips, adaptiveRate]);
 
-  // Play action video once src mounts
+  // Play action video once src mounts (video clips only)
   useEffect(() => {
     const vid = actionVideoRef.current;
-    if (!vid || !actionClip) return;
+    if (!vid || !actionClip || actionClip.isAnimatedImage) return;
     vid.currentTime = 0;
     vid.playbackRate = adaptiveRate;
     vid.play().catch(() => {});
   }, [actionClip, moveNonce, adaptiveRate]);
 
-  // Ensure idle video keeps looping smoothly
+  // Ensure idle video keeps looping smoothly (video clips only)
   useEffect(() => {
     const idleVid = idleVideoRef.current;
-    if (!idleVid || !idleClip) return;
+    if (!idleVid || !idleClip || idleClip.isAnimatedImage) return;
     idleVid.play().catch(() => {});
   }, [idleClip]);
 
@@ -89,48 +97,68 @@ export function VideoFighterStage({
 
   return (
     <div className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden bg-black/50">
-      {/* Looping Idle Stance Video Layer */}
+      {/* Looping Idle Stance Video / GIF Layer */}
       {idleClip ? (
-        <video
-          ref={idleVideoRef}
-          src={idleClip.url}
-          autoPlay
-          loop
-          muted
-          playsInline
-          className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-100 ${
-            mirrorView ? 'scale-x-[-1]' : ''
-          } ${actionClip ? 'opacity-0' : 'opacity-100'}`}
-        />
+        idleClip.isAnimatedImage ? (
+          <img
+            src={idleClip.url}
+            alt="Idle Stance"
+            className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-100 ${
+              mirrorView ? 'scale-x-[-1]' : ''
+            } ${actionClip ? 'opacity-0' : 'opacity-100'}`}
+          />
+        ) : (
+          <video
+            ref={idleVideoRef}
+            src={idleClip.url}
+            autoPlay
+            loop
+            muted
+            playsInline
+            className={`absolute inset-0 w-full h-full object-contain transition-opacity duration-100 ${
+              mirrorView ? 'scale-x-[-1]' : ''
+            } ${actionClip ? 'opacity-0' : 'opacity-100'}`}
+          />
+        )
       ) : (
         <div className="text-center px-6 py-4 rounded-xl bg-[#0C1017]/90 border border-white/10 max-w-sm">
           <div className="text-sm font-bold text-white">{packName}</div>
           <p className="text-xs text-[#94A3B8] mt-1.5 leading-relaxed">
             {hasAnyClip
               ? lang === 'ar'
-                ? 'أضف فيديو للوقفة القتالية (IDLE) من تبويب «الملاكم والضبط» ليبقى الملاكم ظاهراً بين اللكمات.'
-                : 'Upload an IDLE stance video in the Fighter Studio so your boxer holds stance between moves.'
+                ? 'أضف فيديو أو GIF للوقفة القتالية (IDLE) من تبويب «الملاكم» ليبقى الملاكم ظاهراً بين اللكمات.'
+                : 'Upload an IDLE stance video or GIF in the Fighter Studio so your boxer holds stance between moves.'
               : lang === 'ar'
-              ? 'هذه الحزمة فارغة حالياً — افتح تبويب «الملاكم والضبط» لرفع فيديوهات كل حركة ولكمة.'
-              : 'This fighter pack has no clips yet — open Fighter Studio to upload video clips per move.'}
+              ? 'هذه الحزمة فارغة حالياً — افتح تبويب «الملاكم» لرفع فيديوهات أو ملفات GIF لكل حركة ولكمة.'
+              : 'This fighter pack has no clips yet — open Fighter Studio to upload videos or GIFs per move.'}
           </p>
         </div>
       )}
 
-      {/* Active Move Video Layer (plays at adaptive tempoSpeed, returns to idle onEnded) */}
-      {actionClip && (
-        <video
-          ref={actionVideoRef}
-          src={actionClip.url}
-          autoPlay
-          muted
-          playsInline
-          onEnded={() => setPlayingActionMove(null)}
-          className={`absolute inset-0 w-full h-full object-contain ${
-            mirrorView ? 'scale-x-[-1]' : ''
-          }`}
-        />
-      )}
+      {/* Active Move Video / GIF Layer */}
+      {actionClip &&
+        (actionClip.isAnimatedImage ? (
+          <img
+            key={`${playingActionMove}-${moveNonce}`}
+            src={actionClip.url}
+            alt={actionClip.fileName}
+            className={`absolute inset-0 w-full h-full object-contain ${
+              mirrorView ? 'scale-x-[-1]' : ''
+            }`}
+          />
+        ) : (
+          <video
+            ref={actionVideoRef}
+            src={actionClip.url}
+            autoPlay
+            muted
+            playsInline
+            onEnded={() => setPlayingActionMove(null)}
+            className={`absolute inset-0 w-full h-full object-contain ${
+              mirrorView ? 'scale-x-[-1]' : ''
+            }`}
+          />
+        ))}
 
       {/* Subtle callout if a specific move slot doesn't have a clip uploaded yet */}
       {missingClipMove && (
