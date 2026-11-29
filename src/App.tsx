@@ -393,11 +393,12 @@ export function App() {
     document.documentElement.lang = settings.lang;
   }, [settings.lang]);
 
-  // Sync audio flags
+  // Sync audio flags & native Android TTS speech rate
   useEffect(() => {
     audioEngine.setEnabled(settings.soundEnabled);
     audioEngine.setVoiceEnabled(settings.voiceCoachEnabled);
-  }, [settings.soundEnabled, settings.voiceCoachEnabled]);
+    audioEngine.setRate(settings.tempoSpeed);
+  }, [settings.soundEnabled, settings.voiceCoachEnabled, settings.tempoSpeed]);
 
   // Unlock Android WebView & WebAudio on very first tap anywhere
   useEffect(() => {

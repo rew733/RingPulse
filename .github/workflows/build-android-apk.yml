@@ -42,8 +42,8 @@ jobs:
       - name: Build production web app
         run: npm run build
 
-      - name: Install Capacitor Android toolchain & Native Android TTS
-        run: npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6 --legacy-peer-deps
+      - name: Install Capacitor Android toolchain
+        run: npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 --legacy-peer-deps
 
       - name: Add and sync Android platform
         run: |
@@ -53,35 +53,237 @@ jobs:
           npx cap sync android
           echo "sdk.dir=${ANDROID_HOME}" > android/local.properties
 
-      - name: Enable Camera, Audio Autoplay & WebGL hardware acceleration
+      - name: Inject Native AndroidTTS Bridge, TTS Queries, Camera & Audio Settings
         run: |
           node -e '
             const fs = require("fs");
+            const path = require("path");
+
+            // 1) Patch AndroidManifest.xml (Permissions + Android 11+ TTS_SERVICE <queries>!)
             const manifestPath = "android/app/src/main/AndroidManifest.xml";
             let xml = fs.readFileSync(manifestPath, "utf8");
-            if (!xml.includes("android.permission.CAMERA")) {
+
+            const perms = [
+              "android.permission.CAMERA",
+              "android.permission.VIBRATE",
+              "android.permission.WAKE_LOCK",
+              "android.permission.MODIFY_AUDIO_SETTINGS",
+            ];
+            let permBlock = `<uses-permission android:name="android.permission.INTERNET" />`;
+            for (const p of perms) {
+              if (!xml.includes(p)) {
+                permBlock += `\n    <uses-permission android:name="${p}" />`;
+              }
+            }
+            if (!xml.includes("android.hardware.camera")) {
+              permBlock += `\n    <uses-feature android:name="android.hardware.camera" android:required="false" />`;
+              permBlock += `\n    <uses-feature android:name="android.hardware.camera.front" android:required="false" />`;
+            }
+            xml = xml.replace(
+              /<uses-permission android:name="android\.permission\.INTERNET"\s*\/>/,
+              permBlock
+            );
+
+            // Mandatory on Android 11+ (API 30+) so TextToSpeech can discover Google/Samsung TTS engines
+            if (!xml.includes("android.intent.action.TTS_SERVICE")) {
               xml = xml.replace(
-                /<uses-permission android:name="android\.permission\.INTERNET"\s*\/>/,
-                `<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.front" android:required="false" />`
+                "</manifest>",
+                `    <queries>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n</manifest>`
               );
             }
+
             if (!xml.includes("android:hardwareAccelerated")) {
               xml = xml.replace("<application", `<application android:hardwareAccelerated="true"`);
             }
+            if (!xml.includes("android:usesCleartextTraffic")) {
+              xml = xml.replace("<application", `<application android:usesCleartextTraffic="true"`);
+            }
             fs.writeFileSync(manifestPath, xml, "utf8");
 
-            // Allow HTML5 WAV audio & Video Fighter playback without WebView autoplay block
-            const mainActPath = "android/app/src/main/java/com/ringpulse/app/MainActivity.java";
-            if (fs.existsSync(mainActPath)) {
-              let java = fs.readFileSync(mainActPath, "utf8");
-              if (!java.includes("setMediaPlaybackRequiresUserGesture")) {
-                java = java.replace(
-                  "public class MainActivity extends BridgeActivity {}",
-                  `import android.os.Bundle;\npublic class MainActivity extends BridgeActivity {\n  @Override\n  public void onStart() {\n    super.onStart();\n    if (getBridge() != null && getBridge().getWebView() != null) {\n      getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);\n    }\n  }\n}`
-                );
-                fs.writeFileSync(mainActPath, java, "utf8");
+            // 2) Dynamically find MainActivity.java under android/app/src/main/java (matches com.ringpulse.boxing!)
+            function findMainActivity(dir) {
+              for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) {
+                  const found = findMainActivity(full);
+                  if (found) return found;
+                } else if (entry.name === "MainActivity.java") {
+                  return full;
+                }
               }
+              return null;
             }
+
+            const mainActPath = findMainActivity("android/app/src/main/java");
+            if (!mainActPath) {
+              console.error("ERROR: Could not locate MainActivity.java!");
+              process.exit(1);
+            }
+
+            const existing = fs.readFileSync(mainActPath, "utf8");
+            const pkgMatch = existing.match(/^package\s+([^;]+);/m);
+            const pkgName = pkgMatch ? pkgMatch[1] : "com.ringpulse.boxing";
+            console.log("Patching MainActivity.java at:", mainActPath, "package:", pkgName);
+
+            const nativeMainActivity = `package ${pkgName};
+
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import com.getcapacitor.BridgeActivity;
+import java.util.Locale;
+
+public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitListener {
+    private TextToSpeech tts;
+    private volatile boolean isTtsReady = false;
+    private volatile float currentRate = 1.0f;
+    private volatile String pendingText = null;
+    private volatile String pendingLang = null;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
+        tts = new TextToSpeech(this, this);
+        attachNativeAudioBridge();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        attachNativeAudioBridge();
+    }
+
+    private void attachNativeAudioBridge() {
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView webView = getBridge().getWebView();
+            WebSettings settings = webView.getSettings();
+            settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setDomStorageEnabled(true);
+            settings.setJavaScriptEnabled(true);
+            webView.addJavascriptInterface(new WebAppInterface(), "AndroidTTS");
+        }
+    }
+
+    private static boolean containsArabic(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= 0x0600 && c <= 0x06FF) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void onInit(int status) {
+        if (status == TextToSpeech.SUCCESS && tts != null) {
+            isTtsReady = true;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build();
+                tts.setAudioAttributes(attrs);
+            }
+            tts.setSpeechRate(currentRate);
+            int arRes = tts.setLanguage(new Locale("ar", "SA"));
+            if (arRes == TextToSpeech.LANG_MISSING_DATA || arRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.setLanguage(Locale.US);
+            }
+            if (pendingText != null) {
+                String txt = pendingText;
+                String lng = pendingLang;
+                pendingText = null;
+                pendingLang = null;
+                speakInternal(txt, lng);
+            }
+        }
+    }
+
+    private void speakInternal(String text, String langCode) {
+        if (text == null || text.trim().isEmpty()) return;
+        if (!isTtsReady || tts == null) {
+            pendingText = text;
+            pendingLang = langCode;
+            return;
+        }
+        runOnUiThread(() -> {
+            if (tts == null || !isTtsReady) return;
+            try {
+                boolean hasArabic = containsArabic(text);
+                Locale targetLocale = (hasArabic || (langCode != null && langCode.toLowerCase().startsWith("ar")))
+                    ? new Locale("ar", "SA")
+                    : Locale.US;
+                int res = tts.setLanguage(targetLocale);
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts.setLanguage(Locale.getDefault());
+                }
+                tts.setSpeechRate(currentRate);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rp_" + System.currentTimeMillis());
+                } else {
+                    tts.speak(text, TextToSpeech.QUEUE_FLUSH, null);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    public class WebAppInterface {
+        @JavascriptInterface
+        public void speak(String text) {
+            speakInternal(text, null);
+        }
+
+        @JavascriptInterface
+        public void speakWithLang(String text, String langCode) {
+            speakInternal(text, langCode);
+        }
+
+        @JavascriptInterface
+        public void setRate(float rate) {
+            currentRate = Math.max(0.55f, Math.min(1.8f, rate));
+            if (tts != null && isTtsReady) {
+                runOnUiThread(() -> {
+                    try {
+                        tts.setSpeechRate(currentRate);
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+        }
+
+        @JavascriptInterface
+        public void stop() {
+            if (tts != null) {
+                runOnUiThread(() -> {
+                    try {
+                        tts.stop();
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        if (tts != null) {
+            try {
+                tts.stop();
+                tts.shutdown();
+            } catch (Exception ignored) {
+            }
+        }
+        super.onDestroy();
+    }
+}
+`;
+            fs.writeFileSync(mainActPath, nativeMainActivity, "utf8");
           '
 
       - name: Build Debug APK with Gradle
