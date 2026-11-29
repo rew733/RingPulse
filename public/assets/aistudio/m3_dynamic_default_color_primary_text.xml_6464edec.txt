@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector>
+  <item
+    android:state_enabled="false"
+    android:color="@0x7f0501a7"
+    android:alpha="@0x7f06022d">
+  </item>
+  <item
+    android:color="@0x7f0501a7">
+  </item>
+</selector>

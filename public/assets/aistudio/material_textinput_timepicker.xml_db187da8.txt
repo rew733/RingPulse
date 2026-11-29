@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+  android:orientation="0"
+  android:layout_width="-2"
+  android:layout_height="-2"
+  android:baselineAligned="false">
+  <include
+    layout="@0x7f0b0040">
+  </include>
+  <include
+    android:id="@0x7f0800df"
+    android:layout_width="@0x7f060228"
+    android:layout_height="@0x7f060225"
+    android:layout_marginStart="@0x7f060226"
+    layout="@0x7f0b0036">
+  </include>
+</LinearLayout>

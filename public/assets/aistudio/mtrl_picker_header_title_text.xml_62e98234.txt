@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView
+  android:gravity="8388659"
+  android:layout_gravity="8388659"
+  android:id="@0x7f08010c"
+  android:layout_width="-1"
+  android:layout_height="-2"
+  android:firstBaselineToTopHeight="@0x7f06028e"
+  style="0x7f0302ba">
+</TextView>

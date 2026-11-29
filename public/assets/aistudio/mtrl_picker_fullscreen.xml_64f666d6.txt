@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+  android:gravity="1"
+  android:orientation="1"
+  android:id="@0x7f080104"
+  android:layout_width="-1"
+  android:layout_height="-1">
+  <include
+    layout="@0x7f0b0059">
+  </include>
+  <androidx.fragment.app.FragmentContainerView
+    android:id="@0x7f0800fa"
+    android:paddingLeft="@0x7f06026f"
+    android:paddingRight="@0x7f06026f"
+    android:layout_width="-1"
+    android:layout_height="-2"
+    android:paddingStart="@0x7f06026f"
+    android:paddingEnd="@0x7f06026f">
+  </androidx.fragment.app.FragmentContainerView>
+</LinearLayout>

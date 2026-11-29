@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<objectAnimator
+  android:interpolator="0x7f030305"
+  android:duration="@0x7f090019"
+  android:valueFrom="@0x7f0e005f"
+  android:valueTo="@0x7f0e005d"
+  android:valueType="2"
+  android:propertyName="pathData">
+</objectAnimator>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ImageView
+  android:id="@0x7f08003f"
+  android:paddingLeft="0xc01"
+  android:focusable="true"
+  android:clickable="true"
+  android:layout_width="-2"
+  android:layout_height="-1"
+  android:layout_marginRight="0x1001"
+  android:contentDescription="0x7f030012"
+  android:paddingStart="0xc01"
+  android:layout_marginEnd="0x1001"
+  android:srcCompat="0x7f030013"
+  style="0x7f030011">
+</ImageView>

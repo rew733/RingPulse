@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge
+  android:layout_width="-1"
+  android:layout_height="-2">
+  <LinearLayout
+    android:layout_gravity="48"
+    android:orientation="0"
+    android:id="@0x7f080105"
+    android:paddingLeft="@0x7f060278"
+    android:paddingRight="@0x7f060278"
+    android:baselineAligned="false"
+    android:paddingStart="@0x7f060278"
+    android:paddingEnd="@0x7f060278"
+    style="0x7f0302b8">
+    <FrameLayout
+      android:id="@0x7f080107"
+      android:paddingLeft="@0x7f06027e"
+      android:focusable="true"
+      android:focusableInTouchMode="true"
+      android:layout_width="0x1"
+      android:layout_height="-1"
+      android:layout_weight="0x3f800000"
+      android:paddingStart="@0x7f06027e">
+      <include
+        layout="@0x7f0b005b">
+      </include>
+      <include
+        layout="@0x7f0b005a">
+      </include>
+    </FrameLayout>
+    <include
+      layout="@0x7f0b005c">
+    </include>
+  </LinearLayout>
+  <View
+    android:layout_gravity="80"
+    android:layout_width="-1"
+    android:layout_height="@0x7f06027a"
+    style="0x7f0302b7">
+  </View>
+</merge>

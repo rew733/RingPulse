@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.appcompat.view.menu.ExpandedMenuView
+  android:id="@0x7f08009e"
+  android:layout_width="0x7f030337"
+  android:layout_height="-2">
+</androidx.appcompat.view.menu.ExpandedMenuView>

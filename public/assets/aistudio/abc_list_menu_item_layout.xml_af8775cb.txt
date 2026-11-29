@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.appcompat.view.menu.ListMenuItemView
+  android:layout_width="-1"
+  android:layout_height="0x7f03029c">
+  <RelativeLayout
+    android:layout_gravity="16"
+    android:duplicateParentState="true"
+    android:layout_width="0x1"
+    android:layout_height="-2"
+    android:layout_marginLeft="0x7f03029e"
+    android:layout_marginRight="0x7f03029f"
+    android:layout_weight="0x3f800000">
+    <TextView
+      android:textAppearance="0x7f030403"
+      android:ellipsize="4"
+      android:id="@0x7f0801a1"
+      android:fadingEdge="4096"
+      android:duplicateParentState="true"
+      android:layout_width="-1"
+      android:layout_height="-2"
+      android:singleLine="true"
+      android:layout_alignParentLeft="true"
+      android:layout_alignParentTop="true">
+    </TextView>
+    <TextView
+      android:textAppearance="0x1010042"
+      android:id="@0x7f080162"
+      android:duplicateParentState="true"
+      android:layout_width="-2"
+      android:layout_height="-2"
+      android:singleLine="true"
+      android:layout_below="@0x7f0801a1"
+      android:layout_alignParentLeft="true">
+    </TextView>
+  </RelativeLayout>
+</androidx.appcompat.view.menu.ListMenuItemView>

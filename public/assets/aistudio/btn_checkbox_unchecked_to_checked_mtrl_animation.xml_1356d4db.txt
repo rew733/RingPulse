@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector
+  android:drawable="@0x7f07007b">
+  <target
+    android:name="icon_null"
+    android:animation="@0x7f01000e">
+  </target>
+  <target
+    android:name="box_outer_merged"
+    android:animation="@0x7f01000d">
+  </target>
+  <target
+    android:name="box_inner_merged"
+    android:animation="@0x7f01000c">
+  </target>
+</animated-vector>

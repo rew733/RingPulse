@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout
+  android:layout_width="-1"
+  android:layout_height="-1">
+  <Button
+    android:id="@0x7f080082"
+    android:layout_width="0x6400"
+    android:layout_height="-2"
+    android:layout_marginTop="0x501"
+    android:layout_marginRight="0x501"
+    android:text=" Ok ">
+  </Button>
+</RelativeLayout>

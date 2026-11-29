@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge>
+  <View
+    android:id="@0x7f080064"
+    android:layout_width="0x100"
+    android:layout_height="0x100"
+    android:layout_constraintBottom_toBottomOf="0"
+    android:layout_constraintEnd_toEndOf="0"
+    android:layout_constraintStart_toStartOf="0"
+    android:layout_constraintTop_toTopOf="0">
+  </View>
+</merge>

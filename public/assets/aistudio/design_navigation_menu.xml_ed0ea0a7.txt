@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.internal.NavigationMenuView
+  android:id="@0x7f080081"
+  android:paddingBottom="@0x7f06007c"
+  android:scrollbars="512"
+  android:clipToPadding="false"
+  android:layout_width="-1"
+  android:layout_height="-1">
+</com.google.android.material.internal.NavigationMenuView>

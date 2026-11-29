@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView
+  android:textAppearance="0x7f030409"
+  android:ellipsize="3"
+  android:paddingLeft="0x1001"
+  android:paddingTop="0xd01"
+  android:paddingRight="0x1001"
+  android:paddingBottom="0xd01"
+  android:layout_width="-1"
+  android:layout_height="-2"
+  android:maxLines="1">
+</TextView>

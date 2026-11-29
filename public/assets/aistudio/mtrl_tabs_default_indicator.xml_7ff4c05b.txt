@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector>
+  <item>
+    <shape
+      android:shape="0">
+      <solid
+        android:color="@0x106000b">
+      </solid>
+      <size
+        android:height="0x201">
+      </size>
+    </shape>
+  </item>
+</selector>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView
+  android:textAppearance="0x7f030403"
+  android:textColor="0x7f03040e"
+  android:ellipsize="4"
+  android:gravity="16"
+  android:id="@0x1020014"
+  android:paddingLeft="0x7f03029e"
+  android:paddingRight="0x7f03029f"
+  android:layout_width="-1"
+  android:layout_height="-2"
+  android:minHeight="0x7f03029c">
+</TextView>

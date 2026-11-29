@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector>
+  <item
+    android:state_enabled="true"
+    android:state_liftable="true"
+    android:state_lifted="false">
+    <objectAnimator
+      android:duration="@0x7f090002"
+      android:valueTo="0x1"
+      android:valueType="0"
+      android:propertyName="elevation">
+    </objectAnimator>
+  </item>
+  <item
+    android:state_enabled="true">
+    <objectAnimator
+      android:duration="@0x7f090002"
+      android:valueTo="@0x7f06005e"
+      android:valueType="0"
+      android:propertyName="elevation">
+    </objectAnimator>
+  </item>
+  <item>
+    <objectAnimator
+      android:duration="0"
+      android:valueTo="0"
+      android:valueType="0"
+      android:propertyName="elevation">
+    </objectAnimator>
+  </item>
+</selector>

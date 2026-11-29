@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector>
+  <item
+    android:state_pressed="true"
+    android:color="0x7f0300e6"
+    android:alpha="@0x7f06011f">
+  </item>
+  <item
+    android:state_focused="true"
+    android:color="0x7f0300e6"
+    android:alpha="@0x7f060118">
+  </item>
+  <item
+    android:color="0x7f0300e6"
+    android:alpha="@0x7f06011a"
+    android:state_hovered="true">
+  </item>
+  <item
+    android:color="0x7f0300e6"
+    android:alpha="@0x7f0601ce">
+  </item>
+</selector>

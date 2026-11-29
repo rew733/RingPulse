@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge
+  android:id="@0x7f0800e7"
+  android:layout_width="-2"
+  android:layout_height="-2">
+  <androidx.constraintlayout.helper.widget.Flow
+    android:orientation="1"
+    android:id="@0x7f0800d9"
+    android:layout_width="0x1"
+    android:layout_height="-2"
+    android:layout_marginTop="0x1401"
+    android:constraint_referenced_ids="material_clock_display,material_clock_period_toggle"
+    android:flow_verticalGap="@0x7f060227"
+    android:layout_constraintBottom_toBottomOf="0"
+    android:layout_constraintStart_toStartOf="0"
+    android:layout_constraintTop_toTopOf="0">
+  </androidx.constraintlayout.helper.widget.Flow>
+  <include
+    android:id="@0x7f0800d8"
+    android:layout_width="-2"
+    android:layout_height="-2"
+    layout="@0x7f0b0034">
+  </include>
+  <include
+    android:id="@0x7f0800df"
+    android:layout_width="0x1"
+    android:layout_height="-2"
+    layout="@0x7f0b0037">
+  </include>
+  <com.google.android.material.timepicker.ClockFaceView
+    android:id="@0x7f0800da"
+    android:layout_width="-2"
+    android:layout_height="-2"
+    android:layout_marginStart="@0x7f060055"
+    android:layout_constraintStart_toEndOf="@0x7f0800d9"
+    android:layout_constraintTop_toTopOf="0">
+  </com.google.android.material.timepicker.ClockFaceView>
+</merge>

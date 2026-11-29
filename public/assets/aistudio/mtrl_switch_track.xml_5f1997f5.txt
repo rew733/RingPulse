@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector
+  android:height="@0x7f0602f3"
+  android:width="@0x7f0602f4"
+  android:viewportWidth="@0x7f09003d"
+  android:viewportHeight="@0x7f09003c">
+  <path
+    android:name="track"
+    android:fillColor="0xffffffff"
+    android:pathData="@0x7f0e0097">
+  </path>
+</vector>

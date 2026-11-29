@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector
+  android:drawable="@0x7f0700cc">
+  <set
+    android:interpolator="@0x7f0a0007"
+    android:shareInterpolator="true">
+    <target
+      android:name="@0x7f0e0093"
+      android:animation="@0x7f070025">
+    </target>
+    <target
+      android:name="@0x7f0e0093"
+      android:animation="@0x7f070026">
+    </target>
+  </set>
+</animated-vector>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set
+  android:interpolator="0x7f030307"
+  android:duration="275">
+  <translate
+    android:fromXDelta="0x0"
+    android:toXDelta="0xffffff00">
+  </translate>
+</set>

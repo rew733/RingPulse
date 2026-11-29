@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set>
+  <objectAnimator
+    android:interpolator="@0x7f0a0010"
+    android:duration="75"
+    android:startOffset="0"
+    android:valueFrom="0x3f800000"
+    android:valueTo="0x0"
+    android:valueType="0"
+    android:propertyName="opacity">
+  </objectAnimator>
+</set>

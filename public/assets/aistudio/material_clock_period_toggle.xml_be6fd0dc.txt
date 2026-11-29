@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.button.MaterialButtonToggleGroup
+  android:orientation="1"
+  android:id="@0x7f0800df"
+  android:visibility="2"
+  android:layout_width="@0x7f060228"
+  android:layout_height="@0x7f060225"
+  android:contentDescription="@0x7f0e0047"
+  android:checkedButton="@0x7f0800dd"
+  android:selectionRequired="true"
+  android:singleSelection="true">
+  <com.google.android.material.button.MaterialButton
+    android:id="@0x7f0800dd"
+    android:layout_width="-2"
+    android:text="@0x7f0e0055"
+    android:insetTop="0x801"
+    style="0x7f0302af">
+  </com.google.android.material.button.MaterialButton>
+  <com.google.android.material.button.MaterialButton
+    android:id="@0x7f0800de"
+    android:layout_width="-2"
+    android:text="@0x7f0e0059"
+    android:insetBottom="0x801"
+    style="0x7f0302af">
+  </com.google.android.material.button.MaterialButton>
+</com.google.android.material.button.MaterialButtonToggleGroup>

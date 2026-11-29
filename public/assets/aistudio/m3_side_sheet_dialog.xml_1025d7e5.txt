@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout
+  android:id="@0x7f08006c"
+  android:fitsSystemWindows="true"
+  android:layout_width="-1"
+  android:layout_height="-1">
+  <androidx.coordinatorlayout.widget.CoordinatorLayout
+    android:id="@0x7f080070"
+    android:fitsSystemWindows="true"
+    android:layout_width="-1"
+    android:layout_height="-1">
+    <View
+      android:id="@0x7f0801a7"
+      android:focusable="false"
+      android:layout_width="-1"
+      android:layout_height="-1"
+      android:soundEffectsEnabled="false"
+      android:importantForAccessibility="2">
+    </View>
+    <FrameLayout
+      android:id="@0x7f0800d4"
+      android:layout_width="@0x7f0601e1"
+      android:layout_height="-1"
+      android:layout_behavior="@0x7f0e00a4"
+      style="0x7f03038a">
+    </FrameLayout>
+  </androidx.coordinatorlayout.widget.CoordinatorLayout>
+</FrameLayout>

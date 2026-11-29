@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<objectAnimator
+  android:interpolator="@0x10a000b"
+  android:duration="150"
+  android:valueFrom="0x3f800000"
+  android:valueTo="0x0"
+  android:propertyName="alpha">
+</objectAnimator>

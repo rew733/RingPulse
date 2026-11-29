@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set>
+  <set
+    android:ordering="1">
+    <objectAnimator
+      android:interpolator="@0x7f0a0005"
+      android:duration="166"
+      android:valueFrom="0x40000000"
+      android:valueTo="0x41900000"
+      android:valueType="0"
+      android:propertyName="strokeWidth">
+    </objectAnimator>
+    <objectAnimator
+      android:interpolator="@0x7f0a0006"
+      android:duration="16"
+      android:valueFrom="0x41900000"
+      android:valueTo="0x40000000"
+      android:valueType="0"
+      android:propertyName="strokeWidth">
+    </objectAnimator>
+    <objectAnimator
+      android:interpolator="@0x7f0a0006"
+      android:duration="316"
+      android:valueFrom="0x40000000"
+      android:valueTo="0x40000000"
+      android:valueType="0"
+      android:propertyName="strokeWidth">
+    </objectAnimator>
+  </set>
+</set>

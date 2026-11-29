@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.appcompat.widget.FitWindowsLinearLayout
+  android:orientation="1"
+  android:id="@0x7f080033"
+  android:fitsSystemWindows="true"
+  android:layout_width="-1"
+  android:layout_height="-1">
+  <androidx.appcompat.widget.ViewStubCompat
+    android:id="@0x7f08003e"
+    android:layout="@0x7f0b0004"
+    android:inflatedId="@0x7f08003d"
+    android:layout_width="-1"
+    android:layout_height="-2">
+  </androidx.appcompat.widget.ViewStubCompat>
+  <include
+    layout="@0x7f0b0014">
+  </include>
+</androidx.appcompat.widget.FitWindowsLinearLayout>

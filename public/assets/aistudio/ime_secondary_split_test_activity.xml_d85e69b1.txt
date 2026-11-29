@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+  android:orientation="1"
+  android:layout_width="-1"
+  android:layout_height="-1">
+  <EditText
+    android:gravity="17"
+    android:id="@0x7f080095"
+    android:layout_width="-2"
+    android:layout_height="-2"
+    android:minHeight="0xc800"
+    android:text="EditText"
+    android:inputType="1">
+  </EditText>
+  <Button
+    android:id="@0x7f0800b7"
+    android:layout_width="-1"
+    android:layout_height="-2"
+    android:text="Hide Ime"
+    android:textAllCaps="false">
+  </Button>
+</LinearLayout>

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector>
+  <item
+    android:state_checked="true"
+    android:state_pressed="true"
+    android:color="0x7f0300f3"
+    android:alpha="@0x7f060168">
+  </item>
+  <item
+    android:state_focused="true"
+    android:state_checked="true"
+    android:color="0x7f0300fc"
+    android:alpha="@0x7f060166">
+  </item>
+  <item
+    android:state_checked="true"
+    android:color="0x7f0300fc"
+    android:alpha="@0x7f060167"
+    android:state_hovered="true">
+  </item>
+  <item
+    android:state_checked="true"
+    android:color="0x7f0300fc"
+    android:alpha="@0x7f0601ce">
+  </item>
+  <item
+    android:state_pressed="true"
+    android:color="0x7f0300fc"
+    android:alpha="@0x7f06016b">
+  </item>
+  <item
+    android:state_focused="true"
+    android:color="0x7f0300f3"
+    android:alpha="@0x7f060169">
+  </item>
+  <item
+    android:color="0x7f0300f3"
+    android:alpha="@0x7f06016a"
+    android:state_hovered="true">
+  </item>
+  <item
+    android:color="0x7f0300f3"
+    android:alpha="@0x7f0601ce">
+  </item>
+</selector>

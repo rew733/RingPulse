@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView
+  android:ellipsize="3"
+  android:id="@0x7f08011f"
+  android:layout_width="-2"
+  android:layout_height="-2"
+  android:maxLines="1"
+  android:importantForAccessibility="2">
+</TextView>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector>
+  <item
+    android:state_checked="true"
+    android:drawable="@0x7f070034">
+  </item>
+  <item
+    android:drawable="@0x7f070033">
+  </item>
+</selector>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+  android:orientation="1"
+  android:layout_width="-2"
+  android:layout_height="-2"
+  style="@0x7f0f0145">
+  <TextView
+    android:ellipsize="3"
+    android:id="@0x7f080036"
+    android:layout_width="-2"
+    android:layout_height="-2"
+    android:singleLine="true">
+  </TextView>
+  <TextView
+    android:ellipsize="3"
+    android:id="@0x7f080035"
+    android:visibility="2"
+    android:layout_width="-2"
+    android:layout_height="-2"
+    android:layout_marginTop="@0x7f06000c"
+    android:singleLine="true">
+  </TextView>
+</LinearLayout>

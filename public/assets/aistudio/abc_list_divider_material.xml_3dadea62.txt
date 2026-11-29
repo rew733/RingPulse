@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape
+  android:tint="0x1010030">
+  <solid
+    android:color="0x1f000000">
+  </solid>
+  <size
+    android:height="0x101"
+    android:width="0x101">
+  </size>
+</shape>

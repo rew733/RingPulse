@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CheckedTextView
+  android:textAppearance="0x1010041"
+  android:textColor="0x7f03040e"
+  android:ellipsize="4"
+  android:gravity="16"
+  android:id="@0x1020014"
+  android:paddingLeft="@0x7f06003a"
+  android:paddingRight="0x7f03015f"
+  android:layout_width="-1"
+  android:layout_height="-2"
+  android:minHeight="0x7f03029c"
+  android:drawableLeft="0x1010219"
+  android:drawablePadding="0x1401"
+  android:drawableStart="0x1010219"
+  android:paddingStart="@0x7f06003a"
+  android:paddingEnd="0x7f03015f">
+</CheckedTextView>

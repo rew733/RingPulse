@@ -1,0 +1,388 @@
+import type { ArenaTheme, BoxingMove, ComboDefinition, HeavyBagPhase, MoveId, TacticsArchetype } from '../types/boxing';
+
+export const BRAND_ASSETS = {
+  logo: '/src/assets/images/ringpulse_brand_mark_1795936249386.jpg',
+  cameraGuide: '/src/assets/images/guide_camera_stance_1795936251613.jpg',
+  arenas: {
+    championship: {
+      id: 'championship' as ArenaTheme,
+      nameAr: 'حلبة البطولة',
+      nameEn: 'Championship Ring',
+      subtitleAr: 'إضاءة استادات احترافية وضباب درامي',
+      subtitleEn: 'Overhead stadium beams & fight-night focus',
+      image: '/src/assets/images/arena_championship_ring_1795936247993.jpg',
+      fogColor: 0x070a0f,
+      keyColor: 0xfff3e0,
+      rimColor: 0xdc2626,
+      hemiSky: 0x94a3b8,
+      hemiGround: 0x18181b,
+    },
+    darkgym: {
+      id: 'darkgym' as ArenaTheme,
+      nameAr: 'نادي الملاكمة المظلم',
+      nameEn: 'Underground Gym',
+      subtitleAr: 'جدران طوب وإضاءة تنغستن دافئة',
+      subtitleEn: 'Raw weathered brick & tungsten pendant glow',
+      image: '/src/assets/images/arena_dark_gym_1795936250495.jpg',
+      fogColor: 0x0c0907,
+      keyColor: 0xffd194,
+      rimColor: 0xea580c,
+      hemiSky: 0x78716c,
+      hemiGround: 0x1c1917,
+    },
+    sunrise: {
+      id: 'sunrise' as ArenaTheme,
+      nameAr: 'استوديو الشروق',
+      nameEn: 'Sunrise Studio',
+      subtitleAr: 'إطلالة بانورامية وضوء صباحي ذهبي',
+      subtitleEn: 'Golden-hour skyline & architectural slate floor',
+      image: '/src/assets/images/arena_sunrise_studio_1795936252826.jpg',
+      fogColor: 0x131110,
+      keyColor: 0xffe4b5,
+      rimColor: 0xf59e0b,
+      hemiSky: 0xfde68a,
+      hemiGround: 0x27272a,
+    },
+  },
+};
+
+export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
+  jab: {
+    id: 'jab',
+    code: '1',
+    nameAr: 'جاب مستقيم',
+    nameEn: 'Jab',
+    category: 'punch',
+    durationMs: 420,
+    tipAr: 'مد الذراع الأمامية بخط مستقيم مع تدوير القبضة وإبقاء اليد الخلفية لحماية الذقن.',
+    tipEn: 'Snap the lead fist straight out, rotate knuckles over, and keep your rear hand glued to your jaw.',
+    keyHint: '1',
+  },
+  cross: {
+    id: 'cross',
+    code: '2',
+    nameAr: 'كروس خلفي',
+    nameEn: 'Cross',
+    category: 'punch',
+    durationMs: 490,
+    tipAr: 'أدر القدم الخلفية والورك بالكامل لتوليد قوة متفجرة على خط الوسط.',
+    tipEn: 'Pivot your rear foot and drive your hip through to deliver maximum centerline power.',
+    keyHint: '2',
+  },
+  lead_hook: {
+    id: 'lead_hook',
+    code: '3',
+    nameAr: 'هوك أمامي',
+    nameEn: 'Lead Hook',
+    category: 'punch',
+    durationMs: 520,
+    tipAr: 'ارفع المرفق بمستوى الكتف بزاوية 90 درجة وأدر القدم الأمامية أثناء اللكمة.',
+    tipEn: 'Keep the elbow tight at 90 degrees, pivot the lead foot, and whip through the target.',
+    keyHint: '3',
+  },
+  rear_hook: {
+    id: 'rear_hook',
+    code: '4',
+    nameAr: 'هوك خلفي',
+    nameEn: 'Rear Hook',
+    category: 'punch',
+    durationMs: 540,
+    tipAr: 'انقل وزنك للأمام مع التفاف الجذع بقوة واحمِ وجهك باليد الأمامية.',
+    tipEn: 'Transfer weight forward with tight torso rotation while maintaining lead-hand guard.',
+    keyHint: '4',
+  },
+  lead_uppercut: {
+    id: 'lead_uppercut',
+    code: '5',
+    nameAr: 'أبركت أمامي',
+    nameEn: 'Lead Uppercut',
+    category: 'punch',
+    durationMs: 540,
+    tipAr: 'اهبط قليلاً بالركبتين ثم ادفع للأعلى نحو الذقن بزاوية صاعدة قصيرة.',
+    tipEn: 'Dip slightly into the lead leg and drive upward through the chin without dropping your hand too low.',
+    keyHint: '5',
+  },
+  rear_uppercut: {
+    id: 'rear_uppercut',
+    code: '6',
+    nameAr: 'أبركت خلفي',
+    nameEn: 'Rear Uppercut',
+    category: 'punch',
+    durationMs: 560,
+    tipAr: 'اضغط بالقدم الخلفية وادفع الورك للأمام لرفع الكتف والقبضة بقوة عمودية.',
+    tipEn: 'Drive from the rear ball of your foot, lifting the hip and snapping vertically through the guard.',
+    keyHint: '6',
+  },
+  body_left: {
+    id: 'body_left',
+    code: '3B',
+    nameAr: 'هوك جسم أمامي',
+    nameEn: 'Lead Body Hook',
+    category: 'body',
+    durationMs: 540,
+    tipAr: 'اخفض مستواك من الركبتين لا من الظهر، ووجّه الضربة للأضلاع والكبد.',
+    tipEn: 'Change levels with your knees, not your waist, digging cleanly into the floating ribs.',
+  },
+  body_right: {
+    id: 'body_right',
+    code: '2B',
+    nameAr: 'كروس جسم خلفي',
+    nameEn: 'Rear Body Cross',
+    category: 'body',
+    durationMs: 520,
+    tipAr: 'انزل بمستوى الورك مع توجيه الرأس خارج خط الهجوم المضاد.',
+    tipEn: 'Drop your level cleanly and slip your head slightly offline while driving into the solar plexus.',
+  },
+  slip_left: {
+    id: 'slip_left',
+    code: 'SL',
+    nameAr: 'تفادي يسار',
+    nameEn: 'Slip Left',
+    category: 'defense',
+    durationMs: 460,
+    tipAr: 'أدر الكتف الأيمن للأمام وأخرج الرأس سنتيمترات عن خط اللكمة المستقيمة.',
+    tipEn: 'Rotate the right shoulder forward to take your head just outside the incoming punch line.',
+    keyHint: 'A',
+  },
+  slip_right: {
+    id: 'slip_right',
+    code: 'SR',
+    nameAr: 'تفادي يمين',
+    nameEn: 'Slip Right',
+    category: 'defense',
+    durationMs: 460,
+    tipAr: 'حوّل الوزن للقدم الخلفية لتكون جاهزاً فوراً لرد الكروس أو الهوك.',
+    tipEn: 'Load your rear hip smoothly so you stay coiled for an instant cross counter.',
+    keyHint: 'D',
+  },
+  roll_left: {
+    id: 'roll_left',
+    code: 'RL',
+    nameAr: 'دحرجة تحت الهوك يسار',
+    nameEn: 'Roll Under Left',
+    category: 'defense',
+    durationMs: 580,
+    tipAr: 'ارسم حرف U بركبتيك وأبقِ عينيك على الخصم والقفازين مرفوعين.',
+    tipEn: 'Trace a compact U-shape with your knees while keeping eyes forward and hands high.',
+    keyHint: 'S',
+  },
+  roll_right: {
+    id: 'roll_right',
+    code: 'RR',
+    nameAr: 'دحرجة تحت الهوك يمين',
+    nameEn: 'Roll Under Right',
+    category: 'defense',
+    durationMs: 580,
+    tipAr: 'انحنِ تحت الهوك القادم واصعد بزاوية مهيأة لرد الهجوم فوراً.',
+    tipEn: 'Dip cleanly beneath the hook and rise loaded on the rear leg for a sharp counter.',
+  },
+  pull_back: {
+    id: 'pull_back',
+    code: 'PB',
+    nameAr: 'سحب للخلف',
+    nameEn: 'Pull Counter',
+    category: 'defense',
+    durationMs: 480,
+    tipAr: 'اسحب الجذع العلوي للخلف مع ثبات القدم الأمامية لإفشال اللكمة والرد بكروس.',
+    tipEn: 'Lean back from the hips while staying balanced to make the shot miss by inches.',
+  },
+  pivot_left: {
+    id: 'pivot_left',
+    code: 'PL',
+    nameAr: 'دوران زاوية يسار',
+    nameEn: 'Pivot Left',
+    category: 'footwork',
+    durationMs: 520,
+    tipAr: 'ثبّت مشط القدم الأمامية وأدر القدم الخلفية لفتح زاوية هجوم جديدة.',
+    tipEn: 'Anchor on the ball of your lead foot and swing your rear foot to cut a fresh angle.',
+  },
+  pivot_right: {
+    id: 'pivot_right',
+    code: 'PR',
+    nameAr: 'دوران زاوية يمين',
+    nameEn: 'Pivot Right',
+    category: 'footwork',
+    durationMs: 520,
+    tipAr: 'اخرج من ضغط الزاوية بدوران سريع مع إبقاء الدفاع مغلقاً.',
+    tipEn: 'Exit pressure cleanly with a tight check pivot while keeping your guard sealed.',
+  },
+};
+
+export const MOVE_LIST: BoxingMove[] = Object.values(BOXING_MOVES);
+
+export const PRESET_COMBOS: ComboDefinition[] = [
+  {
+    id: 'classic-1-2',
+    nameAr: 'الأساس الذهبي 1-2',
+    nameEn: 'Classic 1-2 Straight',
+    level: 'beginner',
+    moves: ['jab', 'cross'],
+    archetype: 'outboxer',
+  },
+  {
+    id: 'double-jab-cross',
+    nameAr: 'دبل جاب وكروس',
+    nameEn: 'Double Jab Cross',
+    level: 'beginner',
+    moves: ['jab', 'jab', 'cross'],
+    archetype: 'outboxer',
+  },
+  {
+    id: 'classic-1-2-3',
+    nameAr: 'الثلاثية الكلاسيكية 1-2-3',
+    nameEn: 'Classic 1-2-3 Hook',
+    level: 'beginner',
+    moves: ['jab', 'cross', 'lead_hook'],
+    archetype: 'pressure',
+  },
+  {
+    id: 'slip-counter-2-3',
+    nameAr: 'تفادي ورد سريع',
+    nameEn: 'Slip & Rip Counter',
+    level: 'intermediate',
+    moves: ['slip_right', 'cross', 'lead_hook', 'cross'],
+    archetype: 'counter',
+  },
+  {
+    id: 'body-head-mix',
+    nameAr: 'تغيير المستوى جسم-رأس',
+    nameEn: 'Body-to-Head Mix',
+    level: 'intermediate',
+    moves: ['jab', 'body_right', 'lead_hook', 'roll_left'],
+    archetype: 'pressure',
+  },
+  {
+    id: 'uppercut-chain',
+    nameAr: 'سلسلة الأبركت القاضية',
+    nameEn: 'Inside Uppercut Chain',
+    level: 'intermediate',
+    moves: ['jab', 'rear_uppercut', 'lead_hook', 'cross'],
+    archetype: 'pressure',
+  },
+  {
+    id: 'pull-counter-pro',
+    nameAr: 'سحب ورد احترافي مع زاوية',
+    nameEn: 'Pull Counter & Pivot',
+    level: 'pro',
+    moves: ['jab', 'pull_back', 'cross', 'lead_hook', 'pivot_left'],
+    archetype: 'counter',
+  },
+  {
+    id: 'peekaboo-flurry',
+    nameAr: 'هجوم بيكابو المتتابع',
+    nameEn: 'Peek-a-Boo Flurry',
+    level: 'pro',
+    moves: ['slip_left', 'body_left', 'lead_uppercut', 'cross', 'lead_hook', 'roll_right'],
+    archetype: 'pressure',
+  },
+  {
+    id: 'outboxer-clinic',
+    nameAr: 'مناورة الملاكم الخارجي',
+    nameEn: 'Out-Boxer Angle Clinic',
+    level: 'pro',
+    moves: ['jab', 'cross', 'slip_left', 'jab', 'pivot_left', 'cross'],
+    archetype: 'outboxer',
+  },
+];
+
+export const HEAVY_BAG_PHASES: Record<
+  HeavyBagPhase,
+  {
+    nameAr: string;
+    nameEn: string;
+    cueAr: string;
+    cueEn: string;
+    accentHex: string;
+    tempoMultiplier: number;
+    combos: Exclude<MoveId, 'idle'>[][];
+  }
+> = {
+  power: {
+    nameAr: 'مرحلة القوة المتفجرة',
+    nameEn: 'Power Phase',
+    cueAr: 'أطلق كل لكمة بدوران ورك كامل وتنفس قوي عند الارتطام',
+    cueEn: 'Sit down on every shot with full hip rotation and sharp exhale',
+    accentHex: '#DC2626',
+    tempoMultiplier: 0.9,
+    combos: [
+      ['jab', 'cross', 'lead_hook'],
+      ['cross', 'body_left', 'cross'],
+      ['jab', 'rear_uppercut', 'lead_hook'],
+    ],
+  },
+  speed: {
+    nameAr: 'مرحلة السرعة الخاطفة',
+    nameEn: 'Speed Flurry',
+    cueAr: 'لكمات مستقيمة سريعة متصلة مع ارتداد فوري للذقن',
+    cueEn: 'Snap rapid straight combinations with immediate retraction to guard',
+    accentHex: '#F59E0B',
+    tempoMultiplier: 1.25,
+    combos: [
+      ['jab', 'jab', 'cross'],
+      ['jab', 'cross', 'jab', 'cross'],
+      ['jab', 'cross', 'lead_hook', 'cross'],
+    ],
+  },
+  volume: {
+    nameAr: 'مرحلة الضغط المستمر',
+    nameEn: 'Volume Work',
+    cueAr: 'تنويع مستمر بين الرأس والجسم مع تغيير الزوايا',
+    cueEn: 'Maintain steady workrate alternating high-low targets and angles',
+    accentHex: '#38BDF8',
+    tempoMultiplier: 1.05,
+    combos: [
+      ['jab', 'body_right', 'lead_hook', 'cross'],
+      ['lead_hook', 'body_left', 'rear_uppercut', 'cross'],
+      ['jab', 'cross', 'body_left', 'lead_hook'],
+    ],
+  },
+  burnout: {
+    nameAr: 'مرحلة الإنهاك الأخيرة',
+    nameEn: 'Final Burnout',
+    cueAr: 'أقصى سرعة وكثافة حتى رنين جرس النهاية!',
+    cueEn: 'All-out high-tempo combinations until the final bell!',
+    accentHex: '#EF4444',
+    tempoMultiplier: 1.38,
+    combos: [
+      ['jab', 'cross', 'jab', 'cross', 'lead_hook', 'cross'],
+      ['lead_uppercut', 'rear_uppercut', 'lead_hook', 'rear_hook'],
+    ],
+  },
+};
+
+export const ARCHETYPE_PROFILES: Record<
+  TacticsArchetype,
+  {
+    nameAr: string;
+    nameEn: string;
+    descAr: string;
+    descEn: string;
+    cueAr: string;
+    cueEn: string;
+  }
+> = {
+  pressure: {
+    nameAr: 'خصم ضاغط (Swarmer)',
+    nameEn: 'Pressure Fighter',
+    descAr: 'يتقدم باستمرار — ركّز على الجاب القاطع، الأبركت، والدوران للخروج من الزاوية.',
+    descEn: 'Closes distance relentlessly — use stiff jabs, uppercuts, and check pivots.',
+    cueAr: 'اضرب أبركت وافتح زاوية للخروج!',
+    cueEn: 'Intercept with uppercut & pivot off the line!',
+  },
+  counter: {
+    nameAr: 'مضاد ذكي (Counter Puncher)',
+    nameEn: 'Counter Puncher',
+    descAr: 'ينتظر خطأك — استخدم الخداع بدبل جاب وتفادي فوري بعد كل هجمة.',
+    descEn: 'Baits openings — use double jabs and immediate defensive exits after punching.',
+    cueAr: 'لا تبقَ على الخط بعد اللكمة — تفادَ فوراً!',
+    cueEn: 'Never admire your punch — slip immediately after!',
+  },
+  outboxer: {
+    nameAr: 'ملاكم خارجي (Out-Boxer)',
+    nameEn: 'Out-Boxer',
+    descAr: 'يلعب على المسافة الطويلة — اقترب بالتفادي ووجّه ضربات الجسم ثم الرأس.',
+    descEn: 'Controls range — slip past the jab and rip body-to-head combinations.',
+    cueAr: 'ادخل بالتفادي واضرب الجسم ثم الرأس!',
+    cueEn: 'Slip inside the jab and work body-to-head!',
+  },
+};

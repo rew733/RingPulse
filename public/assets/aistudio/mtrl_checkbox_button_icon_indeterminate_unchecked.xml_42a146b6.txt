@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector
+  android:drawable="@0x7f0700c1">
+  <target
+    android:name="@0x7f0e005e"
+    android:animation="@0x7f070014">
+  </target>
+  <target
+    android:name="@0x7f0e005e"
+    android:animation="@0x7f070015">
+  </target>
+  <target
+    android:name="@0x7f0e0060"
+    android:animation="@0x7f070016">
+  </target>
+</animated-vector>

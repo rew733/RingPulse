@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape>
+  <solid
+    android:color="0x7f030109">
+  </solid>
+  <corners
+    android:topLeftRadius="0x401"
+    android:topRightRadius="0x401"
+    android:bottomLeftRadius="0x401"
+    android:bottomRightRadius="0x401">
+  </corners>
+  <padding
+    android:top="0x801"
+    android:bottom="0x801">
+  </padding>
+</shape>

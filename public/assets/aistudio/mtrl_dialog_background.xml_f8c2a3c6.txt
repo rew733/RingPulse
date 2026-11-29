@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset
+  android:insetLeft="@0x7f060051"
+  android:insetRight="@0x7f060051"
+  android:insetTop="@0x7f060051"
+  android:insetBottom="@0x7f060051">
+  <shape
+    android:shape="0">
+    <corners
+      android:radius="@0x7f0602dd">
+    </corners>
+    <solid
+      android:color="0x7f030109">
+    </solid>
+  </shape>
+</inset>

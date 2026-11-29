@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<view
+  android:theme="@0x7f0f0273"
+  android:layout_gravity="81"
+  android:layout_width="-2"
+  android:layout_height="-2"
+  class="com.google.android.material.snackbar.Snackbar$SnackbarLayout"
+  style="@0x7f0f0335">
+</view>

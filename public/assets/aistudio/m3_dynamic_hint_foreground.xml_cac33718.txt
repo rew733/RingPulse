@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector>
+  <item
+    android:state_enabled="true"
+    android:state_pressed="true"
+    android:color="@0x7f0501a0"
+    android:alpha="@0x7f060230">
+  </item>
+  <item
+    android:color="@0x7f0501a0"
+    android:alpha="@0x7f06022d">
+  </item>
+</selector>

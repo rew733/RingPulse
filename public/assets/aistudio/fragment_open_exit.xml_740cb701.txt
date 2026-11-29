@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set>
+  <set
+    android:ordering="1">
+    <objectAnimator
+      android:interpolator="@0x10a000b"
+      android:duration="50"
+      android:valueFrom="0x3f800000"
+      android:valueTo="0x3f800000"
+      android:propertyName="alpha">
+    </objectAnimator>
+    <objectAnimator
+      android:interpolator="@0x10a000b"
+      android:duration="50"
+      android:valueFrom="0x3f800000"
+      android:valueTo="0x0"
+      android:propertyName="alpha">
+    </objectAnimator>
+  </set>
+  <objectAnimator
+    android:interpolator="@0x7f01001c"
+    android:duration="300"
+    android:valueFrom="0x3f800000"
+    android:valueTo="0x3f933333"
+    android:propertyName="scaleX">
+  </objectAnimator>
+  <objectAnimator
+    android:interpolator="@0x7f01001c"
+    android:duration="300"
+    android:valueFrom="0x3f800000"
+    android:valueTo="0x3f933333"
+    android:propertyName="scaleY">
+  </objectAnimator>
+</set>

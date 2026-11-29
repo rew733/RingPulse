@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shape
+  android:shape="0">
+  <size
+    android:height="0x401"
+    android:width="0x2001">
+  </size>
+  <corners
+    android:radius="0x201">
+  </corners>
+  <solid
+    android:color="0xffffffff">
+  </solid>
+</shape>

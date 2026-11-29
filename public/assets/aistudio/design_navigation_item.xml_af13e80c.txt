@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.internal.NavigationMenuItemView
+  android:paddingLeft="0x7f03029e"
+  android:paddingRight="0x7f03029f"
+  android:focusable="true"
+  android:layout_width="-1"
+  android:layout_height="-2"
+  android:foreground="0x7f03036f"
+  android:minHeight="0x7f03029c"
+  android:defaultFocusHighlightEnabled="false">
+</com.google.android.material.internal.NavigationMenuItemView>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-selector>
+  <item
+    android:state_checked="true"
+    android:id="@0x7f080062"
+    android:drawable="@0x7f070079">
+  </item>
+  <item
+    android:id="@0x7f0801b0"
+    android:drawable="@0x7f07007b">
+  </item>
+  <transition
+    android:drawable="@0x7f07007c"
+    android:toId="@0x7f080062"
+    android:fromId="@0x7f0801b0">
+  </transition>
+  <transition
+    android:drawable="@0x7f07007a"
+    android:toId="@0x7f0801b0"
+    android:fromId="@0x7f080062">
+  </transition>
+</animated-selector>

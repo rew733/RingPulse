@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge>
+  <CheckedTextView
+    android:textAppearance="@0x7f0f0195"
+    android:gravity="8388627"
+    android:id="@0x7f080080"
+    android:layout_width="0x1"
+    android:layout_height="-1"
+    android:maxLines="1"
+    android:drawablePadding="@0x7f060076"
+    android:layout_weight="0x3f800000">
+  </CheckedTextView>
+  <ViewStub
+    android:id="@0x7f08007f"
+    android:layout="@0x7f0b0023"
+    android:inflatedId="@0x7f08007e"
+    android:layout_width="-2"
+    android:layout_height="-1">
+  </ViewStub>
+</merge>

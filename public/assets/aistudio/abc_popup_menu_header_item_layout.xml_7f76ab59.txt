@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout
+  android:paddingLeft="0x1001"
+  android:paddingRight="0x1001"
+  android:layout_width="-1"
+  android:layout_height="0x7f03017c"
+  android:minWidth="0xc401">
+  <TextView
+    android:textAppearance="0x7f030405"
+    android:ellipsize="4"
+    android:layout_gravity="16"
+    android:id="@0x1020016"
+    android:fadingEdge="4096"
+    android:layout_width="-1"
+    android:layout_height="-2"
+    android:singleLine="true"
+    android:textAlignment="5">
+  </TextView>
+</FrameLayout>
