@@ -1,17 +1,31 @@
 import type { RefObject } from 'react';
-import { BatteryCharging, Crosshair, FlipHorizontal2, Video, VideoOff } from 'lucide-react';
+import {
+  BatteryCharging,
+  Crosshair,
+  FlipHorizontal2,
+  Minimize2,
+  Play,
+  Square,
+  Video,
+  VideoOff,
+} from 'lucide-react';
 import type {
   ArenaTheme,
   CameraPreset,
   CameraTrackerState,
   HeadFootHudState,
+  HeavyBagHudState,
   HeavyBagPhase,
   Lang,
+  MittsHudState,
   MoveId,
+  MoveVideoClipInfo,
   SparringHudState,
+  TacticsHudState,
   TrainingMode,
 } from '../types/boxing';
-import { BOXING_MOVES, BRAND_ASSETS, HEAVY_BAG_PHASES } from '../data/boxingData';
+import { BOXING_MOVES, BRAND_ASSETS, HEAVY_BAG_PHASES, TACTICS_SIGNALS } from '../data/boxingData';
+import { VideoFighterStage } from './VideoFighterStage';
 
 interface ArenaViewportProps {
   canvasMountRef: RefObject<HTMLDivElement | null>;
@@ -21,6 +35,7 @@ interface ArenaViewportProps {
   arenaTheme: ArenaTheme;
   mode: TrainingMode;
   sessionRunning: boolean;
+  onToggleSession: () => void;
   isRestPhase: boolean;
   currentRound: number;
   totalRounds: number;
@@ -37,6 +52,9 @@ interface ArenaViewportProps {
     hitsTaken: number;
     bestReactionMs: number | null;
   };
+  mittsHud: MittsHudState;
+  heavyBagHud: HeavyBagHudState;
+  tacticsHud: TacticsHudState;
   sparringHud: SparringHudState;
   headFootHud: HeadFootHudState;
   cameraState: CameraTrackerState;
@@ -49,6 +67,15 @@ interface ArenaViewportProps {
   onToggleMirror: () => void;
   cameraPreset: CameraPreset;
   onTogglePov: () => void;
+  tvMode: boolean;
+  onExitTvMode: () => void;
+  // Video Fighter props
+  useVideoFighter: boolean;
+  videoClips: Partial<Record<MoveId, MoveVideoClipInfo>>;
+  videoActiveMove: MoveId;
+  videoMoveNonce: number;
+  videoPackName: string;
+  tempoSpeed: number;
 }
 
 function formatClock(sec: number): string {
@@ -65,6 +92,7 @@ export function ArenaViewport({
   arenaTheme,
   mode,
   sessionRunning,
+  onToggleSession,
   isRestPhase,
   currentRound,
   totalRounds,
@@ -76,6 +104,9 @@ export function ArenaViewport({
   feedbackFlash,
   heavyBagPhase,
   liveStats,
+  mittsHud,
+  heavyBagHud,
+  tacticsHud,
   sparringHud,
   headFootHud,
   cameraState,
@@ -88,6 +119,14 @@ export function ArenaViewport({
   onToggleMirror,
   cameraPreset,
   onTogglePov,
+  tvMode,
+  onExitTvMode,
+  useVideoFighter,
+  videoClips,
+  videoActiveMove,
+  videoMoveNonce,
+  videoPackName,
+  tempoSpeed,
 }: ArenaViewportProps) {
   const arena = BRAND_ASSETS.arenas[arenaTheme];
   const bagPhaseInfo = HEAVY_BAG_PHASES[heavyBagPhase];
@@ -97,42 +136,70 @@ export function ArenaViewport({
       ? Math.round((liveStats.dodges / (liveStats.dodges + liveStats.hitsTaken)) * 100)
       : 100;
 
+  const isPovInteractive =
+    mode === 'mitts' ||
+    mode === 'heavybag' ||
+    mode === 'sticks' ||
+    mode === 'counter' ||
+    mode === 'tactics';
+
+  const tacticsSignalInfo = tacticsHud.activeSignal ? TACTICS_SIGNALS[tacticsHud.activeSignal] : null;
+
   return (
-    <div className="relative flex-1 w-full min-h-[280px] md:min-h-[460px] overflow-hidden bg-[#090B0E]">
-      {/* High-res arena backdrop behind WebGL canvas */}
+    <div
+      className={
+        tvMode
+          ? 'fixed inset-0 z-50 w-screen h-screen overflow-hidden bg-[#06080B]'
+          : 'relative flex-1 w-full min-h-[260px] md:min-h-[440px] overflow-hidden bg-[#090B0E]'
+      }
+    >
+      {/* Arena Backdrop */}
       {!audioOnlyMode && (
         <>
           <img
             src={arena.image}
             alt={lang === 'ar' ? arena.nameAr : arena.nameEn}
-            className="absolute inset-0 w-full h-full object-cover opacity-55 pointer-events-none select-none"
+            className="absolute inset-0 w-full h-full object-cover opacity-50 pointer-events-none select-none"
           />
           <div
             className="absolute inset-0 pointer-events-none"
             style={{
               background:
-                'radial-gradient(circle at 50% 44%, rgba(9,11,14,0.18) 0%, rgba(9,11,14,0.68) 68%, rgba(9,11,14,0.94) 100%)',
+                'radial-gradient(circle at 50% 44%, rgba(9,11,14,0.16) 0%, rgba(9,11,14,0.68) 68%, rgba(9,11,14,0.94) 100%)',
             }}
           />
         </>
       )}
 
-      {/* Dedicated isolated WebGL canvas mount */}
+      {/* 3D WebGL Canvas Mount (hidden when Audio-Only or Video Fighter is active) */}
       <div
         ref={canvasMountRef}
         className={`absolute inset-0 w-full h-full cursor-grab active:cursor-grabbing z-10 ${
-          audioOnlyMode ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          audioOnlyMode || useVideoFighter ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       />
 
-      {/* Audio-Only Battery Saver OLED Overlay */}
+      {/* Custom Video Fighter Stage (replaces 3D Boxer seamlessly when active!) */}
+      {!audioOnlyMode && useVideoFighter && (
+        <VideoFighterStage
+          clips={videoClips}
+          activeMove={videoActiveMove}
+          moveNonce={videoMoveNonce}
+          tempoSpeed={tempoSpeed}
+          mirrorView={mirrorView}
+          lang={lang}
+          packName={videoPackName}
+        />
+      )}
+
+      {/* Audio-Only Battery Saver Overlay */}
       {audioOnlyMode && (
         <div className="absolute inset-0 z-20 bg-[#050608] flex flex-col items-center justify-center p-6 text-center gap-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#10B981]">
             <BatteryCharging className="w-4 h-4" />
             <span>
               {lang === 'ar'
-                ? 'وضع التدريب الصوتي فقط نشط (الرسوميات متوقفة لتوفير البطارية)'
+                ? 'وضع التدريب الصوتي فقط (3D متوقف لتوفير البطارية)'
                 : 'Audio-Only Battery Saver Active (3D Paused)'}
             </span>
           </div>
@@ -142,36 +209,25 @@ export function ArenaViewport({
           <div className="text-lg sm:text-2xl font-bold text-[#F59E0B] max-w-md">
             {activeCueTitle}
           </div>
-          {activeComboMoves.length > 0 && (
-            <div className="flex items-center gap-2 flex-wrap justify-center">
-              {activeComboMoves.map((mv, idx) => (
-                <span
-                  key={`${mv}-${idx}`}
-                  className={`font-display text-2xl font-bold ${
-                    idx === activeStepIndex ? 'text-white' : 'text-[#64748B]'
-                  }`}
-                >
-                  {BOXING_MOVES[mv].code}
-                  {idx < activeComboMoves.length - 1 ? ' - ' : ''}
-                </span>
-              ))}
-            </div>
-          )}
           <button
             type="button"
             onClick={onExitAudioOnly}
             className="mt-2 px-4 py-2 rounded-lg bg-[#161B26] hover:bg-[#1E2534] border border-white/15 text-xs font-semibold text-white cursor-pointer"
           >
-            {lang === 'ar' ? 'إعادة تشغيل العرض ثلاثي الأبعاد' : 'Resume 3D Arena'}
+            {lang === 'ar' ? 'إعادة العرض المرئي' : 'Resume Visual Stage'}
           </button>
         </div>
       )}
 
-      {/* Top HUD Strip — Clean on both Mobile Portrait and Desktop */}
+      {/* Top HUD Strip */}
       {!audioOnlyMode && (
-        <div className="absolute top-2.5 md:top-4 inset-x-2.5 sm:inset-x-4 md:inset-x-8 z-20 flex flex-col gap-2 pointer-events-none">
+        <div
+          className={`absolute inset-x-2.5 sm:inset-x-4 md:inset-x-8 z-20 flex flex-col gap-2 pointer-events-none ${
+            tvMode ? 'top-4 md:top-6' : 'top-2.5 md:top-4'
+          }`}
+        >
           <div className="flex items-start justify-between gap-2 md:gap-4">
-            {/* Round Clock & Phase Context */}
+            {/* Round Clock */}
             <div className="bg-[#0C1017]/92 border border-white/[0.1] rounded-xl px-3 py-2 md:px-4 md:py-2.5 pointer-events-auto">
               <div className="flex items-center gap-1.5 text-[11px] md:text-xs text-[#94A3B8]">
                 <span>
@@ -183,24 +239,18 @@ export function ArenaViewport({
                     ? `الجولة ${currentRound} / ${totalRounds}`
                     : `Round ${currentRound} / ${totalRounds}`}
                 </span>
-                <span className="hidden sm:inline" aria-hidden="true">
-                  ·
-                </span>
-                <span className="hidden sm:inline">
-                  {lang === 'ar' ? arena.nameAr : arena.nameEn}
-                </span>
-                {customModelName && (
+                {customModelName && !isPovInteractive && !useVideoFighter && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-[#F59E0B] truncate max-w-[90px] sm:max-w-[130px]">
-                      {customModelName}
-                    </span>
+                    <span className="text-[#F59E0B] truncate max-w-[90px]">{customModelName}</span>
                   </>
                 )}
               </div>
               <div className="flex items-baseline gap-2.5 mt-0.5">
                 <span
-                  className={`font-mono-tabular text-2xl sm:text-3xl md:text-4xl font-bold tracking-tight ${
+                  className={`font-mono-tabular font-bold tracking-tight ${
+                    tvMode ? 'text-4xl sm:text-6xl' : 'text-2xl sm:text-3xl md:text-4xl'
+                  } ${
                     isRestPhase
                       ? 'text-[#38BDF8]'
                       : secondsLeft <= 10 && sessionRunning
@@ -212,7 +262,7 @@ export function ArenaViewport({
                 </span>
                 {mode === 'heavybag' && (
                   <span
-                    className="text-[11px] sm:text-xs font-semibold"
+                    className="text-[11px] sm:text-xs font-bold"
                     style={{ color: bagPhaseInfo.accentHex }}
                   >
                     {lang === 'ar' ? bagPhaseInfo.nameAr : bagPhaseInfo.nameEn}
@@ -221,9 +271,17 @@ export function ArenaViewport({
               </div>
             </div>
 
-            {/* Desktop Center Active Combo & Cue Strip */}
-            <div className="hidden md:flex flex-col items-center bg-[#0C1017]/92 border border-white/[0.1] rounded-xl px-5 py-2.5 max-w-md pointer-events-auto">
-              <div className="text-sm font-bold text-white tracking-wide truncate max-w-full">
+            {/* Center Cue & Combo Strip (Desktop + TV Mode) */}
+            <div
+              className={`${
+                tvMode ? 'flex' : 'hidden md:flex'
+              } flex-col items-center bg-[#0C1017]/92 border border-white/[0.1] rounded-xl px-5 py-2.5 max-w-lg pointer-events-auto`}
+            >
+              <div
+                className={`font-bold text-white tracking-wide truncate max-w-full ${
+                  tvMode ? 'text-xl sm:text-2xl' : 'text-sm'
+                }`}
+              >
                 {activeCueTitle}
               </div>
               {activeComboMoves.length > 0 ? (
@@ -235,7 +293,9 @@ export function ArenaViewport({
                     return (
                       <span key={`${mv}-${idx}`} className="inline-flex items-center gap-1.5">
                         <span
-                          className={`font-display text-base font-bold transition-colors ${
+                          className={`font-display font-bold transition-colors ${
+                            tvMode ? 'text-2xl' : 'text-base'
+                          } ${
                             isCurrent
                               ? 'text-[#F59E0B]'
                               : isDone
@@ -253,74 +313,118 @@ export function ArenaViewport({
                   })}
                 </div>
               ) : (
-                <p className="text-xs text-[#94A3B8] mt-0.5 truncate max-w-[340px]">
+                <p className="text-xs text-[#94A3B8] mt-0.5 truncate max-w-[360px]">
                   {activeCueSub}
                 </p>
               )}
             </div>
 
-            {/* Right Live Metrics (adapts to Head/Footwork, Sparring, or Strikes) */}
+            {/* Mode-Specific Live Scoreboard */}
             <div className="bg-[#0C1017]/92 border border-white/[0.1] rounded-xl px-3 py-2 md:px-4 md:py-2.5 pointer-events-auto">
-              {mode === 'headfoot' ? (
-                <div className="flex items-center gap-3 text-[11px] md:text-xs text-[#94A3B8]">
+              {mode === 'mitts' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'إصاباتك' : 'Hits'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {mittsHud.hits}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'الكومبو' : 'Combos'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {mittsHud.combosCompleted}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'heavybag' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'اللكمات' : 'Strikes'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-white">
+                      {heavyBagHud.strikes}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'التبديلات' : 'Switches'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#38BDF8]">
+                      {heavyBagHud.switches}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'tactics' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'صحيح' : 'OK'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {tacticsHud.correct}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'السلسلة' : 'Streak'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {tacticsHud.streak}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'النقاط' : 'Pts'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-white">
+                      {tacticsHud.points}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'headfoot' ? (
+                <div className="flex items-center gap-3 text-[11px] text-[#94A3B8]">
                   <div>
                     <div>{lang === 'ar' ? 'سلسلة' : 'Streak'}</div>
-                    <div className="font-mono-tabular text-base md:text-lg font-bold text-[#F59E0B]">
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
                       {headFootHud.streak}
                     </div>
                   </div>
                   <div className="h-6 w-px bg-white/10" />
                   <div>
                     <div>{lang === 'ar' ? 'نقاط' : 'Pts'}</div>
-                    <div className="font-mono-tabular text-base md:text-lg font-bold text-[#10B981]">
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
                       {headFootHud.points}
                     </div>
                   </div>
                 </div>
               ) : mode === 'sparring' ? (
-                <div className="flex items-center gap-3 text-[11px] md:text-xs text-[#94A3B8]">
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
                   <div>
-                    <div>{lang === 'ar' ? 'النقاط' : 'Score'}</div>
-                    <div className="font-mono-tabular text-base md:text-lg font-bold text-[#F59E0B]">
-                      {sparringHud.score}
+                    <div>{lang === 'ar' ? 'إصاباتك' : 'Landed'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {sparringHud.playerHits}
                     </div>
                   </div>
                   <div className="h-6 w-px bg-white/10" />
                   <div>
-                    <div>{lang === 'ar' ? 'الدقة' : 'Acc'}</div>
-                    <div className="font-mono-tabular text-base md:text-lg font-bold text-[#10B981]">
-                      {accuracy}%
+                    <div>{lang === 'ar' ? 'نقاطك' : 'Pts'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {sparringHud.score}
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center gap-3 md:gap-4 text-[11px] md:text-xs text-[#94A3B8]">
+                <div className="flex items-center gap-3 text-[11px] text-[#94A3B8]">
                   <div>
                     <div>{lang === 'ar' ? 'اللكمات' : 'Strikes'}</div>
-                    <div className="font-mono-tabular text-base md:text-lg font-bold text-white">
+                    <div className="font-mono-tabular text-base font-bold text-white">
                       {liveStats.strikes}
                     </div>
                   </div>
-                  {(mode === 'sticks' || mode === 'counter' || mode === 'tactics') && (
+                  {(mode === 'sticks' || mode === 'counter') && (
                     <>
                       <div className="h-6 w-px bg-white/10" />
                       <div>
                         <div>{lang === 'ar' ? 'الدقة' : 'Acc'}</div>
-                        <div className="font-mono-tabular text-base md:text-lg font-bold text-[#10B981]">
+                        <div className="font-mono-tabular text-base font-bold text-[#10B981]">
                           {accuracy}%
                         </div>
                       </div>
-                      {liveStats.bestReactionMs !== null && (
-                        <>
-                          <div className="hidden sm:block h-6 w-px bg-white/10" />
-                          <div className="hidden sm:block">
-                            <div>{lang === 'ar' ? 'أسرع رد' : 'Best'}</div>
-                            <div className="font-mono-tabular text-base md:text-lg font-bold text-[#F59E0B]">
-                              {liveStats.bestReactionMs}ms
-                            </div>
-                          </div>
-                        </>
-                      )}
                     </>
                   )}
                 </div>
@@ -328,38 +432,53 @@ export function ArenaViewport({
             </div>
           </div>
 
-          {/* Mobile Compact Active Cue Bar (always visible on phones!) */}
-          <div className="md:hidden bg-[#0C1017]/90 border border-white/[0.1] rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 pointer-events-auto">
-            <span className="text-xs font-bold text-white truncate">{activeCueTitle}</span>
-            {activeComboMoves.length > 0 && (
-              <div className="flex items-center gap-1 shrink-0">
-                {activeComboMoves.slice(0, 6).map((mv, idx) => (
-                  <span
-                    key={`${mv}-${idx}`}
-                    className={`font-display text-sm font-bold ${
-                      idx === activeStepIndex
-                        ? 'text-[#F59E0B]'
-                        : idx < activeStepIndex
-                        ? 'text-[#10B981]'
-                        : 'text-[#64748B]'
-                    }`}
-                  >
-                    {BOXING_MOVES[mv].code}
-                    {idx < Math.min(activeComboMoves.length, 6) - 1 ? '-' : ''}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
+          {/* Mobile Compact Active Cue Bar */}
+          {!tvMode && (
+            <div className="md:hidden bg-[#0C1017]/90 border border-white/[0.1] rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 pointer-events-auto">
+              <span className="text-xs font-bold text-white truncate">{activeCueTitle}</span>
+              {activeComboMoves.length > 0 && (
+                <div className="flex items-center gap-1 shrink-0">
+                  {activeComboMoves.slice(0, 6).map((mv, idx) => (
+                    <span
+                      key={`${mv}-${idx}`}
+                      className={`font-display text-sm font-bold ${
+                        idx === activeStepIndex
+                          ? 'text-[#F59E0B]'
+                          : idx < activeStepIndex
+                          ? 'text-[#10B981]'
+                          : 'text-[#64748B]'
+                      }`}
+                    >
+                      {BOXING_MOVES[mv].code}
+                      {idx < Math.min(activeComboMoves.length, 6) - 1 ? '-' : ''}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tactics Feint Color Signal Banner */}
+          {mode === 'tactics' && tacticsSignalInfo && (
+            <div
+              className={`max-w-md mx-auto px-4 py-1.5 rounded-xl border text-center text-xs sm:text-sm font-bold pointer-events-auto ${
+                tacticsSignalInfo.tone === 'green'
+                  ? 'bg-[#064E3B]/92 border-[#10B981] text-[#ECFDF5]'
+                  : tacticsSignalInfo.tone === 'red'
+                  ? 'bg-[#7F1D1D]/92 border-[#EF4444] text-[#FEF2F2]'
+                  : 'bg-[#78350F]/92 border-[#F59E0B] text-[#FEF3C7]'
+              }`}
+            >
+              {lang === 'ar' ? tacticsSignalInfo.labelAr : tacticsSignalInfo.labelEn}
+            </div>
+          )}
 
           {/* Live AI Sparring Dual Health Bars */}
           {mode === 'sparring' && (
             <div className="grid grid-cols-2 gap-2.5 max-w-xl mx-auto w-full bg-[#0C1017]/92 border border-white/[0.1] rounded-xl px-3 py-2 pointer-events-auto">
               <div>
                 <div className="flex items-center justify-between text-[11px] font-semibold mb-1">
-                  <span className="text-[#10B981]">
-                    {lang === 'ar' ? 'طاقتك' : 'Your HP'}
-                  </span>
+                  <span className="text-[#10B981]">{lang === 'ar' ? 'طاقتك' : 'Your HP'}</span>
                   <span className="font-mono-tabular text-white">{sparringHud.playerHp}%</span>
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
@@ -371,9 +490,7 @@ export function ArenaViewport({
               </div>
               <div>
                 <div className="flex items-center justify-between text-[11px] font-semibold mb-1">
-                  <span className="text-[#EF4444]">
-                    {lang === 'ar' ? 'طاقة الخصم AI' : 'Opponent HP'}
-                  </span>
+                  <span className="text-[#EF4444]">{lang === 'ar' ? 'طاقة الخصم' : 'Opponent HP'}</span>
                   <span className="font-mono-tabular text-white">{sparringHud.opponentHp}%</span>
                 </div>
                 <div className="h-2 rounded-full bg-white/10 overflow-hidden">
@@ -388,38 +505,65 @@ export function ArenaViewport({
         </div>
       )}
 
-      {/* Quick Corner Viewport Action Buttons (POV + Mirror View — like Boxing Coach Pro) */}
+      {/* Corner Viewport Controls (POV + Mirror, or TV Exit + Start/Stop in TV Mode) */}
       {!audioOnlyMode && (
         <div className="absolute bottom-3 md:bottom-auto md:top-24 start-3 md:start-8 z-20 flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onTogglePov}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-              cameraPreset === 'pov'
-                ? 'bg-[#DC2626] border-[#EF4444] text-white'
-                : 'bg-[#0C1017]/90 border-white/12 text-[#CBD5E1] hover:text-white'
-            }`}
-          >
-            <Video className="w-3.5 h-3.5" />
-            <span>{lang === 'ar' ? 'منظور الخصم' : 'Opponent POV'}</span>
-          </button>
+          {tvMode ? (
+            <>
+              <button
+                type="button"
+                onClick={onExitTvMode}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#161B26] hover:bg-[#1E2534] border border-white/20 text-xs font-bold text-white cursor-pointer"
+              >
+                <Minimize2 className="w-4 h-4 text-[#38BDF8]" />
+                <span>{lang === 'ar' ? 'خروج من TV' : 'Exit TV'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onToggleSession}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white cursor-pointer ${
+                  sessionRunning ? 'bg-[#272B36]' : 'bg-[#DC2626]'
+                }`}
+              >
+                {sessionRunning ? <Square className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                <span>{sessionRunning ? (lang === 'ar' ? 'إيقاف' : 'Stop') : lang === 'ar' ? 'ابدأ' : 'Start'}</span>
+              </button>
+            </>
+          ) : (
+            <>
+              {!isPovInteractive && !useVideoFighter && (
+                <button
+                  type="button"
+                  onClick={onTogglePov}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                    cameraPreset === 'pov'
+                      ? 'bg-[#DC2626] border-[#EF4444] text-white'
+                      : 'bg-[#0C1017]/90 border-white/12 text-[#CBD5E1] hover:text-white'
+                  }`}
+                >
+                  <Video className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'منظور الخصم' : 'Opponent POV'}</span>
+                </button>
+              )}
 
-          <button
-            type="button"
-            onClick={onToggleMirror}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-              mirrorView
-                ? 'bg-[#F59E0B] border-[#FBBF24] text-[#090B0E]'
-                : 'bg-[#0C1017]/90 border-white/12 text-[#CBD5E1] hover:text-white'
-            }`}
-          >
-            <FlipHorizontal2 className="w-3.5 h-3.5" />
-            <span>{lang === 'ar' ? 'عكس' : 'Mirror'}</span>
-          </button>
+              <button
+                type="button"
+                onClick={onToggleMirror}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                  mirrorView
+                    ? 'bg-[#F59E0B] border-[#FBBF24] text-[#090B0E]'
+                    : 'bg-[#0C1017]/90 border-white/12 text-[#CBD5E1] hover:text-white'
+                }`}
+              >
+                <FlipHorizontal2 className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'عكس' : 'Mirror'}</span>
+              </button>
+            </>
+          )}
         </div>
       )}
 
-      {/* Transient Strike / Dodge Feedback Banner */}
+      {/* Transient Feedback Banner */}
       {feedbackFlash && !audioOnlyMode && (
         <div className="absolute top-28 md:top-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
           <div
@@ -436,9 +580,9 @@ export function ArenaViewport({
         </div>
       )}
 
-      {/* Optional Live Camera Referee PiP */}
+      {/* Live Camera PiP (MediaPipe Pose / Optical Fallback) */}
       {cameraState.active && !audioOnlyMode && (
-        <div className="absolute bottom-3 md:bottom-auto md:top-24 end-3 md:end-8 z-20 w-32 sm:w-36 bg-[#0C1017] border border-white/15 rounded-xl overflow-hidden shadow-2xl">
+        <div className="absolute bottom-3 md:bottom-auto md:top-24 end-3 md:end-8 z-20 w-32 sm:w-40 bg-[#0C1017] border border-white/15 rounded-xl overflow-hidden shadow-2xl">
           <div className="relative w-full h-20 sm:h-24 bg-black">
             <video
               ref={videoRef}
@@ -448,10 +592,22 @@ export function ArenaViewport({
             />
             <canvas
               ref={overlayCanvasRef}
-              width={144}
+              width={160}
               height={96}
               className="absolute inset-0 w-full h-full"
             />
+            <span className="absolute top-1 start-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-[#38BDF8]">
+              {cameraState.loadingPose
+                ? 'Pose...'
+                : cameraState.engine === 'mediapipe'
+                ? 'MediaPipe'
+                : 'Optical'}
+            </span>
+            {cameraState.guardStatus === 'low' && (
+              <span className="absolute bottom-1 inset-x-1 text-center px-1 py-0.5 rounded bg-[#DC2626]/90 text-[9px] font-bold text-white">
+                {lang === 'ar' ? 'ارفع يديك!' : 'Hands Up!'}
+              </span>
+            )}
           </div>
           <div className="px-2 py-1.5 flex items-center justify-between gap-1 text-[11px] bg-[#0B0E13]">
             <span className="text-[#E2E8F0] font-semibold truncate">
@@ -467,6 +623,10 @@ export function ArenaViewport({
                 ? lang === 'ar'
                   ? 'يمين'
                   : 'Slip R'
+                : cameraState.headZone === 'pull'
+                ? lang === 'ar'
+                  ? 'تراجع'
+                  : 'Pull'
                 : lang === 'ar'
                 ? 'انخفاض'
                 : 'Duck'}
@@ -475,7 +635,7 @@ export function ArenaViewport({
               <button
                 type="button"
                 onClick={onCalibrateCamera}
-                title={lang === 'ar' ? 'معايرة الرأس' : 'Calibrate Head'}
+                title={lang === 'ar' ? 'معايرة' : 'Calibrate'}
                 className="p-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
               >
                 <Crosshair className="w-3 h-3" />

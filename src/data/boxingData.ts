@@ -9,7 +9,8 @@ import type {
   ComboDefinition,
   HeavyBagPhase,
   MoveId,
-  TacticsArchetype,
+  StickAttackType,
+  TacticsSignalType,
 } from '../types/boxing';
 
 export const BRAND_ASSETS = {
@@ -170,8 +171,8 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
   roll_left: {
     id: 'roll_left',
     code: 'RL',
-    nameAr: 'دحرجة تحت الهوك يسار',
-    nameEn: 'Roll Under Left',
+    nameAr: 'دحرجة يسار',
+    nameEn: 'Roll Left',
     category: 'defense',
     durationMs: 580,
     tipAr: 'ارسم حرف U بركبتيك وأبقِ عينيك على الخصم والقفازين مرفوعين.',
@@ -181,8 +182,8 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
   roll_right: {
     id: 'roll_right',
     code: 'RR',
-    nameAr: 'دحرجة تحت الهوك يمين',
-    nameEn: 'Roll Under Right',
+    nameAr: 'دحرجة يمين',
+    nameEn: 'Roll Right',
     category: 'defense',
     durationMs: 580,
     tipAr: 'انحنِ تحت الهوك القادم واصعد بزاوية مهيأة لرد الهجوم فوراً.',
@@ -222,7 +223,7 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
   pivot_left: {
     id: 'pivot_left',
     code: 'PL',
-    nameAr: 'دوران زاوية يسار',
+    nameAr: 'دوران يسار',
     nameEn: 'Pivot Left',
     category: 'footwork',
     durationMs: 520,
@@ -232,7 +233,7 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
   pivot_right: {
     id: 'pivot_right',
     code: 'PR',
-    nameAr: 'دوران زاوية يمين',
+    nameAr: 'دوران يمين',
     nameEn: 'Pivot Right',
     category: 'footwork',
     durationMs: 520,
@@ -242,6 +243,30 @@ export const BOXING_MOVES: Record<Exclude<MoveId, 'idle'>, BoxingMove> = {
 };
 
 export const MOVE_LIST: BoxingMove[] = Object.values(BOXING_MOVES);
+
+/** All 18 clip slots for the Custom Video Fighter Studio (Idle + 17 moves) */
+export const ALL_FIGHTER_SLOTS: {
+  id: MoveId;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  group: 'stance' | 'punch' | 'body' | 'defense' | 'footwork';
+}[] = [
+  {
+    id: 'idle',
+    code: 'IDLE',
+    nameAr: 'الوقفة القتالية (ثابت)',
+    nameEn: 'Fighting Stance (Idle)',
+    group: 'stance',
+  },
+  ...MOVE_LIST.map((m) => ({
+    id: m.id as MoveId,
+    code: m.code,
+    nameAr: m.nameAr,
+    nameEn: m.nameEn,
+    group: m.category,
+  })),
+];
 
 export const HEAD_DRILL_MOVES: Exclude<MoveId, 'idle'>[] = [
   'slip_left',
@@ -257,136 +282,104 @@ export const FOOT_DRILL_MOVES: Exclude<MoveId, 'idle'>[] = [
   'pivot_right',
 ];
 
-export const PRESET_COMBOS: ComboDefinition[] = [
+export const STICK_ATTACK_CATALOG: Record<
+  StickAttackType,
   {
-    id: 'classic-1-2',
-    nameAr: 'الأساس الذهبي 1-2',
-    nameEn: 'Classic 1-2 Straight',
-    level: 'beginner',
-    moves: ['jab', 'cross'],
-    archetype: 'outboxer',
+    nameAr: string;
+    nameEn: string;
+    dodgeAr: string;
+    dodgeEn: string;
+    requiredDodge: 'slip_right' | 'slip_left' | 'roll_left' | 'pull_back';
+    counterMove: Exclude<MoveId, 'idle'>;
+    counterSide: 'left' | 'right';
+  }
+> = {
+  jab: {
+    nameAr: 'عصا جاب مستقيمة',
+    nameEn: 'Jab Stick Thrust',
+    dodgeAr: 'انزلق يمين (Slip R)',
+    dodgeEn: 'Slip Right',
+    requiredDodge: 'slip_right',
+    counterMove: 'cross',
+    counterSide: 'right',
   },
+  cross: {
+    nameAr: 'عصا كروس قوية',
+    nameEn: 'Cross Stick Thrust',
+    dodgeAr: 'انزلق يسار (Slip L)',
+    dodgeEn: 'Slip Left',
+    requiredDodge: 'slip_left',
+    counterMove: 'lead_hook',
+    counterSide: 'left',
+  },
+  lead_hook: {
+    nameAr: 'عصا هوك أمامي',
+    nameEn: 'Lead Hook Sweep',
+    dodgeAr: 'انحنِ وتدحرج تحتها (Roll)',
+    dodgeEn: 'Roll Under',
+    requiredDodge: 'roll_left',
+    counterMove: 'cross',
+    counterSide: 'right',
+  },
+  rear_hook: {
+    nameAr: 'عصا هوك خلفي',
+    nameEn: 'Rear Hook Sweep',
+    dodgeAr: 'انحنِ وتدحرج تحتها (Roll)',
+    dodgeEn: 'Roll Under',
+    requiredDodge: 'roll_left',
+    counterMove: 'lead_hook',
+    counterSide: 'left',
+  },
+  uppercut: {
+    nameAr: 'عصا أبركت صاعدة',
+    nameEn: 'Uppercut Stick Rise',
+    dodgeAr: 'اسحب للخلف (Pull Back)',
+    dodgeEn: 'Pull Back',
+    requiredDodge: 'pull_back',
+    counterMove: 'cross',
+    counterSide: 'right',
+  },
+};
+
+export const TACTICS_SIGNALS: Record<
+  TacticsSignalType,
   {
-    id: 'double-jab-cross',
-    nameAr: 'دبل جاب وكروس 1-1-2',
-    nameEn: 'Double Jab Cross',
-    level: 'beginner',
-    moves: ['jab', 'jab', 'cross'],
-    archetype: 'outboxer',
+    labelAr: string;
+    labelEn: string;
+    hintAr: string;
+    hintEn: string;
+    tone: 'green' | 'red' | 'yellow';
+  }
+> = {
+  green_left: {
+    labelAr: 'أخضر — اضرب الكف اليسار (1)',
+    labelEn: 'GREEN — Hit Left Mitt (1)',
+    hintAr: 'اضرب جاب / يسار فوراً!',
+    hintEn: 'Snap left punch immediately!',
+    tone: 'green',
   },
-  {
-    id: 'classic-1-2-3',
-    nameAr: 'الثلاثية الكلاسيكية 1-2-3',
-    nameEn: 'Classic 1-2-3 Hook',
-    level: 'beginner',
-    moves: ['jab', 'cross', 'lead_hook'],
-    archetype: 'pressure',
+  green_right: {
+    labelAr: 'أخضر — اضرب الكف اليمين (2)',
+    labelEn: 'GREEN — Hit Right Mitt (2)',
+    hintAr: 'اضرب كروس / يمين فوراً!',
+    hintEn: 'Fire right cross immediately!',
+    tone: 'green',
   },
-  {
-    id: 'four-piece-1-2-3-2',
-    nameAr: 'الرباعية السريعة 1-2-3-2',
-    nameEn: 'Four-Piece 1-2-3-2',
-    level: 'beginner',
-    moves: ['jab', 'cross', 'lead_hook', 'cross'],
-    archetype: 'pressure',
+  red_evade: {
+    labelAr: 'أحمر — خدعة! تفادَ (Slip / Roll)',
+    labelEn: 'RED — Feint! Evade Now',
+    hintAr: 'لا تضرب — حرّك رأسك يميناً أو يساراً أو انحنِ!',
+    hintEn: 'Do not punch — slip or roll out of the line!',
+    tone: 'red',
   },
-  {
-    id: 'jab-step-in-cross',
-    nameAr: 'دخول سريع وجاب كروس',
-    nameEn: 'Step-In Jab Cross',
-    level: 'beginner',
-    moves: ['step_in', 'jab', 'cross', 'step_back'],
-    archetype: 'outboxer',
+  yellow_back: {
+    labelAr: 'أصفر — تراجع للخلف (Pull / Step Back)',
+    labelEn: 'YELLOW — Pull / Step Back',
+    hintAr: 'اسحب جذعك أو تراجع خطوة للخلف!',
+    hintEn: 'Pull back or step out of range!',
+    tone: 'yellow',
   },
-  {
-    id: 'slip-counter-2-3',
-    nameAr: 'تفادي ورد سريع SR-2-3-2',
-    nameEn: 'Slip & Rip Counter',
-    level: 'intermediate',
-    moves: ['slip_right', 'cross', 'lead_hook', 'cross'],
-    archetype: 'counter',
-  },
-  {
-    id: 'body-head-mix',
-    nameAr: 'تغيير المستوى جسم-رأس',
-    nameEn: 'Body-to-Head Mix',
-    level: 'intermediate',
-    moves: ['jab', 'body_right', 'lead_hook', 'roll_left'],
-    archetype: 'pressure',
-  },
-  {
-    id: 'liver-shot-special',
-    nameAr: 'ضربة الكبد الكلاسيكية',
-    nameEn: 'Liver Shot Special',
-    level: 'intermediate',
-    moves: ['jab', 'cross', 'body_left', 'rear_hook'],
-    archetype: 'pressure',
-  },
-  {
-    id: 'uppercut-chain',
-    nameAr: 'سلسلة الأبركت القاضية',
-    nameEn: 'Inside Uppercut Chain',
-    level: 'intermediate',
-    moves: ['jab', 'rear_uppercut', 'lead_hook', 'cross'],
-    archetype: 'pressure',
-  },
-  {
-    id: 'roll-and-fire',
-    nameAr: 'دحرجة تحت الهوك ورد مزدوج',
-    nameEn: 'Roll Under & Fire',
-    level: 'intermediate',
-    moves: ['roll_left', 'lead_hook', 'cross', 'pivot_left'],
-    archetype: 'counter',
-  },
-  {
-    id: 'double-hook-trap',
-    nameAr: 'فخ الهوك المزدوج جسم-رأس',
-    nameEn: 'Double Hook High-Low',
-    level: 'intermediate',
-    moves: ['jab', 'body_left', 'lead_hook', 'cross'],
-    archetype: 'pressure',
-  },
-  {
-    id: 'pull-counter-pro',
-    nameAr: 'سحب ورد احترافي مع زاوية',
-    nameEn: 'Pull Counter & Pivot',
-    level: 'pro',
-    moves: ['jab', 'pull_back', 'cross', 'lead_hook', 'pivot_left'],
-    archetype: 'counter',
-  },
-  {
-    id: 'peekaboo-flurry',
-    nameAr: 'هجوم بيكابو المتتابع',
-    nameEn: 'Peek-a-Boo Flurry',
-    level: 'pro',
-    moves: ['slip_left', 'body_left', 'lead_uppercut', 'cross', 'lead_hook', 'roll_right'],
-    archetype: 'pressure',
-  },
-  {
-    id: 'outboxer-clinic',
-    nameAr: 'مناورة الملاكم الخارجي',
-    nameEn: 'Out-Boxer Angle Clinic',
-    level: 'pro',
-    moves: ['jab', 'cross', 'slip_left', 'jab', 'pivot_left', 'cross'],
-    archetype: 'outboxer',
-  },
-  {
-    id: 'counter-check-hook',
-    nameAr: 'هوك إيقاف ودوران خارجي',
-    nameEn: 'Check Hook Escape',
-    level: 'pro',
-    moves: ['step_back', 'lead_hook', 'pivot_right', 'cross', 'lead_hook'],
-    archetype: 'counter',
-  },
-  {
-    id: 'championship-six',
-    nameAr: 'عاصفة البطولة السداسية',
-    nameEn: 'Championship Six-Piece',
-    level: 'pro',
-    moves: ['jab', 'cross', 'lead_uppercut', 'rear_hook', 'body_left', 'cross'],
-    archetype: 'pressure',
-  },
-];
+};
 
 export const HEAVY_BAG_PHASES: Record<
   HeavyBagPhase,
@@ -396,6 +389,7 @@ export const HEAVY_BAG_PHASES: Record<
     cueAr: string;
     cueEn: string;
     accentHex: string;
+    accentNum: number;
     tempoMultiplier: number;
     combos: Exclude<MoveId, 'idle'>[][];
   }
@@ -406,6 +400,7 @@ export const HEAVY_BAG_PHASES: Record<
     cueAr: 'أطلق كل لكمة بدوران ورك كامل وتنفس قوي عند الارتطام',
     cueEn: 'Sit down on every shot with full hip rotation and sharp exhale',
     accentHex: '#DC2626',
+    accentNum: 0xdc2626,
     tempoMultiplier: 0.9,
     combos: [
       ['jab', 'cross', 'lead_hook'],
@@ -419,6 +414,7 @@ export const HEAVY_BAG_PHASES: Record<
     cueAr: 'لكمات مستقيمة سريعة متصلة مع ارتداد فوري للذقن',
     cueEn: 'Snap rapid straight combinations with immediate retraction to guard',
     accentHex: '#F59E0B',
+    accentNum: 0xf59e0b,
     tempoMultiplier: 1.25,
     combos: [
       ['jab', 'jab', 'cross'],
@@ -432,6 +428,7 @@ export const HEAVY_BAG_PHASES: Record<
     cueAr: 'تنويع مستمر بين الرأس والجسم مع تغيير الزوايا',
     cueEn: 'Maintain steady workrate alternating high-low targets and angles',
     accentHex: '#38BDF8',
+    accentNum: 0x38bdf8,
     tempoMultiplier: 1.05,
     combos: [
       ['jab', 'body_right', 'lead_hook', 'cross'],
@@ -445,6 +442,7 @@ export const HEAVY_BAG_PHASES: Record<
     cueAr: 'أقصى سرعة وكثافة حتى رنين جرس النهاية!',
     cueEn: 'All-out high-tempo combinations until the final bell!',
     accentHex: '#EF4444',
+    accentNum: 0xef4444,
     tempoMultiplier: 1.38,
     combos: [
       ['jab', 'cross', 'jab', 'cross', 'lead_hook', 'cross'],
@@ -453,39 +451,87 @@ export const HEAVY_BAG_PHASES: Record<
   },
 };
 
-export const ARCHETYPE_PROFILES: Record<
-  TacticsArchetype,
-  {
-    nameAr: string;
-    nameEn: string;
-    descAr: string;
-    descEn: string;
-    cueAr: string;
-    cueEn: string;
-  }
-> = {
-  pressure: {
-    nameAr: 'خصم ضاغط (Swarmer)',
-    nameEn: 'Pressure Fighter',
-    descAr: 'يتقدم باستمرار — ركّز على الجاب القاطع، الأبركت، والدوران للخروج من الزاوية.',
-    descEn: 'Closes distance relentlessly — use stiff jabs, uppercuts, and check pivots.',
-    cueAr: 'اضرب أبركت وافتح زاوية للخروج!',
-    cueEn: 'Intercept with uppercut & pivot off the line!',
-  },
-  counter: {
-    nameAr: 'مضاد ذكي (Counter Puncher)',
-    nameEn: 'Counter Puncher',
-    descAr: 'ينتظر خطأك — استخدم الخداع بدبل جاب وتفادي فوري بعد كل هجمة.',
-    descEn: 'Baits openings — use double jabs and immediate defensive exits after punching.',
-    cueAr: 'لا تبقَ على الخط بعد اللكمة — تفادَ فوراً!',
-    cueEn: 'Never admire your punch — slip immediately after!',
-  },
-  outboxer: {
-    nameAr: 'ملاكم خارجي (Out-Boxer)',
-    nameEn: 'Out-Boxer',
-    descAr: 'يلعب على المسافة الطويلة — اقترب بالتفادي ووجّه ضربات الجسم ثم الرأس.',
-    descEn: 'Controls range — slip past the jab and rip body-to-head combinations.',
-    cueAr: 'ادخل بالتفادي واضرب الجسم ثم الرأس!',
-    cueEn: 'Slip inside the jab and work body-to-head!',
-  },
-};
+type RawCombo = [string, string, 'beginner' | 'intermediate' | 'pro', Exclude<MoveId, 'idle'>[]];
+
+const RAW_70_COMBOS: RawCombo[] = [
+  ['#1 جاب - كروس - تراجع', '#1 Jab - Cross - Step Back', 'beginner', ['jab', 'cross', 'step_back']],
+  ['#2 الأساس الذهبي 1-2', '#2 Classic 1-2 Straight', 'beginner', ['jab', 'cross']],
+  ['#3 دبل جاب وكروس 1-1-2', '#3 Double Jab Cross', 'beginner', ['jab', 'jab', 'cross']],
+  ['#4 الثلاثية الكلاسيكية 1-2-3', '#4 Classic 1-2-3 Hook', 'beginner', ['jab', 'cross', 'lead_hook']],
+  ['#5 الرباعية السريعة 1-2-3-2', '#5 Four-Piece 1-2-3-2', 'beginner', ['jab', 'cross', 'lead_hook', 'cross']],
+  ['#6 دخول سريع 1-2 وخروج', '#6 Step-In 1-2 Exit', 'beginner', ['step_in', 'jab', 'cross', 'step_back']],
+  ['#7 جاب مزدوج وتراجع', '#7 Double Jab Exit', 'beginner', ['jab', 'jab', 'step_back']],
+  ['#8 جاب - هوك أمامي 1-3', '#8 Jab Lead Hook 1-3', 'beginner', ['jab', 'lead_hook']],
+  ['#9 جاب - هوك - كروس 1-3-2', '#9 Jab Hook Cross 1-3-2', 'beginner', ['jab', 'lead_hook', 'cross']],
+  ['#10 ثلاثية الجاب والكروس 1-1-2-3', '#10 Triple Lead 1-1-2-3', 'beginner', ['jab', 'jab', 'cross', 'lead_hook']],
+  ['#11 كروس - هوك - كروس 2-3-2', '#11 Power 2-3-2', 'beginner', ['cross', 'lead_hook', 'cross']],
+  ['#12 جاب للرأس وكروس للجسم', '#12 High Jab Body Cross', 'beginner', ['jab', 'body_right']],
+  ['#13 جاب - كروس - جسم 1-2-3B', '#13 1-2 Lead Body Hook', 'beginner', ['jab', 'cross', 'body_left']],
+  ['#14 جاب - انزلاق يمين - كروس', '#14 Jab Slip R Cross', 'beginner', ['jab', 'slip_right', 'cross']],
+  ['#15 جاب - كروس - انزلاق يسار', '#15 1-2 Slip Left', 'beginner', ['jab', 'cross', 'slip_left']],
+  ['#16 دخول جاب ودوران يسار', '#16 Step-In Jab Pivot L', 'beginner', ['step_in', 'jab', 'pivot_left']],
+  ['#17 جاب - أبركت خلفي 1-6', '#17 Jab Rear Uppercut', 'beginner', ['jab', 'rear_uppercut']],
+  ['#18 جاب - كروس - أبركت 1-2-5', '#18 1-2 Lead Uppercut', 'beginner', ['jab', 'cross', 'lead_uppercut']],
+  ['#19 كروس - هوك أمامي 2-3', '#19 Cross Lead Hook', 'beginner', ['cross', 'lead_hook']],
+  ['#20 هوك أمامي - كروس 3-2', '#20 Lead Hook Cross', 'beginner', ['lead_hook', 'cross']],
+  ['#21 جاب - تراجع - كروس', '#21 Jab Step-Back Cross', 'beginner', ['jab', 'step_back', 'cross']],
+  ['#22 جاب - كروس - دحرجة يسار', '#22 1-2 Roll Left', 'beginner', ['jab', 'cross', 'roll_left']],
+  ['#23 جاب - كروس - دحرجة يمين', '#23 1-2 Roll Right', 'beginner', ['jab', 'cross', 'roll_right']],
+  ['#24 تفادي يسار ورد بكروس', '#24 Slip Left Cross Counter', 'intermediate', ['slip_left', 'cross', 'lead_hook']],
+  ['#25 تفادي يمين ورد 2-3-2', '#25 Slip Right 2-3-2', 'intermediate', ['slip_right', 'cross', 'lead_hook', 'cross']],
+  ['#26 تغيير مستوى جسم-رأس', '#26 Body-to-Head Mix', 'intermediate', ['jab', 'body_right', 'lead_hook', 'roll_left']],
+  ['#27 ضربة الكبد الكلاسيكية', '#27 Liver Shot Special', 'intermediate', ['jab', 'cross', 'body_left', 'rear_hook']],
+  ['#28 سلسلة الأبركت 1-6-3-2', '#28 Uppercut Chain 1-6-3-2', 'intermediate', ['jab', 'rear_uppercut', 'lead_hook', 'cross']],
+  ['#29 دحرجة يسار ورد 3-2-دوران', '#29 Roll L 3-2 Pivot', 'intermediate', ['roll_left', 'lead_hook', 'cross', 'pivot_left']],
+  ['#30 دحرجة يمين ورد 2-3-2', '#30 Roll R 2-3-2', 'intermediate', ['roll_right', 'cross', 'lead_hook', 'cross']],
+  ['#31 فخ الهوك جسم ثم رأس', '#31 Double Hook Low-High', 'intermediate', ['jab', 'body_left', 'lead_hook', 'cross']],
+  ['#32 سحب للخلف ورد كروس 2-3', '#32 Pull Counter 2-3', 'intermediate', ['pull_back', 'cross', 'lead_hook']],
+  ['#33 دبل جاب - أبركت خلفي - هوك', '#33 Double Jab 6-3', 'intermediate', ['jab', 'jab', 'rear_uppercut', 'lead_hook']],
+  ['#34 جاب - كروس - هوك - دوران', '#34 1-2-3 Pivot Left', 'intermediate', ['jab', 'cross', 'lead_hook', 'pivot_left']],
+  ['#35 دخول - 1-2-3B - تراجع', '#35 Step-In 1-2 Body Exit', 'intermediate', ['step_in', 'jab', 'cross', 'body_left', 'step_back']],
+  ['#36 جاب - انزلاق - جسم - رأس', '#36 Jab Slip Body Head', 'intermediate', ['jab', 'slip_left', 'body_left', 'lead_hook']],
+  ['#37 كروس - أبركت أمامي - كروس', '#37 Cross 5-2 Trap', 'intermediate', ['cross', 'lead_uppercut', 'cross']],
+  ['#38 هوك أمامي - هوك خلفي - جسم', '#38 Dual Hooks to Body', 'intermediate', ['lead_hook', 'rear_hook', 'body_left']],
+  ['#39 جاب - هوك خلفي - هوك أمامي', '#39 1-4-3 Angle Strike', 'intermediate', ['jab', 'rear_hook', 'lead_hook']],
+  ['#40 أبركت مزدوج وهوك 5-6-3', '#40 Double Uppercut Hook', 'intermediate', ['lead_uppercut', 'rear_uppercut', 'lead_hook']],
+  ['#41 جاب جسم - كروس رأس - هوك', '#41 Low-High 3B-2-3', 'intermediate', ['body_left', 'cross', 'lead_hook']],
+  ['#42 كروس جسم - هوك رأس - كروس', '#42 Body Cross Hook Cross', 'intermediate', ['body_right', 'lead_hook', 'cross']],
+  ['#43 دبل جاب - تفادي - أبركت', '#43 Double Jab Slip Upper', 'intermediate', ['jab', 'jab', 'slip_right', 'rear_uppercut']],
+  ['#44 جاب - كروس - سحب - كروس', '#44 1-2 Pull Back Cross', 'intermediate', ['jab', 'cross', 'pull_back', 'cross']],
+  ['#45 هوك إيقاف ودوران يمين', '#45 Check Hook Pivot Right', 'intermediate', ['step_back', 'lead_hook', 'pivot_right']],
+  ['#46 سلسلة 1-2-1-2 السريعة', '#46 Rapid 1-2-1-2 Flurry', 'intermediate', ['jab', 'cross', 'jab', 'cross']],
+  ['#47 جاب - هوك - أبركت خلفي', '#47 1-3-6 Inside Combo', 'intermediate', ['jab', 'lead_hook', 'rear_uppercut']],
+  ['#48 انزلاق يمين - أبركت - هوك', '#48 Slip R 6-3 Counter', 'intermediate', ['slip_right', 'rear_uppercut', 'lead_hook']],
+  ['#49 انزلاق يسار - أبركت - كروس', '#49 Slip L 5-2 Counter', 'intermediate', ['slip_left', 'lead_uppercut', 'cross']],
+  ['#50 سحب ورد احترافي وزاوية', '#50 Pull Counter & Pivot', 'pro', ['jab', 'pull_back', 'cross', 'lead_hook', 'pivot_left']],
+  ['#51 هجوم بيكابو المتتابع', '#51 Peek-a-Boo Flurry', 'pro', ['slip_left', 'body_left', 'lead_uppercut', 'cross', 'lead_hook', 'roll_right']],
+  ['#52 مناورة الملاكم الخارجي', '#52 Out-Boxer Angle Clinic', 'pro', ['jab', 'cross', 'slip_left', 'jab', 'pivot_left', 'cross']],
+  ['#53 هوك إيقاف وهجمة مرتدة', '#53 Check Hook Counter', 'pro', ['step_back', 'lead_hook', 'pivot_right', 'cross', 'lead_hook']],
+  ['#54 عاصفة البطولة السداسية', '#54 Championship Six-Piece', 'pro', ['jab', 'cross', 'lead_uppercut', 'rear_hook', 'body_left', 'cross']],
+  ['#55 كسر الدفاع بالـ 1-2-5-4', '#55 Guard Breaker 1-2-5-4', 'pro', ['jab', 'cross', 'lead_uppercut', 'rear_hook']],
+  ['#56 ضغط الزاوية جسم-جسم-رأس', '#56 Corner Pressure Body-Head', 'pro', ['step_in', 'body_left', 'body_right', 'lead_hook', 'cross']],
+  ['#57 خدعة جاب ودحرجة وكونتر', '#57 Jab Roll Rip Counter', 'pro', ['jab', 'roll_left', 'lead_hook', 'cross', 'lead_hook']],
+  ['#58 كمين الكاونتر المزدوج', '#58 Double Counter Ambush', 'pro', ['slip_right', 'cross', 'roll_left', 'lead_hook', 'rear_uppercut']],
+  ['#59 تنويع مايك تايسون القريب', '#59 Inside Peek-a-Boo Hook', 'pro', ['slip_right', 'body_right', 'rear_uppercut', 'lead_hook', 'roll_left']],
+  ['#60 فن المسافة لـ مايويذر', '#60 Pull-Counter Precision', 'pro', ['jab', 'body_right', 'pull_back', 'cross', 'pivot_right']],
+  ['#61 موجة الكبد والذقن 1-2-3B-5-2', '#61 Liver-Chin Wave', 'pro', ['jab', 'cross', 'body_left', 'lead_uppercut', 'cross']],
+  ['#62 دوران لوماتشينكو الهجومي', '#62 Angle Shift Flurry', 'pro', ['jab', 'jab', 'pivot_left', 'lead_hook', 'cross', 'lead_hook']],
+  ['#63 السداسية المستقيمة السريعة', '#63 Six-Punch Speed Blitz', 'pro', ['jab', 'cross', 'jab', 'cross', 'lead_hook', 'cross']],
+  ['#64 دخول وخروج تكتيكي كامل', '#64 Full In-Out Tactical', 'pro', ['step_in', 'jab', 'cross', 'lead_hook', 'step_back', 'cross']],
+  ['#65 تفادي مزدوج وانفجار 3-6-3', '#65 Double Slip 3-6-3', 'pro', ['slip_left', 'slip_right', 'lead_hook', 'rear_uppercut', 'lead_hook']],
+  ['#66 هجمة الكيس الثقيل الشاملة', '#66 Heavy Bag Crusher', 'pro', ['jab', 'cross', 'body_left', 'rear_hook', 'lead_uppercut', 'cross']],
+  ['#67 ثلاثية الأبركت والهوك القريبة', '#67 Pocket Uppercut Storm', 'pro', ['lead_uppercut', 'rear_uppercut', 'lead_hook', 'rear_hook', 'roll_right']],
+  ['#68 كمين الخطوة والدوران', '#68 Step-Trap Pivot Combo', 'pro', ['step_in', 'body_right', 'lead_hook', 'pivot_left', 'cross', 'step_back']],
+  ['#69 فنش الجولة القاتل', '#69 Round Finisher Blitz', 'pro', ['jab', 'cross', 'lead_hook', 'rear_hook', 'lead_uppercut', 'cross']],
+  ['#70 كومبو الأبطال الشامل', '#70 Grand Champion Sequence', 'pro', ['step_in', 'jab', 'cross', 'slip_right', 'body_left', 'lead_hook', 'pivot_left', 'cross']],
+];
+
+export const PRESET_COMBOS: ComboDefinition[] = RAW_70_COMBOS.map(
+  ([nameAr, nameEn, level, moves], index) => ({
+    id: `combo-${index + 1}`,
+    nameAr,
+    nameEn,
+    level,
+    moves,
+  })
+);

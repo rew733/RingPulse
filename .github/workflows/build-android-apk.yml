@@ -42,8 +42,8 @@ jobs:
       - name: Build production web app
         run: npm run build
 
-      - name: Install Capacitor Android toolchain
-        run: npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 --legacy-peer-deps
+      - name: Install Capacitor Android toolchain & Native Android TTS
+        run: npm install --no-save @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor-community/text-to-speech@6 --legacy-peer-deps
 
       - name: Add and sync Android platform
         run: |
@@ -53,22 +53,35 @@ jobs:
           npx cap sync android
           echo "sdk.dir=${ANDROID_HOME}" > android/local.properties
 
-      - name: Enable Camera permission & WebGL hardware acceleration
+      - name: Enable Camera, Audio Autoplay & WebGL hardware acceleration
         run: |
           node -e '
             const fs = require("fs");
-            const path = "android/app/src/main/AndroidManifest.xml";
-            let xml = fs.readFileSync(path, "utf8");
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let xml = fs.readFileSync(manifestPath, "utf8");
             if (!xml.includes("android.permission.CAMERA")) {
               xml = xml.replace(
                 /<uses-permission android:name="android\.permission\.INTERNET"\s*\/>/,
-                `<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.front" android:required="false" />`
+                `<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-permission android:name="android.permission.VIBRATE" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.front" android:required="false" />`
               );
             }
             if (!xml.includes("android:hardwareAccelerated")) {
               xml = xml.replace("<application", `<application android:hardwareAccelerated="true"`);
             }
-            fs.writeFileSync(path, xml, "utf8");
+            fs.writeFileSync(manifestPath, xml, "utf8");
+
+            // Allow HTML5 WAV audio & Video Fighter playback without WebView autoplay block
+            const mainActPath = "android/app/src/main/java/com/ringpulse/app/MainActivity.java";
+            if (fs.existsSync(mainActPath)) {
+              let java = fs.readFileSync(mainActPath, "utf8");
+              if (!java.includes("setMediaPlaybackRequiresUserGesture")) {
+                java = java.replace(
+                  "public class MainActivity extends BridgeActivity {}",
+                  `import android.os.Bundle;\npublic class MainActivity extends BridgeActivity {\n  @Override\n  public void onStart() {\n    super.onStart();\n    if (getBridge() != null && getBridge().getWebView() != null) {\n      getBridge().getWebView().getSettings().setMediaPlaybackRequiresUserGesture(false);\n    }\n  }\n}`
+                );
+                fs.writeFileSync(mainActPath, java, "utf8");
+              }
+            }
           '
 
       - name: Build Debug APK with Gradle

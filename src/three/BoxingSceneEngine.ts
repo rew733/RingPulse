@@ -7,9 +7,11 @@ import type {
   ArenaTheme,
   BoxerSkin,
   CameraPreset,
+  MittColorTone,
   MoveId,
   Stance,
   StickAttackType,
+  TacticsSignalType,
   TrainingMode,
 } from '../types/boxing';
 import { BRAND_ASSETS } from '../data/boxingData';
@@ -19,11 +21,10 @@ import { BoxingRingStage, FocusMitts3D, HeavyBag3D, SparringSticks3D } from './T
 const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
   front: { pos: [0, 1.56, 3.15], target: [0, 1.24, 0] },
   corner: { pos: [2.25, 1.65, 2.35], target: [0, 1.18, 0] },
-  pov: { pos: [0, 1.54, 2.28], target: [0, 1.36, 0.55] },
+  pov: { pos: [0, 1.52, 2.42], target: [0, 1.44, 0.78] },
   side: { pos: [-2.65, 1.48, 0.85], target: [0, 1.2, 0.2] },
 };
 
-// Reusable module-scope math objects (zero GC in render loop)
 const _camGoalPos = new THREE.Vector3();
 const _camGoalTarget = new THREE.Vector3();
 const _pointerNdc = new THREE.Vector2();
@@ -42,43 +43,37 @@ export class BoxingSceneEngine {
   private clock = new THREE.Clock();
 
   private isSoftwareGl: boolean;
+  private isMobileDevice: boolean;
   private frameId = 0;
   private disposed = false;
   private renderPaused = false;
 
-  // Lighting rig
   private keyLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private envTexture: THREE.Texture;
   private baseRimColor = 0xdc2626;
 
-  // 3D Actors & Props
   private ringStage: BoxingRingStage;
   private boxer: BoxerRig;
   private focusMitts: FocusMitts3D;
   private heavyBag: HeavyBag3D;
   private sparringSticks: SparringSticks3D;
 
-  // Optional custom uploaded GLB or FBX model + procedural torque impulse
   private customModel: THREE.Group | null = null;
   private customMixer: THREE.AnimationMixer | null = null;
   private customTorqueImpulse = 0;
   private customTorqueDir = 1;
-  private customBaseZ = 0;
+  private isPovPropMode = false;
 
-  // Mirror view toggle
-  private mirrorView = false;
-
-  // Camera damping transition
   private transitioningCamera = false;
   private callbacks: SceneCallbacks;
 
   constructor(container: HTMLElement, callbacks: SceneCallbacks = {}) {
     this.container = container;
     this.callbacks = callbacks;
+    this.isMobileDevice = typeof window !== 'undefined' && window.innerWidth < 768;
 
-    // 1. Detect software WebGL cleanly via renderer probe
     this.isSoftwareGl = (() => {
       const probe = document.createElement('canvas').getContext('webgl2');
       if (!probe) return true;
@@ -89,7 +84,8 @@ export class BoxingSceneEngine {
       return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
     })();
 
-    // 2. Renderer with ACESFilmic + SRGB + transparent backdrop blend
+    const useShadows = !this.isSoftwareGl && !this.isMobileDevice;
+
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl,
       alpha: true,
@@ -98,14 +94,15 @@ export class BoxingSceneEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, this.isMobileDevice ? 1.35 : 1.75)
+    );
+    this.renderer.shadowMap.enabled = useShadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(container.clientWidth || 800, container.clientHeight || 520);
 
     container.appendChild(this.renderer.domElement);
 
-    // 3. Scene + Studio PMREM RoomEnvironment (mandatory PBR reflections)
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x070a0f, 0.085);
 
@@ -114,7 +111,6 @@ export class BoxingSceneEngine {
     this.scene.environment = this.envTexture;
     pmrem.dispose();
 
-    // 4. Camera + OrbitControls
     const aspect = (container.clientWidth || 800) / Math.max(1, container.clientHeight || 520);
     this.camera = new THREE.PerspectiveCamera(42, aspect, 0.1, 40);
     this.camera.position.set(...CAMERA_PRESETS.front.pos);
@@ -122,41 +118,41 @@ export class BoxingSceneEngine {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(...CAMERA_PRESETS.front.target);
     this.controls.enableDamping = !this.isSoftwareGl;
-    this.controls.dampingFactor = 0.07;
+    this.controls.dampingFactor = 0.08;
     this.controls.enablePan = false;
-    this.controls.minDistance = 1.85;
-    this.controls.maxDistance = 5.4;
+    this.controls.minDistance = 1.8;
+    this.controls.maxDistance = 5.2;
     this.controls.minPolarAngle = 0.45;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.addEventListener('start', () => {
       this.transitioningCamera = false;
     });
 
-    // 5. Three-Point Championship Lighting Rig
-    this.hemiLight = new THREE.HemisphereLight(0x94a3b8, 0x18181b, 0.72);
+    this.hemiLight = new THREE.HemisphereLight(0x94a3b8, 0x18181b, 0.78);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(0xfff3e0, 2.35);
     this.keyLight.position.set(2.4, 5.2, 3.2);
-    this.keyLight.castShadow = !this.isSoftwareGl;
-    this.keyLight.shadow.mapSize.set(1024, 1024);
-    this.keyLight.shadow.camera.near = 0.5;
-    this.keyLight.shadow.camera.far = 14;
-    const d = 3.6;
-    this.keyLight.shadow.camera.left = -d;
-    this.keyLight.shadow.camera.right = d;
-    this.keyLight.shadow.camera.top = d;
-    this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.0005;
-    this.keyLight.shadow.normalBias = 0.02;
+    this.keyLight.castShadow = useShadows;
+    if (useShadows) {
+      this.keyLight.shadow.mapSize.set(1024, 1024);
+      this.keyLight.shadow.camera.near = 0.5;
+      this.keyLight.shadow.camera.far = 14;
+      const d = 3.6;
+      this.keyLight.shadow.camera.left = -d;
+      this.keyLight.shadow.camera.right = d;
+      this.keyLight.shadow.camera.top = d;
+      this.keyLight.shadow.camera.bottom = -d;
+      this.keyLight.shadow.bias = -0.0005;
+      this.keyLight.shadow.normalBias = 0.02;
+    }
     this.scene.add(this.keyLight);
 
     this.rimLight = new THREE.DirectionalLight(this.baseRimColor, 1.35);
     this.rimLight.position.set(-2.6, 2.8, -2.5);
     this.scene.add(this.rimLight);
 
-    // 6. Build 3D Ring, Articulated Boxer, and 3D Props
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     this.ringStage = new BoxingRingStage(maxAniso);
     this.scene.add(this.ringStage.group);
 
@@ -245,12 +241,11 @@ export class BoxingSceneEngine {
   }
 
   public setMirrorView(mirrored: boolean) {
-    this.mirrorView = mirrored;
     this.renderer.domElement.style.transform = mirrored ? 'scaleX(-1)' : '';
   }
 
-  /** Battery-saver Audio-Only Mode: pauses WebGL loop without losing context */
-  public setAudioOnlyMode(paused: boolean) {
+  /** Pauses WebGL loop cleanly when hidden, Audio-Only, or Video Fighter is active (zero lag!) */
+  public setExternalPause(paused: boolean) {
     if (this.renderPaused === paused) return;
     this.renderPaused = paused;
     if (paused) {
@@ -262,7 +257,10 @@ export class BoxingSceneEngine {
     }
   }
 
-  /** Dynamic rim-light cue for Live AI Sparring combat phases */
+  public setAudioOnlyMode(paused: boolean) {
+    this.setExternalPause(paused);
+  }
+
   public setSparringVisualState(state: 'idle' | 'telegraph' | 'counter' | 'hit') {
     if (state === 'telegraph') {
       this.rimLight.color.setHex(0xef4444);
@@ -286,10 +284,13 @@ export class BoxingSceneEngine {
     this.transitioningCamera = true;
   }
 
-  public setTrainingMode(mode: TrainingMode) {
-    const showMitts = mode === 'mitts' || mode === 'counter';
+  public setTrainingMode(mode: TrainingMode, preferredPreset: CameraPreset = 'front') {
+    const showMitts = mode === 'mitts' || mode === 'counter' || mode === 'tactics';
     const showBag = mode === 'heavybag';
     const showSticks = mode === 'sticks' || mode === 'counter';
+
+    // CRITICAL: In all 5 interactive POV modes, the USER is the boxer — hide the 3D boxer completely!
+    this.isPovPropMode = showMitts || showBag || showSticks;
 
     this.focusMitts.group.visible = showMitts;
     this.heavyBag.group.visible = showBag;
@@ -299,21 +300,18 @@ export class BoxingSceneEngine {
       this.setSparringVisualState('idle');
     }
 
-    if (showBag) {
-      this.customBaseZ = -0.35;
-      this.boxer.root.visible = !this.customModel;
-      this.boxer.root.position.set(0, 0, -0.35);
-      if (this.customModel) this.customModel.position.z = -0.35;
-    } else if (showMitts || showSticks) {
-      this.customBaseZ = -0.15;
-      this.boxer.root.visible = !this.customModel;
-      this.boxer.root.position.set(0, 0, -0.15);
-      if (this.customModel) this.customModel.position.z = -0.15;
+    if (this.isPovPropMode) {
+      this.boxer.root.visible = false;
+      if (this.customModel) this.customModel.visible = false;
+      this.setCameraPreset('pov');
     } else {
-      this.customBaseZ = 0;
       this.boxer.root.visible = !this.customModel;
       this.boxer.root.position.set(0, 0, 0);
-      if (this.customModel) this.customModel.position.z = 0;
+      if (this.customModel) {
+        this.customModel.visible = true;
+        this.customModel.position.z = 0;
+      }
+      this.setCameraPreset(preferredPreset);
     }
   }
 
@@ -328,12 +326,25 @@ export class BoxingSceneEngine {
     }
   }
 
-  public setMittPrompt(move: Exclude<MoveId, 'idle'>, label: string, side: 'left' | 'right') {
-    this.focusMitts.setTargetPrompt(move, label, side);
+  public setMittPrompt(
+    move: Exclude<MoveId, 'idle'>,
+    label: string,
+    side: 'left' | 'right',
+    tone: MittColorTone = 'default'
+  ) {
+    this.focusMitts.setTargetPrompt(move, label, side, tone);
+  }
+
+  public setTacticsSignal(signal: TacticsSignalType) {
+    this.focusMitts.setTacticsSignal(signal);
   }
 
   public triggerMittHit(side?: 'left' | 'right') {
     this.focusMitts.triggerHit(side);
+  }
+
+  public setHeavyBagPhaseColor(hex: number) {
+    this.heavyBag.setPhaseColor(hex);
   }
 
   public strikeHeavyBag(power = 1.0, lateral = 0) {
@@ -344,7 +355,6 @@ export class BoxingSceneEngine {
     this.sparringSticks.setAttack(type, progress);
   }
 
-  /** Supports custom .fbx (Mixamo/Blender), .glb, and .gltf fighter models */
   public async loadCustomModel(file: File): Promise<string> {
     const url = URL.createObjectURL(file);
     const lowerName = file.name.toLowerCase();
@@ -368,7 +378,6 @@ export class BoxingSceneEngine {
 
       this.clearCustomModel();
 
-      // Auto-scale to 1.82m athletic fighter height & ground feet flush to y=0
       const box = new THREE.Box3().setFromObject(model);
       const size = new THREE.Vector3();
       box.getSize(size);
@@ -379,18 +388,19 @@ export class BoxingSceneEngine {
       const center = new THREE.Vector3();
       boxScaled.getCenter(center);
       model.position.x -= center.x;
-      model.position.z = this.customBaseZ - center.z;
+      model.position.z = -center.z;
       model.position.y -= boxScaled.min.y;
 
       model.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
-          mesh.castShadow = !this.isSoftwareGl;
+          mesh.castShadow = !this.isSoftwareGl && !this.isMobileDevice;
           mesh.receiveShadow = true;
         }
       });
 
       this.customModel = model;
+      this.customModel.visible = !this.isPovPropMode;
       this.scene.add(model);
       this.boxer.root.visible = false;
 
@@ -405,10 +415,6 @@ export class BoxingSceneEngine {
     }
   }
 
-  public loadCustomGlb(file: File): Promise<string> {
-    return this.loadCustomModel(file);
-  }
-
   public clearCustomModel() {
     if (this.customModel) {
       this.scene.remove(this.customModel);
@@ -418,11 +424,7 @@ export class BoxingSceneEngine {
       this.customMixer.stopAllAction();
       this.customMixer = null;
     }
-    this.boxer.root.visible = true;
-  }
-
-  public clearCustomGlb() {
-    this.clearCustomModel();
+    this.boxer.root.visible = !this.isPovPropMode;
   }
 
   private afterDraw(cb: () => void) {
@@ -450,13 +452,13 @@ export class BoxingSceneEngine {
       const dt = Math.min(delta, 0.05);
 
       if (this.transitioningCamera) {
-        this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camGoalPos.x, 7, dt);
-        this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camGoalPos.y, 7, dt);
-        this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camGoalPos.z, 7, dt);
+        this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _camGoalPos.x, 8, dt);
+        this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _camGoalPos.y, 8, dt);
+        this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _camGoalPos.z, 8, dt);
 
-        this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, _camGoalTarget.x, 7, dt);
-        this.controls.target.y = THREE.MathUtils.damp(this.controls.target.y, _camGoalTarget.y, 7, dt);
-        this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, _camGoalTarget.z, 7, dt);
+        this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, _camGoalTarget.x, 8, dt);
+        this.controls.target.y = THREE.MathUtils.damp(this.controls.target.y, _camGoalTarget.y, 8, dt);
+        this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, _camGoalTarget.z, 8, dt);
 
         if (
           this.camera.position.distanceTo(_camGoalPos) < 0.015 &&
@@ -467,17 +469,18 @@ export class BoxingSceneEngine {
       }
 
       this.controls.update();
-      this.boxer.update(delta, elapsed);
+      if (this.boxer.root.visible) {
+        this.boxer.update(delta, elapsed);
+      }
       this.focusMitts.update(delta, elapsed);
       this.heavyBag.update(delta);
       this.sparringSticks.update(delta, elapsed);
 
-      if (this.customModel) {
+      if (this.customModel && this.customModel.visible) {
         this.customMixer?.update(delta);
-        // Subtle procedural torque impulse & fighter bounce for static FBX/GLB models
         this.customTorqueImpulse = THREE.MathUtils.damp(this.customTorqueImpulse, 0, 8, dt);
         this.customModel.rotation.y = this.customTorqueImpulse * 0.32 * this.customTorqueDir;
-        this.customModel.position.z = this.customBaseZ + this.customTorqueImpulse * 0.14;
+        this.customModel.position.z = this.customTorqueImpulse * 0.14;
       }
 
       this.renderer.render(this.scene, this.camera);

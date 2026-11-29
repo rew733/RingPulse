@@ -2,32 +2,38 @@ export type Lang = 'ar' | 'en';
 
 export type VoiceCoachLang = 'ar' | 'en' | 'both';
 
-export type MainSection = 'arena' | 'reflex' | 'lab' | 'profile';
+export type MainSection =
+  | 'arena'
+  | 'interactive'
+  | 'combos'
+  | 'sparring'
+  | 'headfoot'
+  | 'studio';
 
-export type ArenaSubMode = 'shadow' | 'mitts' | 'heavybag';
+export type InteractiveSubMode = 'mitts' | 'heavybag' | 'sticks' | 'counter' | 'tactics';
 
-export type ReflexSubMode = 'sparring' | 'headfoot' | 'sticks' | 'counter' | 'tactics';
+export type StudioSubTab = 'fighter' | 'settings';
 
 export type TrainingMode =
   | 'shadow'
   | 'mitts'
   | 'heavybag'
-  | 'sparring'
-  | 'headfoot'
   | 'sticks'
   | 'counter'
   | 'tactics'
-  | 'lab';
+  | 'combos'
+  | 'sparring'
+  | 'headfoot';
 
 export type Stance = 'orthodox' | 'southpaw';
 
 export type BoxerSkin = 'athletic' | 'holo';
 
+export type FighterSource = '3d' | 'video' | 'custom3d';
+
 export type ArenaTheme = 'championship' | 'darkgym' | 'sunrise';
 
 export type CameraPreset = 'front' | 'corner' | 'pov' | 'side';
-
-export type TacticsArchetype = 'pressure' | 'counter' | 'outboxer';
 
 export type HeavyBagPhase = 'power' | 'speed' | 'volume' | 'burnout';
 
@@ -73,35 +79,49 @@ export interface ComboDefinition {
   nameEn: string;
   level: 'beginner' | 'intermediate' | 'pro';
   moves: Exclude<MoveId, 'idle'>[];
-  archetype?: TacticsArchetype;
   isCustom?: boolean;
 }
 
-export type StickAttackType = 'left_high' | 'right_high' | 'overhead_duck';
+/** Realistic coach sparring stick strike trajectories */
+export type StickAttackType = 'jab' | 'cross' | 'lead_hook' | 'rear_hook' | 'uppercut';
 
-export interface ActiveMittPrompt {
-  move: Exclude<MoveId, 'idle'>;
-  code: string;
-  side: 'left' | 'right';
-  hit: boolean;
-}
+export type StickSpeedPreset = 'slow' | 'medium' | 'fast';
+
+/** Tactics Feint & Decision visual color signals */
+export type TacticsSignalType = 'green_left' | 'green_right' | 'red_evade' | 'yellow_back';
+
+export type MittColorTone = 'default' | 'green' | 'red' | 'yellow';
 
 export interface ActiveStickAttack {
   type: StickAttackType;
-  requiredDodge: 'slip_right' | 'slip_left' | 'roll_left';
-  progress: number; // 0 -> 1 approaching, > 1 resolved
+  requiredDodge: 'slip_right' | 'slip_left' | 'roll_left' | 'pull_back';
+  progress: number;
   resolved: 'pending' | 'dodged' | 'hit';
   counterMove?: Exclude<MoveId, 'idle'>;
   counterWindowOpen?: boolean;
   spawnedAt: number;
 }
 
+export interface FighterPack {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
+export interface MoveVideoClipInfo {
+  moveId: MoveId;
+  url: string;
+  fileName: string;
+  updatedAt: number;
+}
+
 export interface SparringHudState {
   playerHp: number;
   opponentHp: number;
   score: number;
-  phase: 'idle' | 'guard' | 'telegraph' | 'counter_window' | 'opponent_dodged';
-  incomingAttack: StickAttackType | null;
+  playerHits: number;
+  oppHits: number;
+  phase: 'idle' | 'guard' | 'telegraph' | 'counter_window';
   statusAr: string;
   statusEn: string;
 }
@@ -112,6 +132,25 @@ export interface HeadFootHudState {
   streak: number;
   points: number;
   resolved: boolean;
+}
+
+export interface TacticsHudState {
+  activeSignal: TacticsSignalType | null;
+  correct: number;
+  streak: number;
+  points: number;
+}
+
+export interface HeavyBagHudState {
+  switches: number;
+  strikes: number;
+  combosCompleted: number;
+}
+
+export interface MittsHudState {
+  combosCompleted: number;
+  hits: number;
+  required: number;
 }
 
 export interface SessionRecord {
@@ -130,25 +169,37 @@ export interface TrainingSettings {
   lang: Lang;
   stance: Stance;
   skin: BoxerSkin;
+  fighterSource: FighterSource;
+  activeVideoPackId: string | null;
   arena: ArenaTheme;
   cameraPreset: CameraPreset;
   roundSeconds: number;
   restSeconds: number;
   totalRounds: number;
-  tempoSpeed: number; // 0.35 to 1.35
+  tempoSpeed: number;
   soundEnabled: boolean;
   voiceCoachEnabled: boolean;
   voiceCoachLang: VoiceCoachLang;
   audioOnlyMode: boolean;
   mirrorView: boolean;
+  mittRepeatMode: 'varied' | 'repeat';
+  stickSpeed: StickSpeedPreset;
+  stickAudioMode: 'silent' | 'voice';
+  stickComboMode: boolean;
+  heavyBagSwitchSec: 0 | 20 | 30 | 45 | 60;
+  drillEnabled: boolean;
+  drillTargetReps: number;
 }
 
 export interface CameraTrackerState {
   active: boolean;
   calibrated: boolean;
+  loadingPose: boolean;
+  engine: 'mediapipe' | 'optical';
   error: string | null;
-  headZone: 'center' | 'left' | 'right' | 'duck';
+  headZone: 'center' | 'left' | 'right' | 'duck' | 'pull';
   guardStatus: 'high' | 'low' | 'unknown';
+  fullBodyDetected: boolean;
   lastImpulseSide: 'left' | 'right' | null;
   lastImpulseTime: number;
   motionEnergy: number;
