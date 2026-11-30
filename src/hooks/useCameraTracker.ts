@@ -84,19 +84,39 @@ async function getOrLoadPoseLandmarker(): Promise<PoseLandmarkerInstance | null>
   return poseInitPromise;
 }
 
+function elbowAngleDeg(
+  s: { x: number; y: number },
+  e: { x: number; y: number },
+  w: { x: number; y: number }
+): number {
+  const v1x = s.x - e.x;
+  const v1y = s.y - e.y;
+  const v2x = w.x - e.x;
+  const v2y = w.y - e.y;
+  const m1 = Math.hypot(v1x, v1y);
+  const m2 = Math.hypot(v2x, v2y);
+  if (m1 < 0.001 || m2 < 0.001) return 90;
+  const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
 function classifyPunch(
-  dx: number,
-  dy: number,
-  dz: number,
+  relDx: number,
+  relDy: number,
+  relDz: number,
   wristY: number,
   elbowY: number
 ): PunchClass {
-  // Upward surge while elbow is below wrist -> Uppercut
-  if (dy < -0.055 && elbowY > wristY - 0.04) {
+  // Sharp upward surge while elbow sits below wrist -> Uppercut
+  if (relDy < -0.18 && elbowY > wristY - 0.03) {
     return 'uppercut';
   }
-  // Wide lateral sweep across centerline -> Hook
-  if (Math.abs(dx) > 0.06 && Math.abs(dx) > Math.abs(dy) * 1.15 && Math.abs(dx) > Math.max(0, -dz) * 0.75) {
+  // Wide lateral sweep across centerline relative to shoulder -> Hook
+  if (
+    Math.abs(relDx) > 0.22 &&
+    Math.abs(relDx) > Math.abs(relDy) * 1.15 &&
+    Math.abs(relDx) > Math.max(0, -relDz) * 0.7
+  ) {
     return 'hook';
   }
   return 'straight';
@@ -122,20 +142,30 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
   const baselineRef = useRef<{ x: number; y: number; shoulderSpan: number }>({
     x: 0.5,
     y: 0.34,
-    shoulderSpan: 0.24,
+    shoulderSpan: 0.28,
   });
+  const autoCalibFramesRef = useRef<number>(0);
   const lastZoneRef = useRef<'center' | 'left' | 'right' | 'duck' | 'pull'>('center');
   const lastImpulseRef = useRef<number>(0);
+  const lastLeftPunchRef = useRef<number>(0);
+  const lastRightPunchRef = useRef<number>(0);
   const guardLowSinceRef = useRef<number>(0);
   const lastGuardAlertRef = useRef<number>(0);
 
-  const prevWristsRef = useRef<{
-    lx: number;
-    ly: number;
-    lz: number;
-    rx: number;
-    ry: number;
-    rz: number;
+  const prevPoseRef = useRef<{
+    // Shoulder-relative normalized wrist vectors (immune to head shake & torso bob!)
+    relLx: number;
+    relLy: number;
+    relLz: number;
+    relRx: number;
+    relRy: number;
+    relRz: number;
+    lExt: number;
+    rExt: number;
+    lElbowDeg: number;
+    rElbowDeg: number;
+    noseX: number;
+    noseY: number;
   } | null>(null);
 
   const optionsRef = useRef(options);
@@ -152,6 +182,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     headZone: 'center',
     guardStatus: 'unknown',
     fullBodyDetected: false,
+    framingMode: 'searching',
     lastImpulseSide: null,
     lastPunchType: null,
     lastImpulseTime: 0,
@@ -252,8 +283,9 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       streamRef.current = null;
     }
     prevFrameRef.current = null;
-    prevWristsRef.current = null;
+    prevPoseRef.current = null;
     guardLowSinceRef.current = 0;
+    autoCalibFramesRef.current = 0;
     setState((prev) => ({
       ...prev,
       active: false,
@@ -262,6 +294,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       headZone: 'center',
       guardStatus: 'unknown',
       fullBodyDetected: false,
+      framingMode: 'searching',
       motionEnergy: 0,
       isRecordingReplay: false,
     }));
@@ -273,6 +306,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       y: kalmanY.current.value(),
       shoulderSpan: Math.max(0.12, kalmanSpan.current.value()),
     };
+    autoCalibFramesRef.current = 20;
     lastZoneRef.current = 'center';
     setState((prev) => ({ ...prev, calibrated: true, headZone: 'center' }));
   }, []);
@@ -302,17 +336,19 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
       kalmanX.current.reset(0.5);
       kalmanY.current.reset(0.34);
-      kalmanSpan.current.reset(0.24);
-      baselineRef.current = { x: 0.5, y: 0.34, shoulderSpan: 0.24 };
-      prevWristsRef.current = null;
+      kalmanSpan.current.reset(0.28);
+      baselineRef.current = { x: 0.5, y: 0.34, shoulderSpan: 0.28 };
+      autoCalibFramesRef.current = 0;
+      prevPoseRef.current = null;
       guardLowSinceRef.current = 0;
 
       setState((prev) => ({
         ...prev,
         active: true,
-        calibrated: true,
+        calibrated: false,
         loadingPose: !sharedPoseLandmarker,
         engine: sharedPoseLandmarker ? 'mediapipe' : 'optical',
+        framingMode: 'searching',
         error: null,
       }));
 
@@ -365,6 +401,36 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       }
     };
 
+    const drawFramingBrackets = (
+      octx: CanvasRenderingContext2D,
+      w: number,
+      h: number,
+      color: string
+    ) => {
+      const m = 6;
+      const len = 12;
+      octx.strokeStyle = color;
+      octx.lineWidth = 1.6;
+      octx.beginPath();
+      // Top-left
+      octx.moveTo(m, m + len);
+      octx.lineTo(m, m);
+      octx.lineTo(m + len, m);
+      // Top-right
+      octx.moveTo(w - m - len, m);
+      octx.lineTo(w - m, m);
+      octx.lineTo(w - m, m + len);
+      // Bottom-left
+      octx.moveTo(m, h - m - len);
+      octx.lineTo(m, h - m);
+      octx.lineTo(m + len, h - m);
+      // Bottom-right
+      octx.moveTo(w - m - len, h - m);
+      octx.lineTo(w - m, h - m);
+      octx.lineTo(w - m, h - m - len);
+      octx.stroke();
+    };
+
     const processFrame = () => {
       rafRef.current = requestAnimationFrame(processFrame);
       frameTick++;
@@ -375,13 +441,14 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
       const now = performance.now();
 
-      // 1) MediaPipe PoseLandmarker + 1D Kalman filters + Punch Classification + Guard Drop Monitor
+      // 1) MediaPipe PoseLandmarker — Adaptive Upper-Body (Tight-Space) & Full-Body Tracker
       if (sharedPoseLandmarker && vid.currentTime !== lastVideoTime) {
         lastVideoTime = vid.currentTime;
         try {
           const result = sharedPoseLandmarker.detectForVideo(vid, now);
           const lm = result.landmarks?.[0];
-          if (lm && lm.length >= 25) {
+          // Only require upper-body landmarks (0..16) so hips/legs can be completely out of frame!
+          if (lm && lm.length >= 17) {
             const nose = lm[0];
             const lShoulder = lm[11];
             const rShoulder = lm[12];
@@ -392,6 +459,20 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             const lHip = lm[23];
             const rHip = lm[24];
 
+            const shouldersVisible =
+              (lShoulder.visibility ?? 0.8) >= 0.35 &&
+              (rShoulder.visibility ?? 0.8) >= 0.35 &&
+              (nose.visibility ?? 0.8) >= 0.35;
+
+            if (!shouldersVisible) {
+              setState((prevState) =>
+                prevState.framingMode !== 'searching'
+                  ? { ...prevState, engine: 'mediapipe', framingMode: 'searching' }
+                  : prevState
+              );
+              return;
+            }
+
             const noseX = 1 - nose.x;
             const noseY = nose.y;
             const shoulderSpan = Math.hypot(lShoulder.x - rShoulder.x, lShoulder.y - rShoulder.y);
@@ -400,31 +481,82 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             const fy = kalmanY.current.update(noseY);
             const fSpan = kalmanSpan.current.update(Math.max(0.08, shoulderSpan));
 
+            // Smooth automatic calibration on first 14 valid frames so tight rooms auto-lock instantly
+            let justAutoCalibrated = false;
+            if (autoCalibFramesRef.current < 14) {
+              autoCalibFramesRef.current += 1;
+              const alpha = autoCalibFramesRef.current === 1 ? 1 : 0.28;
+              baselineRef.current = {
+                x: baselineRef.current.x + (fx - baselineRef.current.x) * alpha,
+                y: baselineRef.current.y + (fy - baselineRef.current.y) * alpha,
+                shoulderSpan:
+                  baselineRef.current.shoulderSpan +
+                  (fSpan - baselineRef.current.shoulderSpan) * alpha,
+              };
+              if (autoCalibFramesRef.current === 14) {
+                justAutoCalibrated = true;
+              }
+            }
+
+            const hipsVisible =
+              Boolean(lHip && rHip) &&
+              (lHip.visibility ?? 0) > 0.38 &&
+              (rHip.visibility ?? 0) > 0.38 &&
+              lHip.y < 0.96 &&
+              rHip.y < 0.96;
+
+            const shouldersClipped =
+              lShoulder.x < 0.02 ||
+              lShoulder.x > 0.98 ||
+              rShoulder.x < 0.02 ||
+              rShoulder.x > 0.98;
+
+            const framingMode: CameraTrackerState['framingMode'] =
+              fSpan > 0.68 || shouldersClipped
+                ? 'too_close'
+                : hipsVisible && fSpan < 0.36
+                ? 'full_body'
+                : 'upper_body';
+
+            const isUpperBodyMode = framingMode === 'upper_body' || framingMode === 'too_close';
+            const fullBodyDetected = framingMode === 'full_body';
+
+            // Scale head slip & duck thresholds proportionally to shoulder span
+            // (closer camera in tight rooms = larger normalized screen delta for the same physical slip!)
+            const slipThresh = Math.max(0.068, Math.min(0.135, fSpan * 0.28));
+            const duckThresh = Math.max(0.078, Math.min(0.15, fSpan * 0.32));
+
             const dx = fx - baselineRef.current.x;
             const dy = fy - baselineRef.current.y;
             const spanRatio = fSpan / Math.max(0.1, baselineRef.current.shoulderSpan);
 
             let zone: 'center' | 'left' | 'right' | 'duck' | 'pull' = 'center';
-            if (dy > 0.085) zone = 'duck';
-            else if (spanRatio < 0.84 && dy < 0.04) zone = 'pull';
-            else if (dx < -0.075) zone = 'left';
-            else if (dx > 0.075) zone = 'right';
+            if (dy > duckThresh) zone = 'duck';
+            else if (spanRatio < 0.83 && dy < 0.045) zone = 'pull';
+            else if (dx < -slipThresh) zone = 'left';
+            else if (dx > slipThresh) zone = 'right';
 
             if (zone !== lastZoneRef.current) {
               lastZoneRef.current = zone;
               optionsRef.current.onHeadZoneChange?.(zone);
             }
 
-            // Guard detection & continuous drop alert (>= 1.1s with 4.5s cooldown)
+            // Adaptive guard detection relative to shoulder span (works seamlessly in close-range upper-body view!)
             const shoulderY = (lShoulder.y + rShoulder.y) * 0.5;
-            const wristsUp = lWrist.y < shoulderY + 0.14 || rWrist.y < shoulderY + 0.14;
-            const guardStatus: 'high' | 'low' | 'unknown' = wristsUp ? 'high' : 'low';
+            const guardBand = Math.max(0.12, fSpan * (isUpperBodyMode ? 0.52 : 0.44));
+            const lWristInFrame = (lWrist.visibility ?? 0.7) >= 0.32;
+            const rWristInFrame = (rWrist.visibility ?? 0.7) >= 0.32;
+            const wristsUp =
+              (lWristInFrame && lWrist.y < shoulderY + guardBand) ||
+              (rWristInFrame && rWrist.y < shoulderY + guardBand);
+            const guardStatus: 'high' | 'low' | 'unknown' =
+              !lWristInFrame && !rWristInFrame ? 'unknown' : wristsUp ? 'high' : 'low';
 
             if (guardStatus === 'low') {
               if (guardLowSinceRef.current === 0) {
                 guardLowSinceRef.current = now;
               } else if (
-                now - guardLowSinceRef.current > 1100 &&
+                now - guardLowSinceRef.current > 1150 &&
                 now - lastGuardAlertRef.current > 4500
               ) {
                 lastGuardAlertRef.current = now;
@@ -434,63 +566,129 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
               guardLowSinceRef.current = 0;
             }
 
-            const fullBodyDetected =
-              (lHip.visibility ?? 0.5) > 0.35 && (rHip.visibility ?? 0.5) > 0.35;
-
-            const curW = {
-              lx: 1 - lWrist.x,
-              ly: lWrist.y,
-              lz: lWrist.z,
-              rx: 1 - rWrist.x,
-              ry: rWrist.y,
-              rz: rWrist.z,
+            // Biomechanical shoulder-relative wrist tracking (ignores head shake & works in tight spaces!)
+            const invSpan = 1 / Math.max(0.12, fSpan);
+            const curPose = {
+              relLx: ((1 - lWrist.x) - (1 - lShoulder.x)) * invSpan,
+              relLy: (lWrist.y - lShoulder.y) * invSpan,
+              relLz: (lWrist.z - lShoulder.z) * invSpan,
+              relRx: ((1 - rWrist.x) - (1 - rShoulder.x)) * invSpan,
+              relRy: (rWrist.y - rShoulder.y) * invSpan,
+              relRz: (rWrist.z - rShoulder.z) * invSpan,
+              lExt: Math.hypot(lWrist.x - lShoulder.x, lWrist.y - lShoulder.y) * invSpan,
+              rExt: Math.hypot(rWrist.x - rShoulder.x, rWrist.y - rShoulder.y) * invSpan,
+              lElbowDeg: elbowAngleDeg(lShoulder, lElbow, lWrist),
+              rElbowDeg: elbowAngleDeg(rShoulder, rElbow, rWrist),
+              noseX: fx,
+              noseY: fy,
             };
+
+            // In upper-body tight-space mode, wrists near frame bottom/sides have slightly lower visibility (~0.40)
+            const wristVisGate = isUpperBodyMode ? 0.38 : 0.52;
+            const lVisible =
+              (lWrist.visibility ?? 0.8) >= wristVisGate && (lShoulder.visibility ?? 0.8) >= 0.45;
+            const rVisible =
+              (rWrist.visibility ?? 0.8) >= wristVisGate && (rShoulder.visibility ?? 0.8) >= 0.45;
 
             let impulseSide: 'left' | 'right' | null = null;
             let detectedType: PunchClass | null = null;
-            let motionEnergy = 0.12;
+            let motionEnergy = 0.08;
 
-            if (prevWristsRef.current) {
-              const p = prevWristsRef.current;
-              const ldx = curW.lx - p.lx;
-              const ldy = curW.ly - p.ly;
-              const ldz = curW.lz - p.lz;
-              const rdx = curW.rx - p.rx;
-              const rdy = curW.ry - p.ry;
-              const rdz = curW.rz - p.rz;
+            if (prevPoseRef.current) {
+              const p = prevPoseRef.current;
+              const lRelDx = curPose.relLx - p.relLx;
+              const lRelDy = curPose.relLy - p.relLy;
+              const lRelDz = curPose.relLz - p.relLz;
 
-              const lSpeed = Math.hypot(ldx, ldy) + Math.max(0, -ldz) * 1.4;
-              const rSpeed = Math.hypot(rdx, rdy) + Math.max(0, -rdz) * 1.4;
-              motionEnergy = Math.min(1, (lSpeed + rSpeed) * 2.2);
+              const rRelDx = curPose.relRx - p.relRx;
+              const rRelDy = curPose.relRy - p.relRy;
+              const rRelDz = curPose.relRz - p.relRz;
 
-              const lExt =
-                Math.hypot(lWrist.x - lShoulder.x, lWrist.y - lShoulder.y) / Math.max(0.1, fSpan);
-              const rExt =
-                Math.hypot(rWrist.x - rShoulder.x, rWrist.y - rShoulder.y) / Math.max(0.1, fSpan);
+              const lDeltaExt = curPose.lExt - p.lExt;
+              const rDeltaExt = curPose.rExt - p.rExt;
+              const lElbowOpen = curPose.lElbowDeg - p.lElbowDeg;
+              const rElbowOpen = curPose.rElbowDeg - p.rElbowDeg;
 
-              if (now - lastImpulseRef.current > 320) {
-                const leftPunchScore = lSpeed + (lExt > 1.05 ? 0.08 : 0);
-                const rightPunchScore = rSpeed + (rExt > 1.05 ? 0.08 : 0);
-                if (leftPunchScore > 0.15 && leftPunchScore >= rightPunchScore * 1.12) {
+              const noseVel = Math.hypot(curPose.noseX - p.noseX, curPose.noseY - p.noseY) * invSpan;
+
+              // Forward Z-thrust is weighted stronger in upper-body close-up mode (punching toward camera!)
+              const zWeight = isUpperBodyMode ? 1.15 : 0.9;
+              const lRelSpeed = Math.hypot(lRelDx, lRelDy) + Math.max(0, -lRelDz) * zWeight;
+              const rRelSpeed = Math.hypot(rRelDx, rRelDy) + Math.max(0, -rRelDz) * zWeight;
+
+              motionEnergy = Math.min(1, (lRelSpeed + rRelSpeed) * 0.55);
+
+              const extGate = isUpperBodyMode ? 0.15 : 0.17;
+              const elbowGate = isUpperBodyMode ? 22 : 25;
+              const zGate = isUpperBodyMode ? -0.26 : -0.3;
+              const minRelSpeed = isUpperBodyMode ? 0.38 : 0.42;
+              const minExtReach = isUpperBodyMode ? 0.86 : 0.94;
+              const minElbowDeg = isUpperBodyMode ? 126 : 132;
+
+              const lExtending =
+                lDeltaExt > extGate ||
+                lElbowOpen > elbowGate ||
+                lRelDz < zGate ||
+                (lRelDy < -0.28 && lDeltaExt > 0.08 && lElbow.y > lWrist.y);
+              const rExtending =
+                rDeltaExt > extGate ||
+                rElbowOpen > elbowGate ||
+                rRelDz < zGate ||
+                (rRelDy < -0.28 && rDeltaExt > 0.08 && rElbow.y > rWrist.y);
+
+              // Strict head-shake & body-sway rejection
+              const lHeadDominated = noseVel > lRelSpeed * 0.72 && lDeltaExt < 0.2;
+              const rHeadDominated = noseVel > rRelSpeed * 0.72 && rDeltaExt < 0.2;
+
+              const lQualified =
+                lVisible &&
+                lExtending &&
+                !lHeadDominated &&
+                lRelSpeed > minRelSpeed &&
+                (curPose.lExt > minExtReach || curPose.lElbowDeg > minElbowDeg || lRelDz < zGate) &&
+                now - lastLeftPunchRef.current > 520;
+
+              const rQualified =
+                rVisible &&
+                rExtending &&
+                !rHeadDominated &&
+                rRelSpeed > minRelSpeed &&
+                (curPose.rExt > minExtReach || curPose.rElbowDeg > minElbowDeg || rRelDz < zGate) &&
+                now - lastRightPunchRef.current > 520;
+
+              if (now - lastImpulseRef.current > 380) {
+                if (lQualified && (!rQualified || lRelSpeed >= rRelSpeed * 1.1)) {
                   impulseSide = 'left';
-                  detectedType = classifyPunch(ldx, ldy, ldz, lWrist.y, lElbow.y);
+                  detectedType = classifyPunch(lRelDx, lRelDy, lRelDz, lWrist.y, lElbow.y);
                   lastImpulseRef.current = now;
-                  optionsRef.current.onPunchImpulse?.('left', detectedType, leftPunchScore);
-                } else if (rightPunchScore > 0.15 && rightPunchScore > leftPunchScore * 1.12) {
+                  lastLeftPunchRef.current = now;
+                  optionsRef.current.onPunchImpulse?.('left', detectedType, lRelSpeed);
+                } else if (rQualified && (!lQualified || rRelSpeed > lRelSpeed * 1.1)) {
                   impulseSide = 'right';
-                  detectedType = classifyPunch(rdx, rdy, rdz, rWrist.y, rElbow.y);
+                  detectedType = classifyPunch(rRelDx, rRelDy, rRelDz, rWrist.y, rElbow.y);
                   lastImpulseRef.current = now;
-                  optionsRef.current.onPunchImpulse?.('right', detectedType, rightPunchScore);
+                  lastRightPunchRef.current = now;
+                  optionsRef.current.onPunchImpulse?.('right', detectedType, rRelSpeed);
                 }
               }
             }
-            prevWristsRef.current = curW;
+            prevPoseRef.current = curPose;
 
             const ov = overlayCanvasRef.current;
             if (ov) {
               const octx = ov.getContext('2d');
               if (octx) {
                 octx.clearRect(0, 0, ov.width, ov.height);
+
+                // Adaptive framing brackets: green for clean upper-body, sky for full-body, amber if too close
+                const bracketColor =
+                  framingMode === 'too_close'
+                    ? 'rgba(245,158,11,0.85)'
+                    : framingMode === 'full_body'
+                    ? 'rgba(56,189,248,0.75)'
+                    : 'rgba(16,185,129,0.8)';
+                drawFramingBrackets(octx, ov.width, ov.height, bracketColor);
+
                 const pt = (p: { x: number; y: number }) => ({
                   x: (1 - p.x) * ov.width,
                   y: p.y * ov.height,
@@ -503,7 +701,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
                 const lw = pt(lWrist);
                 const rw = pt(rWrist);
 
-                octx.strokeStyle = guardStatus === 'high' ? '#38BDF8' : '#EF4444';
+                octx.strokeStyle = guardStatus === 'low' ? '#EF4444' : '#38BDF8';
                 octx.lineWidth = 2.2;
                 octx.beginPath();
                 octx.moveTo(ls.x, ls.y);
@@ -518,21 +716,21 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
                 const bx = baselineRef.current.x * ov.width;
                 const by = baselineRef.current.y * ov.height;
-                octx.strokeStyle = zone === 'center' ? 'rgba(248,250,252,0.55)' : '#10B981';
-                octx.lineWidth = 1.6;
+                octx.strokeStyle = zone === 'center' ? 'rgba(248,250,252,0.5)' : '#10B981';
+                octx.lineWidth = 1.5;
                 octx.beginPath();
-                octx.ellipse(bx, by, 15, 20, 0, 0, Math.PI * 2);
+                octx.ellipse(bx, by, 14, 18, 0, 0, Math.PI * 2);
                 octx.stroke();
 
                 octx.fillStyle = zone === 'center' ? '#F59E0B' : '#10B981';
                 octx.beginPath();
-                octx.arc(fx * ov.width, fy * ov.height, 4.5, 0, Math.PI * 2);
+                octx.arc(fx * ov.width, fy * ov.height, 4.2, 0, Math.PI * 2);
                 octx.fill();
 
                 octx.fillStyle = '#EF4444';
                 octx.beginPath();
-                octx.arc(lw.x, lw.y, 4, 0, Math.PI * 2);
-                octx.arc(rw.x, rw.y, 4, 0, Math.PI * 2);
+                octx.arc(lw.x, lw.y, 3.8, 0, Math.PI * 2);
+                octx.arc(rw.x, rw.y, 3.8, 0, Math.PI * 2);
                 octx.fill();
               }
             }
@@ -542,14 +740,23 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             setState((prevState) => ({
               ...prevState,
               engine: 'mediapipe',
+              calibrated: prevState.calibrated || justAutoCalibrated,
               headZone: zone,
               guardStatus,
               fullBodyDetected,
+              framingMode,
               motionEnergy,
               lastImpulseSide: impulseSide ?? prevState.lastImpulseSide,
               lastPunchType: detectedType ?? prevState.lastPunchType,
               lastImpulseTime: impulseSide ? now : prevState.lastImpulseTime,
             }));
+            return;
+          } else {
+            setState((prevState) =>
+              prevState.framingMode !== 'searching'
+                ? { ...prevState, engine: 'mediapipe', framingMode: 'searching' }
+                : prevState
+            );
             return;
           }
         } catch {
@@ -557,7 +764,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         }
       }
 
-      // 2) Offline Fallback: Optical-Flow + Kalman Tracker
+      // 2) Offline Fallback: Optical-Flow + Kalman Tracker (Tuned for Upper-Body Tight Rooms!)
       const off = offscreenRef.current;
       if (!off) return;
       const ctx = off.getContext('2d', { willReadFrequently: true });
@@ -579,6 +786,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         let sumW = 0;
         let leftEnergy = 0;
         let rightEnergy = 0;
+        let headZoneEnergy = 0;
         let upperCenterMotion = 0;
         let totalEnergy = 0;
 
@@ -590,24 +798,29 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
               Math.abs(img[idx + 1] - prev[idx + 1]) +
               Math.abs(img[idx + 2] - prev[idx + 2]);
 
-            if (diff > 54) {
+            if (diff > 60) {
               const weight = diff / 255;
               totalEnergy += weight;
-              if (y < h * 0.62) {
+              if (y < h * 0.56) {
                 sumX += (x / w) * weight;
                 sumY += (y / h) * weight;
                 sumW += weight;
               }
-              if (y > h * 0.24 && y < h * 0.86) {
-                if (x < w * 0.45) leftEnergy += weight;
-                else if (x > w * 0.55) rightEnergy += weight;
+              // Isolate head oval so head shaking NEVER leaks into punch zones
+              const inHeadOval = y < h * 0.42 && x > w * 0.28 && x < w * 0.72;
+              if (inHeadOval) {
+                headZoneEnergy += weight;
+              } else if (y >= h * 0.32 && y < h * 0.96) {
+                // Wider lower-frame arm reach zones for upper-body close framing
+                if (x < w * 0.36) leftEnergy += weight;
+                else if (x > w * 0.64) rightEnergy += weight;
                 else upperCenterMotion += weight;
               }
             }
           }
         }
 
-        const normEnergy = Math.min(1, totalEnergy / 170);
+        const normEnergy = Math.min(1, totalEnergy / 180);
 
         let fx = baselineRef.current.x;
         let fy = baselineRef.current.y;
@@ -633,13 +846,22 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           optionsRef.current.onHeadZoneChange?.(zone);
         }
 
+        // Strict outer-arm punch trigger that rejects head shakes, walking, and lighting shifts
         let impulseSide: 'left' | 'right' | null = null;
-        if (now - lastImpulseRef.current > 350) {
-          if (leftEnergy > 26 && leftEnergy > rightEnergy * 1.2) {
+        if (now - lastImpulseRef.current > 550 && totalEnergy < 260) {
+          const leftClean =
+            leftEnergy > 68 &&
+            leftEnergy > rightEnergy * 1.65 &&
+            leftEnergy > headZoneEnergy * 1.6;
+          const rightClean =
+            rightEnergy > 68 &&
+            rightEnergy > leftEnergy * 1.65 &&
+            rightEnergy > headZoneEnergy * 1.6;
+          if (leftClean) {
             impulseSide = 'left';
             lastImpulseRef.current = now;
             optionsRef.current.onPunchImpulse?.('left', 'straight', leftEnergy / 80);
-          } else if (rightEnergy > 26 && rightEnergy > leftEnergy * 1.2) {
+          } else if (rightClean) {
             impulseSide = 'right';
             lastImpulseRef.current = now;
             optionsRef.current.onPunchImpulse?.('right', 'straight', rightEnergy / 80);
@@ -654,17 +876,18 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           const octx = ov.getContext('2d');
           if (octx) {
             octx.clearRect(0, 0, ov.width, ov.height);
+            drawFramingBrackets(octx, ov.width, ov.height, 'rgba(16,185,129,0.75)');
             const bx = baselineRef.current.x * ov.width;
             const by = baselineRef.current.y * ov.height;
             octx.strokeStyle = zone === 'center' ? 'rgba(248,250,252,0.55)' : '#10B981';
-            octx.lineWidth = 2;
+            octx.lineWidth = 1.8;
             octx.beginPath();
-            octx.ellipse(bx, by, 16, 22, 0, 0, Math.PI * 2);
+            octx.ellipse(bx, by, 15, 20, 0, 0, Math.PI * 2);
             octx.stroke();
 
             octx.fillStyle = zone === 'center' ? '#F59E0B' : '#10B981';
             octx.beginPath();
-            octx.arc(fx * ov.width, fy * ov.height, 4.5, 0, Math.PI * 2);
+            octx.arc(fx * ov.width, fy * ov.height, 4.2, 0, Math.PI * 2);
             octx.fill();
           }
         }
@@ -673,6 +896,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
         setState((prevState) => ({
           ...prevState,
+          calibrated: true,
+          framingMode: 'upper_body',
           headZone: zone,
           guardStatus,
           motionEnergy: normEnergy,

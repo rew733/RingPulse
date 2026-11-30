@@ -2,5 +2,5 @@
   "name": "RingPulse",
   "description": "مدرب ملاكمة ثلاثي الأبعاد تفاعلي مع مجسم ملاكم احترافي، كفوف تدريب 3D، كيس ثقيل بفيزياء واقعية، عصي تفادي، ومختبر كومبوهات وتتبع حركة بالكاميرا.",
   "requestFramePermissions": ["camera"],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

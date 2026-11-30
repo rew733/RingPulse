@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoxerSkin, MoveId, Stance } from '../types/boxing';
+import type { BoxerSkin, MoveId, SparringVisualAction, Stance } from '../types/boxing';
 import { BOXING_MOVES } from '../data/boxingData';
 
 interface LimbPose {
@@ -100,6 +100,8 @@ export class BoxerRig {
   private shortsMat: THREE.MeshStandardMaterial;
   private shortsTrimMat: THREE.MeshStandardMaterial;
   private gloveLeatherMat: THREE.MeshPhysicalMaterial;
+  private leftGloveMat: THREE.MeshPhysicalMaterial;
+  private rightGloveMat: THREE.MeshPhysicalMaterial;
   private gloveGoldMat: THREE.MeshStandardMaterial;
   private wrapMat: THREE.MeshStandardMaterial;
   private bootMat: THREE.MeshStandardMaterial;
@@ -120,6 +122,14 @@ export class BoxerRig {
   private moveElapsed = 0;
   private moveDuration = 0.45;
   private speedMultiplier = 1.0;
+
+  // Close-up POV Sparring live kinematics
+  private sparringMode = false;
+  private sparringAction: SparringVisualAction = 'idle';
+  private sparringActionTimer = 0;
+  private sparringTargetDepthZ = 0;
+  private sparringCurrentDepthZ = 0;
+  private hitRecoilImpulse = 0;
 
   private currentPose: BodyPose = clonePose(BASE_GUARD_POSE);
   private targetPose: BodyPose = clonePose(BASE_GUARD_POSE);
@@ -152,6 +162,8 @@ export class BoxerRig {
       clearcoat: 0.55,
       clearcoatRoughness: 0.25,
     });
+    this.leftGloveMat = this.gloveLeatherMat.clone();
+    this.rightGloveMat = this.gloveLeatherMat.clone();
 
     this.gloveGoldMat = new THREE.MeshStandardMaterial({
       color: 0xeab308,
@@ -232,6 +244,7 @@ export class BoxerRig {
   private createSculptedGlove(isLeft: boolean): THREE.Group {
     const g = new THREE.Group();
     const mirror = isLeft ? 1 : -1;
+    const mat = isLeft ? this.leftGloveMat : this.rightGloveMat;
 
     // Wrist tape cuff
     const tape = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.052, 0.09, 16), this.wrapMat);
@@ -242,7 +255,7 @@ export class BoxerRig {
     // Leather wrist cuff
     const cuff = new THREE.Mesh(
       new THREE.CylinderGeometry(0.068, 0.06, 0.11, 18),
-      this.gloveLeatherMat
+      mat
     );
     cuff.position.y = 0.035;
     cuff.castShadow = true;
@@ -259,7 +272,7 @@ export class BoxerRig {
     // Sculpted padded fist dome (layered ellipsoid)
     const fistGeo = new THREE.SphereGeometry(0.095, 22, 18);
     fistGeo.scale(1.02, 1.18, 0.92);
-    const fist = new THREE.Mesh(fistGeo, this.gloveLeatherMat);
+    const fist = new THREE.Mesh(fistGeo, mat);
     fist.position.set(0, 0.135, 0.012);
     fist.castShadow = true;
     g.add(fist);
@@ -267,14 +280,14 @@ export class BoxerRig {
     // Knuckle ridge cap
     const knuckleGeo = new THREE.SphereGeometry(0.076, 18, 14);
     knuckleGeo.scale(1.08, 0.65, 0.88);
-    const knuckle = new THREE.Mesh(knuckleGeo, this.gloveLeatherMat);
+    const knuckle = new THREE.Mesh(knuckleGeo, mat);
     knuckle.position.set(0, 0.205, 0.024);
     knuckle.castShadow = true;
     g.add(knuckle);
 
     // Attached padded thumb
     const thumbGeo = new THREE.CapsuleGeometry(0.032, 0.065, 8, 12);
-    const thumb = new THREE.Mesh(thumbGeo, this.gloveLeatherMat);
+    const thumb = new THREE.Mesh(thumbGeo, mat);
     thumb.position.set(-mirror * 0.074, 0.125, 0.038);
     thumb.rotation.z = mirror * 0.38;
     thumb.rotation.x = 0.25;
@@ -545,6 +558,8 @@ export class BoxerRig {
       this.gloveLeatherMat.color.setHex(0xef4444);
       this.gloveLeatherMat.emissive.setHex(0x7f1d1d);
       this.gloveLeatherMat.emissiveIntensity = 0.55;
+      this.leftGloveMat.color.setHex(0xef4444);
+      this.rightGloveMat.color.setHex(0xef4444);
       this.gloveGoldMat.color.setHex(0x38bdf8);
 
       this.jointRingMat.opacity = 0.9;
@@ -560,9 +575,34 @@ export class BoxerRig {
       this.gloveLeatherMat.color.setHex(0xb91c1c);
       this.gloveLeatherMat.emissive.setHex(0x000000);
       this.gloveLeatherMat.emissiveIntensity = 0;
+      this.leftGloveMat.color.setHex(0xb91c1c);
+      this.rightGloveMat.color.setHex(0xb91c1c);
       this.gloveGoldMat.color.setHex(0xeab308);
 
       this.jointRingMat.opacity = 0;
+    }
+  }
+
+  public setSparringMode(active: boolean) {
+    this.sparringMode = active;
+    if (!active) {
+      this.sparringAction = 'idle';
+      this.sparringTargetDepthZ = 0;
+      this.hitRecoilImpulse = 0;
+    }
+  }
+
+  public setSparringRangeDepth(zOffset: number) {
+    this.sparringTargetDepthZ = THREE.MathUtils.clamp(zOffset, -0.35, 0.48);
+  }
+
+  public setSparringVisualAction(action: SparringVisualAction) {
+    this.sparringAction = action;
+    this.sparringActionTimer = 0;
+    if (action === 'hit_react') {
+      this.hitRecoilImpulse = 1.0;
+    } else if (action === 'stunned') {
+      this.hitRecoilImpulse = 1.25;
     }
   }
 
@@ -605,6 +645,92 @@ export class BoxerRig {
     p.torsoRoll = BASE_GUARD_POSE.torsoRoll + sway * 0.03;
     p.leftArm.shoulderX += bounce * 0.04;
     p.rightArm.shoulderX -= bounce * 0.03;
+
+    // Live Sparring Face-to-Face Footwork, Telegraphing, Blocking & Recoil
+    let leftGlow = this.skin === 'holo' ? 0.55 : 0;
+    let rightGlow = this.skin === 'holo' ? 0.55 : 0;
+    let leftGlowHex = this.skin === 'holo' ? 0x7f1d1d : 0x000000;
+    let rightGlowHex = this.skin === 'holo' ? 0x7f1d1d : 0x000000;
+
+    if (this.sparringMode) {
+      this.sparringActionTimer += dt;
+      this.sparringCurrentDepthZ = THREE.MathUtils.damp(
+        this.sparringCurrentDepthZ,
+        this.sparringTargetDepthZ,
+        5.5,
+        dt
+      );
+      this.hitRecoilImpulse = THREE.MathUtils.damp(this.hitRecoilImpulse, 0, 9.5, dt);
+
+      // Subtle circling footwork + dynamic range Z
+      p.rootZ += this.sparringCurrentDepthZ;
+      p.rootX += Math.sin(elapsed * 1.45) * 0.14;
+      p.rootYaw = -0.18 + Math.sin(elapsed * 1.1) * 0.06;
+      p.headYaw = 0.14;
+
+      if (this.sparringAction === 'telegraph_left') {
+        const w = Math.min(1, this.sparringActionTimer / 0.16);
+        p.torsoYaw -= w * 0.24;
+        p.leftArm.shoulderX -= w * 0.22;
+        p.leftArm.shoulderZ += w * 0.16;
+        leftGlow = 0.95;
+        leftGlowHex = 0xf59e0b;
+      } else if (this.sparringAction === 'telegraph_right') {
+        const w = Math.min(1, this.sparringActionTimer / 0.16);
+        p.torsoYaw += w * 0.26;
+        p.rightArm.shoulderX -= w * 0.24;
+        p.rightArm.shoulderZ -= w * 0.16;
+        rightGlow = 0.95;
+        rightGlowHex = 0xef4444;
+      } else if (this.sparringAction === 'feint') {
+        const twitch = Math.sin(Math.min(1, this.sparringActionTimer / 0.28) * Math.PI);
+        p.rootZ += twitch * 0.14;
+        p.torsoPitch += twitch * 0.12;
+        p.leftArm.shoulderX -= twitch * 0.34;
+        p.leftArm.elbowX += twitch * 0.45;
+        leftGlow = twitch * 0.7;
+        leftGlowHex = 0x38bdf8;
+      } else if (this.sparringAction === 'block') {
+        // High earmuff shell guard!
+        p.torsoPitch += 0.14;
+        p.headPitch += 0.12;
+        p.leftArm.shoulderX = -1.25;
+        p.leftArm.shoulderY = 0.48;
+        p.leftArm.elbowX = -2.28;
+        p.rightArm.shoulderX = -1.25;
+        p.rightArm.shoulderY = -0.48;
+        p.rightArm.elbowX = -2.28;
+        leftGlow = 0.45;
+        rightGlow = 0.45;
+        leftGlowHex = 0x38bdf8;
+        rightGlowHex = 0x38bdf8;
+      } else if (this.sparringAction === 'counter_open') {
+        p.torsoPitch += 0.18;
+        p.leftArm.shoulderX = -0.58;
+        p.rightArm.shoulderX = -0.52;
+      } else if (this.sparringAction === 'stunned') {
+        const wobble = Math.sin(elapsed * 13);
+        p.rootZ -= 0.12;
+        p.torsoPitch -= 0.16;
+        p.torsoRoll += wobble * 0.16;
+        p.headRoll -= wobble * 0.22;
+        p.headPitch -= 0.2;
+        p.leftArm.shoulderX = -0.44;
+        p.rightArm.shoulderX = -0.42;
+      }
+
+      if (this.hitRecoilImpulse > 0.03) {
+        p.rootZ -= this.hitRecoilImpulse * 0.14;
+        p.torsoPitch -= this.hitRecoilImpulse * 0.24;
+        p.headPitch -= this.hitRecoilImpulse * 0.34;
+        p.headYaw += this.hitRecoilImpulse * 0.28;
+      }
+    }
+
+    this.leftGloveMat.emissive.setHex(leftGlowHex);
+    this.leftGloveMat.emissiveIntensity = leftGlow;
+    this.rightGloveMat.emissive.setHex(rightGlowHex);
+    this.rightGloveMat.emissiveIntensity = rightGlow;
 
     let leftTrailAlpha = 0;
     let rightTrailAlpha = 0;

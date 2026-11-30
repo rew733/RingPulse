@@ -1,4 +1,17 @@
-import { BatteryCharging, Bell, Camera, Check, Flame, Globe, ShieldAlert, Trophy, Volume2 } from 'lucide-react';
+import {
+  BatteryCharging,
+  Bell,
+  Camera,
+  Check,
+  Compass,
+  Flame,
+  Globe,
+  Music,
+  ShieldAlert,
+  Trophy,
+  Volume2,
+  Wind,
+} from 'lucide-react';
 import type {
   ArenaTheme,
   FighterProfile,
@@ -9,6 +22,7 @@ import type {
 } from '../types/boxing';
 import { BRAND_ASSETS } from '../data/boxingData';
 import { getTierMeta } from '../utils/fighterProfile';
+import { ProgressAnalytics } from './ProgressAnalytics';
 
 interface ProfileSetupPanelProps {
   settings: TrainingSettings;
@@ -16,6 +30,7 @@ interface ProfileSetupPanelProps {
   profile: FighterProfile;
   onOpenFighterCard: () => void;
   history: SessionRecord[];
+  onSelectSessionReport: (record: SessionRecord) => void;
   onClearHistory: () => void;
   cameraActive: boolean;
   cameraError: string | null;
@@ -29,6 +44,7 @@ export function ProfileSetupPanel({
   profile,
   onOpenFighterCard,
   history,
+  onSelectSessionReport,
   onClearHistory,
   cameraActive,
   cameraError,
@@ -166,7 +182,7 @@ export function ProfileSetupPanel({
             </button>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs text-[#94A3B8] mb-1.5">
                 {lang === 'ar' ? 'مدة الجولة' : 'Round'}
@@ -210,6 +226,23 @@ export function ProfileSetupPanel({
                   </option>
                 ))}
               </select>
+            </div>
+            <div>
+              <label className="block text-xs text-[#94A3B8] mb-1.5">
+                {lang === 'ar' ? 'الوزن (كغ)' : 'Weight (kg)'}
+              </label>
+              <input
+                type="number"
+                min={40}
+                max={160}
+                value={settings.weightKg}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    weightKg: Math.max(40, Math.min(160, Number(e.target.value) || 75)),
+                  })
+                }
+                className="w-full bg-[#161B26] border border-white/12 rounded-lg px-2.5 py-2 text-xs font-mono-tabular text-white"
+              />
             </div>
           </div>
 
@@ -331,6 +364,73 @@ export function ProfileSetupPanel({
 
             <label className="flex items-center justify-between text-xs text-[#E2E8F0] cursor-pointer">
               <span className="inline-flex items-center gap-2">
+                <Music className="w-4 h-4 text-[#F59E0B]" />
+                {lang === 'ar'
+                  ? 'ميترونوم الإيقاع للملاكمة (BPM Metronome)'
+                  : 'Boxing Rhythm Metronome (BPM)'}
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.metronomeEnabled}
+                onChange={(e) => onUpdateSettings({ metronomeEnabled: e.target.checked })}
+                className="accent-[#F59E0B] w-4 h-4"
+              />
+            </label>
+
+            {settings.metronomeEnabled && (
+              <div className="flex items-center justify-between gap-3 text-xs text-[#94A3B8]">
+                <span>{lang === 'ar' ? 'سرعة الميترونوم (ضربة/دقيقة)' : 'Metronome Tempo (BPM)'}</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={60}
+                    max={140}
+                    step={2}
+                    value={settings.metronomeBpm}
+                    onChange={(e) =>
+                      onUpdateSettings({ metronomeBpm: Number(e.target.value) })
+                    }
+                    className="w-28 accent-[#F59E0B] cursor-pointer"
+                  />
+                  <span className="font-mono-tabular font-bold text-[#FEF3C7] w-14 text-end">
+                    {settings.metronomeBpm} BPM
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <label className="flex items-center justify-between text-xs text-[#E2E8F0] cursor-pointer">
+              <span className="inline-flex items-center gap-2">
+                <Wind className="w-4 h-4 text-[#38BDF8]" />
+                {lang === 'ar'
+                  ? 'صوت الزفير القتالي مع اللكمات ("تْش!")'
+                  : 'Boxing Exhale Breath Cue ("Tsh!")'}
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.breathCueEnabled}
+                onChange={(e) => onUpdateSettings({ breathCueEnabled: e.target.checked })}
+                className="accent-[#38BDF8] w-4 h-4"
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-xs text-[#E2E8F0] cursor-pointer">
+              <span className="inline-flex items-center gap-2">
+                <Compass className="w-4 h-4 text-[#38BDF8]" />
+                {lang === 'ar'
+                  ? 'بوصلة الزوايا وحركة القدمين 360°'
+                  : '360° Footwork & Angle Compass HUD'}
+              </span>
+              <input
+                type="checkbox"
+                checked={settings.footworkCompassEnabled}
+                onChange={(e) => onUpdateSettings({ footworkCompassEnabled: e.target.checked })}
+                className="accent-[#38BDF8] w-4 h-4"
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-xs text-[#E2E8F0] cursor-pointer">
+              <span className="inline-flex items-center gap-2">
                 <BatteryCharging className="w-4 h-4 text-[#10B981]" />
                 {lang === 'ar'
                   ? 'وضع الصوت فقط (توفير البطارية)'
@@ -358,13 +458,13 @@ export function ProfileSetupPanel({
             <div>
               <h3 className="text-sm font-bold text-white">
                 {lang === 'ar'
-                  ? '02. تتبع الجسم بالكاميرا (MediaPipe Pose + Kalman)'
-                  : '02. AI Camera Pose Tracking (MediaPipe + Kalman)'}
+                  ? '02. تتبع الكاميرا الذكي (النصف العلوي + الجسم الكامل)'
+                  : '02. Adaptive AI Camera (Upper-Body & Full-Body)'}
               </h3>
               <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
                 {lang === 'ar'
-                  ? 'يرصد حركة الرأس واليدين والجارد على جميع التبويبات مع تحول تلقائي للتتبع البصري عند انقطاع الإنترنت.'
-                  : 'Tracks head slips, ducks, pull-backs, guard posture, and punches across all tabs with automatic offline fallback.'}
+                  ? 'يتكيف تلقائياً مع المساحات الضيقة ليرصد النصف العلوي (الرأس، الكتفين، الذراعين، والجارد) بدقة عالية ومعايرة تلقائية فورية.'
+                  : 'Auto-adapts to tight rooms by tracking your upper body (head, shoulders, arms & guard) with instant auto-calibration.'}
               </p>
               {cameraError && <p className="mt-2 text-xs text-[#FCA5A5]">{cameraError}</p>}
             </div>
@@ -434,6 +534,9 @@ export function ProfileSetupPanel({
         </div>
       </section>
 
+      {/* 28-Day Training Calendar Heatmap & SVG Progress Charts */}
+      <ProgressAnalytics lang={lang} history={history} />
+
       {/* Recent Sessions */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
@@ -466,15 +569,23 @@ export function ProfileSetupPanel({
                   <th className="py-2.5 px-3 text-start">{lang === 'ar' ? 'المدة' : 'Time'}</th>
                   <th className="py-2.5 px-3 text-start">{lang === 'ar' ? 'اللكمات' : 'Strikes'}</th>
                   <th className="py-2.5 px-3 text-start">{lang === 'ar' ? 'الدقة' : 'Acc'}</th>
+                  <th className="py-2.5 px-3 text-end">{lang === 'ar' ? 'التقرير' : 'Report'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
-                {history.slice(0, 10).map((row) => (
-                  <tr key={row.id} className="text-[#E2E8F0]">
-                    <td className="py-2.5 px-3 font-semibold uppercase">{row.mode}</td>
-                    <td className="py-2.5 px-3 font-mono-tabular">{row.durationSec}s</td>
-                    <td className="py-2.5 px-3 font-mono-tabular">{row.strikes}</td>
-                    <td className="py-2.5 px-3 font-mono-tabular text-[#10B981]">{row.accuracy}%</td>
+                {history.slice(0, 12).map((row) => (
+                  <tr
+                    key={row.id}
+                    onClick={() => onSelectSessionReport(row)}
+                    className="text-[#E2E8F0] hover:bg-white/[0.04] transition-colors cursor-pointer"
+                  >
+                    <td className="py-3 px-3 font-semibold uppercase">{row.mode}</td>
+                    <td className="py-3 px-3 font-mono-tabular">{row.durationSec}s</td>
+                    <td className="py-3 px-3 font-mono-tabular">{row.strikes}</td>
+                    <td className="py-3 px-3 font-mono-tabular text-[#10B981]">{row.accuracy}%</td>
+                    <td className="py-3 px-3 text-end font-semibold text-[#38BDF8]">
+                      {lang === 'ar' ? 'عرض' : 'View'}
+                    </td>
                   </tr>
                 ))}
               </tbody>

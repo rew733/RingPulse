@@ -723,3 +723,157 @@ export class SparringSticks3D {
     });
   }
 }
+
+/** 3D Spring-Mounted Cobra / Double-End Reflex Bag with realistic snap-back rebound physics */
+export class CobraBag3D {
+  public readonly group = new THREE.Group();
+  private readonly flexPivot = new THREE.Group();
+  private readonly ballMesh: THREE.Mesh;
+  private readonly haloMat: THREE.MeshBasicMaterial;
+
+  private angleX = 0;
+  private angleZ = 0;
+  private velX = 0;
+  private velZ = 0;
+  private squash = 0;
+  private warningActive = false;
+
+  constructor() {
+    // Grounded weighted steel pedestal sitting flush at y = 0
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: 0x181b22,
+      roughness: 0.72,
+      metalness: 0.25,
+    });
+    const chromeMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.22,
+      metalness: 0.92,
+    });
+    const springMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.32,
+      metalness: 0.85,
+    });
+    const leatherMat = new THREE.MeshPhysicalMaterial({
+      color: 0xb91c1c,
+      roughness: 0.36,
+      metalness: 0.06,
+      clearcoat: 0.42,
+    });
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.45,
+      metalness: 0.05,
+    });
+
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.14, 24), baseMat);
+    base.position.set(0, 0.07, 1.02);
+    this.group.add(base);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 16), chromeMat);
+    collar.position.set(0, 0.18, 1.02);
+    this.group.add(collar);
+
+    // Flexible spring pivot at top of collar
+    this.flexPivot.position.set(0, 0.24, 1.02);
+    this.group.add(this.flexPivot);
+
+    // Coiled reflex spring rings
+    for (let i = 0; i < 6; i++) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.011, 8, 18), springMat);
+      coil.rotation.x = Math.PI / 2;
+      coil.position.y = 0.03 + i * 0.028;
+      this.flexPivot.add(coil);
+    }
+
+    // Telescoping steel shaft up to head-level target
+    const lowerShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.56, 14), baseMat);
+    lowerShaft.position.y = 0.46;
+    this.flexPivot.add(lowerShaft);
+
+    const upperShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.54, 14), chromeMat);
+    upperShaft.position.y = 0.96;
+    this.flexPivot.add(upperShaft);
+
+    // Stitched leather cobra reflex ball at eye-level (~1.52m)
+    const ballGeo = new THREE.SphereGeometry(0.145, 24, 20);
+    ballGeo.scale(0.95, 1.18, 0.95);
+    this.ballMesh = new THREE.Mesh(ballGeo, leatherMat);
+    this.ballMesh.position.y = 1.28;
+    this.ballMesh.userData.interactiveTag = 'cobra_bag';
+    this.flexPivot.add(this.ballMesh);
+
+    const equatorBand = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.013, 8, 24), bandMat);
+    equatorBand.rotation.x = Math.PI / 2;
+    equatorBand.position.y = 1.28;
+    this.flexPivot.add(equatorBand);
+
+    // Dynamic rebound warning ring facing boxer
+    this.haloMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+    });
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.165, 0.192, 28), this.haloMat);
+    halo.position.set(0, 1.28, 0.14);
+    this.flexPivot.add(halo);
+
+    this.group.visible = false;
+  }
+
+  public strike(power = 1.0, lateral = 0) {
+    // Punch knocks cobra bag backward (-X rotation), storing high spring potential so it whips back at your face!
+    this.velX -= 8.8 * power;
+    this.velZ += lateral * 4.5;
+    this.squash = Math.min(1, this.squash + 0.65 * power);
+  }
+
+  public setReboundWarning(active: boolean) {
+    this.warningActive = active;
+    if (active) {
+      // Snap forward toward boxer's centerline to prompt real slip/duck!
+      this.velX = Math.max(this.velX, 6.2);
+    }
+  }
+
+  public update(delta: number, elapsed: number) {
+    if (!this.group.visible) return;
+    const dt = Math.min(delta, 0.05);
+
+    // High-stiffness spring oscillator for snappy cobra whip-back
+    const stiffness = 42.0;
+    const damping = 3.2;
+
+    this.velX += (-stiffness * this.angleX - damping * this.velX) * dt;
+    this.velZ += (-stiffness * this.angleZ - damping * this.velZ) * dt;
+
+    this.angleX = THREE.MathUtils.clamp(this.angleX + this.velX * dt, -0.58, 0.44);
+    this.angleZ = THREE.MathUtils.clamp(this.angleZ + this.velZ * dt, -0.45, 0.45);
+
+    const idleMicro = Math.sin(elapsed * 4.2) * 0.014;
+    this.flexPivot.rotation.x = this.angleX + idleMicro;
+    this.flexPivot.rotation.z = this.angleZ;
+
+    this.squash = THREE.MathUtils.damp(this.squash, 0, 14, dt);
+    this.ballMesh.scale.set(1 + this.squash * 0.14, 1 - this.squash * 0.08, 1 - this.squash * 0.18);
+
+    this.haloMat.color.setHex(this.warningActive ? 0xef4444 : 0xf59e0b);
+    this.haloMat.opacity = this.warningActive
+      ? 0.72 + Math.sin(elapsed * 22) * 0.24
+      : 0.28 + Math.abs(this.angleX) * 0.9;
+  }
+
+  public dispose() {
+    this.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+        else m.material.dispose();
+      }
+    });
+  }
+}
+

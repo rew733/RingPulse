@@ -10,7 +10,14 @@ export type MainSection =
   | 'headfoot'
   | 'studio';
 
-export type InteractiveSubMode = 'mitts' | 'heavybag' | 'sticks' | 'counter' | 'tactics';
+export type InteractiveSubMode =
+  | 'mitts'
+  | 'heavybag'
+  | 'cobra'
+  | 'sticks'
+  | 'counter'
+  | 'tactics'
+  | 'reaction';
 
 export type StudioSubTab = 'fighter' | 'settings';
 
@@ -18,9 +25,12 @@ export type TrainingMode =
   | 'shadow'
   | 'mitts'
   | 'heavybag'
+  | 'cobra'
   | 'sticks'
   | 'counter'
   | 'tactics'
+  | 'reaction'
+  | 'conditioning'
   | 'combos'
   | 'sparring'
   | 'headfoot';
@@ -33,7 +43,7 @@ export type FighterSource = '3d' | 'video' | 'custom3d';
 
 export type ArenaTheme = 'championship' | 'darkgym' | 'sunrise';
 
-export type CameraPreset = 'front' | 'corner' | 'pov' | 'side';
+export type CameraPreset = 'front' | 'corner' | 'pov' | 'side' | 'sparring_pov';
 
 export type HeavyBagPhase = 'power' | 'speed' | 'volume' | 'burnout';
 
@@ -117,13 +127,67 @@ export interface MoveVideoClipInfo {
   updatedAt: number;
 }
 
+export type SparringArchetype = 'outboxer' | 'pressure' | 'counter';
+
+export type SparringRange = 'long' | 'mid' | 'close';
+
+export type SparringVisualAction =
+  | 'idle'
+  | 'telegraph_left'
+  | 'telegraph_right'
+  | 'feint'
+  | 'block'
+  | 'counter_open'
+  | 'hit_react'
+  | 'stunned';
+
+export interface SparringCornerAdvice {
+  source: 'gemini' | 'offline_local';
+  roundCompleted: number;
+  adviceAr: string;
+  adviceEn: string;
+  drillFocusAr: string;
+  drillFocusEn: string;
+  aiAdjustmentAr: string;
+  aiAdjustmentEn: string;
+  nextAggressionDelta: number;
+}
+
+export interface AiSessionAnalysis {
+  source: 'gemini' | 'offline_local';
+  headlineAr: string;
+  headlineEn: string;
+  strengthAr: string;
+  strengthEn: string;
+  fixAr: string;
+  fixEn: string;
+  nextDrillAr: string;
+  nextDrillEn: string;
+}
+
 export interface SparringHudState {
   playerHp: number;
   opponentHp: number;
   score: number;
   playerHits: number;
   oppHits: number;
-  phase: 'idle' | 'guard' | 'telegraph' | 'counter_window';
+  playerBlocks: number;
+  oppBlocks: number;
+  comboChain: number;
+  playerRoundScore: number;
+  oppRoundScore: number;
+  archetype: SparringArchetype;
+  range: SparringRange;
+  phase:
+    | 'idle'
+    | 'guard'
+    | 'telegraph'
+    | 'feint'
+    | 'counter_window'
+    | 'stunned'
+    | 'opp_block';
+  adaptNoteAr: string;
+  adaptNoteEn: string;
   statusAr: string;
   statusEn: string;
 }
@@ -155,6 +219,69 @@ export interface MittsHudState {
   required: number;
 }
 
+export interface CobraHudState {
+  hits: number;
+  slips: number;
+  streak: number;
+  phase: 'ready' | 'rebound' | 'counter';
+}
+
+export type ReactionCueTone = 'green' | 'red' | 'blue' | 'amber';
+
+export interface ReactionHudState {
+  phase: 'idle' | 'waiting' | 'burst';
+  tone: ReactionCueTone;
+  promptAr: string;
+  promptEn: string;
+  actionType: 'strike' | 'dodge';
+  burstsDone: number;
+  lastReactionMs: number | null;
+  bestReactionMs: number | null;
+  avgReactionMs: number | null;
+}
+
+export type ConditioningPreset = 'jumprope' | 'tabata' | 'cooldown';
+
+export interface ConditioningHudState {
+  preset: ConditioningPreset;
+  exerciseAr: string;
+  exerciseEn: string;
+  subCueAr: string;
+  subCueEn: string;
+  isWork: boolean;
+  intervalLeft: number;
+  intervalTotal: number;
+  stepIndex: number;
+  totalSteps: number;
+  caloriesKcal: number;
+}
+
+export type ChallengeId = 'pyramid' | 'burnout60' | 'ironguard';
+
+export interface ChallengeRecords {
+  pyramidBestStep: number;
+  burnout60BestStrikes: number;
+  ironGuardBestSec: number;
+}
+
+export type FootworkDirection =
+  | 'center'
+  | 'step_in'
+  | 'step_back'
+  | 'pivot_left'
+  | 'pivot_right'
+  | 'slip_left'
+  | 'slip_right'
+  | 'roll_left';
+
+export interface PunchBreakdown {
+  jab: number;
+  cross: number;
+  hook: number;
+  uppercut: number;
+  body: number;
+}
+
 export interface SessionRecord {
   id: string;
   dateIso: string;
@@ -169,6 +296,48 @@ export interface SessionRecord {
   exactMatches?: number;
   xpEarned?: number;
   radar?: FighterRadarMetrics;
+  punchBreakdown?: PunchBreakdown;
+  roundStrikes?: number[];
+  caloriesKcal?: number;
+  scoreOutOf10?: number;
+  coachTipAr?: string;
+  coachTipEn?: string;
+  programTitleAr?: string;
+  programTitleEn?: string;
+  programDayNumber?: number;
+}
+
+export interface ProgramDaySpec {
+  day: number;
+  titleAr: string;
+  titleEn: string;
+  focusAr: string;
+  focusEn: string;
+  estimatedMin: number;
+  rounds: CampRoundSpec[];
+}
+
+export interface TrainingProgram {
+  id: string;
+  titleAr: string;
+  titleEn: string;
+  subtitleAr: string;
+  subtitleEn: string;
+  level: 'beginner' | 'intermediate' | 'pro';
+  totalDays: number;
+  accentHex: string;
+  days: ProgramDaySpec[];
+}
+
+export type ProgramProgressMap = Record<string, number[]>;
+
+export interface ActiveProgramRun {
+  programId: string;
+  dayNumber: number;
+  programTitleAr: string;
+  programTitleEn: string;
+  dayTitleAr: string;
+  dayTitleEn: string;
 }
 
 export type StickAudioMode = 'dodge' | 'strike' | 'silent';
@@ -255,7 +424,16 @@ export interface TrainingSettings {
   heavyBagSwitchSec: 0 | 20 | 30 | 45 | 60;
   drillEnabled: boolean;
   drillTargetReps: number;
+  metronomeEnabled: boolean;
+  metronomeBpm: number;
+  breathCueEnabled: boolean;
+  footworkCompassEnabled: boolean;
+  weightKg: number;
+  sparringArchetype: SparringArchetype;
+  sparringVoiceHint: boolean;
 }
+
+export type CameraFramingMode = 'full_body' | 'upper_body' | 'too_close' | 'searching';
 
 export interface CameraTrackerState {
   active: boolean;
@@ -266,6 +444,7 @@ export interface CameraTrackerState {
   headZone: 'center' | 'left' | 'right' | 'duck' | 'pull';
   guardStatus: 'high' | 'low' | 'unknown';
   fullBodyDetected: boolean;
+  framingMode: CameraFramingMode;
   lastImpulseSide: 'left' | 'right' | null;
   lastPunchType: PunchClass | null;
   lastImpulseTime: number;
