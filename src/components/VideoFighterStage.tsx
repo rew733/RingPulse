@@ -12,6 +12,7 @@ interface VideoFighterStageProps {
   mirrorView: boolean;
   lang: Lang;
   packName: string;
+  hideOverlayBadge?: boolean;
 }
 
 function getEffectiveClipWindow(
@@ -81,6 +82,7 @@ export function VideoFighterStage({
   mirrorView,
   lang,
   packName,
+  hideOverlayBadge = false,
 }: VideoFighterStageProps) {
   const idleVideoRef = useRef<HTMLVideoElement | null>(null);
   const videoRefsMap = useRef<Partial<Record<MoveId, HTMLVideoElement | null>>>({});
@@ -331,7 +333,7 @@ export function VideoFighterStage({
       )}
 
       {/* Subtle callout if a specific move slot doesn't have a clip uploaded yet */}
-      {missingClipMove && (
+      {missingClipMove && !hideOverlayBadge && (
         <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 px-4 py-2 rounded-xl bg-[#0C1017]/92 border border-[#F59E0B]/40 text-center">
           <div className="text-sm font-bold text-[#F59E0B]">
             {BOXING_MOVES[missingClipMove].code} ·{' '}
@@ -347,23 +349,25 @@ export function VideoFighterStage({
         </div>
       )}
 
-      {/* Auto-Synced Speed & Trim Indicator */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none px-2.5 py-1 rounded-md bg-black/75 border border-white/10 text-[11px] text-[#CBD5E1] font-mono-tabular whitespace-nowrap">
-        {packName} · {livePlaybackRate.toFixed(2)}x
-        {activeClipTrimmed && (
-          <span className="text-[#38BDF8]"> · {lang === 'ar' ? 'مقصوص' : 'Trim'}</span>
-        )}
-        {syncOffsetMs !== 0 && (
-          <span className="text-[#F59E0B]">
-            {' '}
-            · {syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs}ms
+      {/* Auto-Synced Speed & Trim Indicator (hidden during active full-screen round) */}
+      {!hideOverlayBadge && (
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none px-2.5 py-1 rounded-md bg-black/75 border border-white/10 text-[11px] text-[#CBD5E1] font-mono-tabular whitespace-nowrap">
+          {packName} · {livePlaybackRate.toFixed(2)}x
+          {activeClipTrimmed && (
+            <span className="text-[#38BDF8]"> · {lang === 'ar' ? 'مقصوص' : 'Trim'}</span>
+          )}
+          {syncOffsetMs !== 0 && (
+            <span className="text-[#F59E0B]">
+              {' '}
+              · {syncOffsetMs > 0 ? `+${syncOffsetMs}` : syncOffsetMs}ms
+            </span>
+          )}
+          {' · '}
+          <span className="text-[#10B981]">
+            {lang === 'ar' ? 'تزامن تلقائي' : 'Auto-Sync'}
           </span>
-        )}
-        {' · '}
-        <span className="text-[#10B981]">
-          {lang === 'ar' ? 'تزامن تلقائي' : 'Auto-Sync'}
-        </span>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

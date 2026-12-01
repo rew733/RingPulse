@@ -9,7 +9,9 @@ import {
   Menu,
   Scissors,
   Sliders,
+  Square,
   User,
+  X,
 } from 'lucide-react';
 import type {
   ActiveProgramRun,
@@ -4614,6 +4616,28 @@ export function App() {
     section === 'headfoot' ||
     section === 'drills';
 
+  // Full-screen distraction-free mode whenever a round is running (or 5s prep countdown is active)
+  const isImmersiveRound = (sessionRunning || prepCountdown !== null) && isWorkoutRoom && !tvMode;
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => sceneRef.current?.handleResize());
+    return () => cancelAnimationFrame(raf);
+  }, [isImmersiveRound]);
+
+  const activeRoundTotal = activeChallenge
+    ? 1
+    : activeFightNightBout
+    ? activeFightNightBout.rounds
+    : activeCamp
+    ? activeCamp.rounds.length
+    : settings.totalRounds;
+
+  const formatRoundClock = (sec: number) => {
+    const m = Math.floor(Math.max(0, sec) / 60);
+    const s = Math.max(0, sec) % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
   const handleSelectHome = useCallback(() => setSection('home'), []);
   const handleSelectWorkouts = useCallback(() => {
     if (!isWorkoutRoom) setSection('arena');
@@ -4710,7 +4734,7 @@ export function App() {
         section === 'home' ? 'bg-white text-[#0B0D11]' : 'bg-[#090B0E] text-[#F8FAFC]'
       }`}
     >
-      {!tvMode && (
+      {!tvMode && !isImmersiveRound && (
         <TopBar
           lang={settings.lang}
           section={section}
@@ -4785,11 +4809,203 @@ export function App() {
           className={
             (section === 'home' || section === 'studio' || section === 'extras') && !tvMode
               ? 'hidden'
-              : 'flex-1 flex flex-col relative min-h-0 overflow-y-auto md:overflow-hidden'
+              : 'flex-1 flex flex-col relative min-h-0 overflow-hidden'
           }
         >
-          {/* Sleek Single-Row Mode Switcher Strip inside 3D Training Room */}
-          {!tvMode && isWorkoutRoom && (
+          {/* Dedicated Non-Overlapping Active-Round Top Bar (Hits + Timer + Instructions + Stop/Cancel — ZERO fighter obstruction!) */}
+          {isImmersiveRound && (
+            <div className="shrink-0 bg-black border-b border-white/[0.1] px-2.5 sm:px-4 py-1.5 space-y-1 z-30">
+              {/* Row 1: Stop / Cancel | Live Hits & Score | Round Clock */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleSession}
+                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    <span>{settings.lang === 'ar' ? 'توقف' : 'Stop'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetSession}
+                    title={settings.lang === 'ar' ? 'إلغاء الجولة' : 'Cancel Round'}
+                    className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161B26] hover:bg-[#232A3B] border border-white/12 text-[#CBD5E1] hover:text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{settings.lang === 'ar' ? 'إلغاء' : 'Cancel'}</span>
+                  </button>
+                </div>
+
+                {/* Live Hits / Injuries / Score — clean unboxed tabular figures */}
+                <div className="flex items-center gap-2.5 text-xs font-mono-tabular overflow-x-auto">
+                  {activeMode === 'sparring' ? (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'إصاباتك' : 'You'}{' '}
+                        <strong className="text-[#10B981] text-sm">{sparringHud.playerHits}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'إصاباته' : 'Opp'}{' '}
+                        <strong className="text-[#EF4444] text-sm">{sparringHud.oppHits}</strong>
+                      </span>
+                      <span className="hidden sm:inline text-white/20">·</span>
+                      <span className="hidden sm:inline whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'الحكام' : 'Judges'}{' '}
+                        <strong className="text-[#F59E0B] text-sm">
+                          {sparringHud.playerRoundScore}-{sparringHud.oppRoundScore}
+                        </strong>
+                      </span>
+                    </>
+                  ) : activeMode === 'mitts' ? (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'إصاباتك' : 'Hits'}{' '}
+                        <strong className="text-[#10B981] text-sm">{mittsHud.hits}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'كومبو' : 'Combos'}{' '}
+                        <strong className="text-[#F59E0B] text-sm">{mittsHud.combosCompleted}</strong>
+                      </span>
+                    </>
+                  ) : activeMode === 'cobra' ? (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'إصابات' : 'Hits'}{' '}
+                        <strong className="text-[#10B981] text-sm">{cobraHud.hits}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'تفادي' : 'Slips'}{' '}
+                        <strong className="text-[#38BDF8] text-sm">{cobraHud.slips}</strong>
+                      </span>
+                    </>
+                  ) : activeMode === 'speedbag' ? (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'ضربات' : 'Hits'}{' '}
+                        <strong className="text-[#10B981] text-sm">{speedBagHud.hits}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        BPM <strong className="text-[#38BDF8] text-sm">{speedBagHud.bpm || '--'}</strong>
+                      </span>
+                    </>
+                  ) : activeMode === 'slipbag' ? (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'تملّص' : 'Slips'}{' '}
+                        <strong className="text-[#38BDF8] text-sm">{slipBagHud.slips}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'كاونتر' : 'Ctr'}{' '}
+                        <strong className="text-[#10B981] text-sm">{slipBagHud.counters}</strong>
+                      </span>
+                    </>
+                  ) : activeMode === 'fightiq' ? (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'النقاط' : 'Score'}{' '}
+                        <strong className="text-[#10B981] text-sm">{fightIqHud.score}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'سلسلة' : 'Streak'}{' '}
+                        <strong className="text-[#F59E0B] text-sm">{fightIqHud.streak}</strong>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'اللكمات' : 'Hits'}{' '}
+                        <strong className="text-[#10B981] text-sm">{liveStats.strikes}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'تفادي' : 'Slips'}{' '}
+                        <strong className="text-[#38BDF8] text-sm">{liveStats.dodges}</strong>
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {/* Round Clock */}
+                <div className="flex items-baseline gap-1.5 shrink-0 font-mono-tabular">
+                  <span className="text-[11px] text-[#94A3B8]">
+                    {isRestPhase
+                      ? settings.lang === 'ar'
+                        ? 'راحة'
+                        : 'Rest'
+                      : `${currentRound}/${activeRoundTotal}`}
+                  </span>
+                  <span
+                    className={`text-base sm:text-lg font-bold ${
+                      isRestPhase
+                        ? 'text-[#38BDF8]'
+                        : secondsLeft <= 10
+                        ? 'text-[#EF4444]'
+                        : 'text-white'
+                    }`}
+                  >
+                    {formatRoundClock(secondsLeft)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Row 2: Clean Single-Line Live Instruction / Combo / Flash (100% outside boxer area) */}
+              <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-white/[0.07] min-h-[24px]">
+                <span
+                  className={`text-xs sm:text-sm font-bold truncate ${
+                    feedbackFlash
+                      ? feedbackFlash.tone === 'success'
+                        ? 'text-[#10B981]'
+                        : feedbackFlash.tone === 'danger'
+                        ? 'text-[#EF4444]'
+                        : 'text-[#F59E0B]'
+                      : 'text-white'
+                  }`}
+                >
+                  {feedbackFlash
+                    ? feedbackFlash.text
+                    : activeMode === 'warmup'
+                    ? `${settings.lang === 'ar' ? warmupHud.titleAr : warmupHud.titleEn} — ${
+                        settings.lang === 'ar' ? warmupHud.cueAr : warmupHud.cueEn
+                      }`
+                    : activeMode === 'fightiq'
+                    ? settings.lang === 'ar'
+                      ? fightIqHud.promptAr
+                      : fightIqHud.promptEn
+                    : activeCueTitle || (settings.lang === 'ar' ? 'ركّز وتابع الإيقاع' : 'Stay sharp')}
+                </span>
+
+                {activeComboMoves.length > 0 && (
+                  <div className="flex items-center gap-1 shrink-0 font-display text-sm font-bold">
+                    {activeComboMoves.slice(0, 6).map((mv, idx) => (
+                      <span
+                        key={`${mv}-${idx}`}
+                        className={
+                          idx === activeStepIndex
+                            ? 'text-[#F59E0B]'
+                            : idx < activeStepIndex
+                            ? 'text-[#10B981]'
+                            : 'text-[#64748B]'
+                        }
+                      >
+                        {BOXING_MOVES[mv].code}
+                        {idx < Math.min(activeComboMoves.length, 6) - 1 ? '-' : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Sleek Single-Row Mode Switcher Strip inside 3D Training Room (hidden during active round!) */}
+          {!tvMode && isWorkoutRoom && !isImmersiveRound && (
             <div className="shrink-0 bg-[#07090D] border-b border-white/[0.08] px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto">
               {workoutRoomTabs.map((tab) => {
                 const active = section === tab.id;
@@ -4914,9 +5130,10 @@ export function App() {
             onSkipPrepCountdown={triggerSkipPrepCountdown}
             cornerCoachAdvice={cornerCoachAdvice}
             cornerCoachLoading={cornerCoachLoading}
+            immersiveActiveRound={isImmersiveRound}
           />
 
-          {!tvMode && (
+          {!tvMode && !isImmersiveRound && (
             <ControlDock
               lang={settings.lang}
               collapsed={dockCollapsed}
@@ -5156,8 +5373,8 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile Clean 5-Tab Jet-Black Bottom Navigation Bar */}
-      {!tvMode && (
+      {/* Mobile Clean 5-Tab Jet-Black Bottom Navigation Bar (hidden during active round!) */}
+      {!tvMode && !isImmersiveRound && (
         <nav
           aria-label={settings.lang === 'ar' ? 'شريط التنقل السفلي' : 'Mobile Navigation'}
           className="lg:hidden shrink-0 h-16 bg-black border-t border-white/[0.08] grid grid-cols-5 px-1 z-40"

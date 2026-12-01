@@ -115,6 +115,7 @@ interface ArenaViewportProps {
   onSkipPrepCountdown: () => void;
   cornerCoachAdvice: SparringCornerAdvice | null;
   cornerCoachLoading: boolean;
+  immersiveActiveRound?: boolean;
 }
 
 function formatClock(sec: number): string {
@@ -187,6 +188,7 @@ export function ArenaViewport({
   onSkipPrepCountdown,
   cornerCoachAdvice,
   cornerCoachLoading,
+  immersiveActiveRound = false,
 }: ArenaViewportProps) {
   const arena = BRAND_ASSETS.arenas[arenaTheme];
   const bagPhaseInfo = HEAVY_BAG_PHASES[heavyBagPhase];
@@ -259,6 +261,7 @@ export function ArenaViewport({
           mirrorView={mirrorView}
           lang={lang}
           packName={videoPackName}
+          hideOverlayBadge={immersiveActiveRound}
         />
       )}
 
@@ -427,8 +430,8 @@ export function ArenaViewport({
         </div>
       )}
 
-      {/* Top HUD Strip */}
-      {!audioOnlyMode && (
+      {/* Top HUD Strip (hidden during immersive active round since instructions & stats live cleanly above the stage!) */}
+      {!audioOnlyMode && !immersiveActiveRound && (
         <div
           className={`absolute inset-x-2.5 sm:inset-x-4 md:inset-x-8 z-20 flex flex-col gap-2 pointer-events-none ${
             tvMode ? 'top-4 md:top-6' : 'top-2.5 md:top-4'
@@ -925,8 +928,8 @@ export function ArenaViewport({
         </div>
       )}
 
-      {/* Corner Viewport Controls (POV + Mirror, or TV Exit + Start/Stop in TV Mode) */}
-      {!audioOnlyMode && (
+      {/* Corner Viewport Controls (hidden during active full-screen round so zero buttons cover the fighter) */}
+      {!audioOnlyMode && (!immersiveActiveRound || tvMode) && (
         <div className="absolute bottom-3 md:bottom-auto md:top-24 start-3 md:start-8 z-20 flex items-center gap-1.5">
           {tvMode ? (
             <>
@@ -983,8 +986,8 @@ export function ArenaViewport({
         </div>
       )}
 
-      {/* Slim Bottom Sparring Chin & Tactical Strip (keeps opponent face & shoulders 100% clear) */}
-      {mode === 'sparring' && !isRestPhase && !audioOnlyMode && (
+      {/* Slim Bottom Sparring Chin & Tactical Strip (hidden during active full-screen round) */}
+      {mode === 'sparring' && !isRestPhase && !audioOnlyMode && !immersiveActiveRound && (
         <div className="absolute bottom-12 md:bottom-14 inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg z-10 pointer-events-none">
           <div className="bg-[#0B0F17]/82 backdrop-blur-md border border-white/[0.1] rounded-xl px-3 py-1.5 space-y-1.5 shadow-lg">
             <div className="flex items-center justify-between gap-2 text-[10px]">
@@ -1095,7 +1098,7 @@ export function ArenaViewport({
       )}
 
       {/* Guided Warmup / Jump Rope / Cool-Down Compact Bottom Stage Card */}
-      {mode === 'warmup' && !audioOnlyMode && (
+      {mode === 'warmup' && !audioOnlyMode && !immersiveActiveRound && (
         <div className="absolute bottom-12 md:bottom-14 inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg z-10 pointer-events-none">
           <div className="bg-[#0B0F17]/88 backdrop-blur-md border border-white/[0.12] rounded-xl px-3.5 py-2.5 space-y-1.5 shadow-xl">
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -1128,7 +1131,7 @@ export function ArenaViewport({
       )}
 
       {/* Fight IQ Live Scenario Prompt Strip (Positioned at bottom so 3D opponent face stays clear!) */}
-      {mode === 'fightiq' && !audioOnlyMode && (
+      {mode === 'fightiq' && !audioOnlyMode && !immersiveActiveRound && (
         <div className="absolute bottom-12 md:bottom-14 inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg z-10 pointer-events-none">
           <div
             className={`backdrop-blur-md border rounded-xl px-3.5 py-2 space-y-1 shadow-xl transition-colors ${
@@ -1171,8 +1174,8 @@ export function ArenaViewport({
         </div>
       )}
 
-      {/* Transient Feedback Banner */}
-      {feedbackFlash && !audioOnlyMode && (
+      {/* Transient Feedback Banner (moved to dedicated top bar during immersive active round!) */}
+      {feedbackFlash && !audioOnlyMode && !immersiveActiveRound && (
         <div className="absolute top-28 md:top-24 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
           <div
             className={`px-4 py-1.5 rounded-lg text-xs sm:text-sm font-bold border whitespace-nowrap ${
@@ -1185,6 +1188,26 @@ export function ArenaViewport({
           >
             {feedbackFlash.text}
           </div>
+        </div>
+      )}
+
+      {/* Between-Rounds Rest Corner Advice during Immersive Active Round */}
+      {immersiveActiveRound && isRestPhase && !audioOnlyMode && (cornerCoachLoading || cornerCoachAdvice || activeRestDrill) && (
+        <div className="absolute inset-x-3 bottom-4 max-w-xl mx-auto z-20 bg-[#0C1322]/95 border border-[#38BDF8]/45 rounded-2xl px-4 py-3 space-y-1.5 shadow-2xl">
+          {activeRestDrill && (
+            <p className="text-xs font-bold text-[#38BDF8]">{activeRestDrill}</p>
+          )}
+          {cornerCoachLoading ? (
+            <p className="text-xs text-[#94A3B8]">
+              {lang === 'ar'
+                ? 'جاري تحليل أداء الجولة وإعداد تعليمات الجولة القادمة...'
+                : 'Analyzing round and preparing next-round tactics...'}
+            </p>
+          ) : cornerCoachAdvice ? (
+            <p className="text-xs text-white leading-relaxed">
+              {lang === 'ar' ? cornerCoachAdvice.adviceAr : cornerCoachAdvice.adviceEn}
+            </p>
+          ) : null}
         </div>
       )}
 
