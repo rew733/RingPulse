@@ -877,3 +877,281 @@ export class CobraBag3D {
   }
 }
 
+/**
+ * Interactive 3D Speed Bag hanging from an overhead wooden swivel platform
+ * with rapid triple-bounce harmonic oscillation & glowing rhythm halo.
+ */
+export class SpeedBag3D {
+  public readonly group = new THREE.Group();
+  private readonly swivelPivot = new THREE.Group();
+  private readonly bagMesh: THREE.Mesh;
+  private readonly rhythmRingMat: THREE.MeshBasicMaterial;
+
+  private angleX = 0;
+  private angleZ = 0;
+  private velX = 0;
+  private velZ = 0;
+  private impactFlash = 0;
+
+  constructor() {
+    const woodMat = new THREE.MeshStandardMaterial({
+      color: 0x3f2a1d,
+      roughness: 0.62,
+      metalness: 0.08,
+    });
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0xd4d4d8,
+      roughness: 0.2,
+      metalness: 0.92,
+    });
+    const darkBracketMat = new THREE.MeshStandardMaterial({
+      color: 0x18181b,
+      roughness: 0.45,
+      metalness: 0.7,
+    });
+    const leatherMat = new THREE.MeshPhysicalMaterial({
+      color: 0xdc2626,
+      roughness: 0.32,
+      metalness: 0.08,
+      clearcoat: 0.55,
+    });
+    const stripeMat = new THREE.MeshStandardMaterial({
+      color: 0x111827,
+      roughness: 0.45,
+      metalness: 0.1,
+    });
+
+    // Overhead circular wooden speed-bag platform at y = 1.98, z = 0.96
+    const platform = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.045, 32), woodMat);
+    platform.position.set(0, 1.98, 0.96);
+    this.group.add(platform);
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.018, 10, 32), darkBracketMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0, 1.98, 0.96);
+    this.group.add(rim);
+
+    // Wall/ceiling support struts
+    const strutL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.65), darkBracketMat);
+    strutL.position.set(-0.22, 2.02, 0.64);
+    this.group.add(strutL);
+
+    const strutR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 0.65), darkBracketMat);
+    strutR.position.set(0.22, 2.02, 0.64);
+    this.group.add(strutR);
+
+    // Chrome ball-bearing swivel
+    const swivelMount = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.04, 18), steelMat);
+    swivelMount.position.set(0, 1.94, 0.96);
+    this.group.add(swivelMount);
+
+    this.swivelPivot.position.set(0, 1.92, 0.96);
+    this.group.add(this.swivelPivot);
+
+    const swivelLink = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.075, 10), steelMat);
+    swivelLink.position.y = -0.04;
+    this.swivelPivot.add(swivelLink);
+
+    // Teardrop speed bag body
+    const bagGeo = new THREE.SphereGeometry(0.145, 24, 20);
+    bagGeo.scale(0.88, 1.38, 0.88);
+    this.bagMesh = new THREE.Mesh(bagGeo, leatherMat);
+    this.bagMesh.position.y = -0.27;
+    this.bagMesh.userData.interactiveTag = 'speed_bag';
+    this.swivelPivot.add(this.bagMesh);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.072, 0.08, 16), stripeMat);
+    collar.position.y = -0.105;
+    this.swivelPivot.add(collar);
+
+    const centerBand = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.012, 8, 24), stripeMat);
+    centerBand.rotation.x = Math.PI / 2;
+    centerBand.position.y = -0.27;
+    this.swivelPivot.add(centerBand);
+
+    // Rhythm glow ring underneath the platform
+    this.rhythmRingMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.215, 28), this.rhythmRingMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, 1.952, 0.96);
+    this.group.add(ring);
+
+    this.group.visible = false;
+  }
+
+  public strike(side: 'left' | 'right' = 'right', power = 1.0) {
+    // High-frequency rebound impulse toward back of board so it double/triple bounces realistically
+    this.velX = -15.5 * power;
+    this.velZ += (side === 'left' ? 4.2 : -4.2) * power;
+    this.impactFlash = 1.0;
+  }
+
+  public update(delta: number, elapsed: number) {
+    if (!this.group.visible) return;
+    const dt = Math.min(delta, 0.05);
+
+    // Fast harmonic speed-bag oscillation with board-bounce restitution
+    const stiffness = 118.0;
+    const damping = 3.8;
+    this.velX += (-stiffness * this.angleX - damping * this.velX) * dt;
+    this.velZ += (-stiffness * 0.65 * this.angleZ - damping * this.velZ) * dt;
+
+    this.angleX += this.velX * dt;
+    this.angleZ += this.velZ * dt;
+
+    // Simulate lively bounce off wooden platform ceiling
+    if (this.angleX < -0.78) {
+      this.angleX = -0.78;
+      this.velX = Math.abs(this.velX) * 0.88;
+    } else if (this.angleX > 0.72) {
+      this.angleX = 0.72;
+      this.velX = -Math.abs(this.velX) * 0.88;
+    }
+    this.angleZ = THREE.MathUtils.clamp(this.angleZ, -0.45, 0.45);
+
+    this.swivelPivot.rotation.x = this.angleX + Math.sin(elapsed * 5.2) * 0.015;
+    this.swivelPivot.rotation.z = this.angleZ;
+
+    this.impactFlash = THREE.MathUtils.damp(this.impactFlash, 0, 11, dt);
+    this.bagMesh.scale.set(
+      1 + this.impactFlash * 0.14,
+      1 - this.impactFlash * 0.1,
+      1 - this.impactFlash * 0.14
+    );
+    this.rhythmRingMat.color.setHex(this.impactFlash > 0.35 ? 0x10b981 : 0x38bdf8);
+    this.rhythmRingMat.opacity = 0.25 + this.impactFlash * 0.65;
+  }
+
+  public dispose() {
+    this.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+        else m.material.dispose();
+      }
+    });
+  }
+}
+
+/**
+ * Interactive 3D Maize / Slip Bag hanging on a ceiling rope.
+ * Continuously swings side-to-side across the boxer's centerline for real rhythm head movement + counters!
+ */
+export class SlipBag3D {
+  public readonly group = new THREE.Group();
+  private readonly ropePivot = new THREE.Group();
+  private readonly bagMesh: THREE.Mesh;
+  private readonly guideRingMat: THREE.MeshBasicMaterial;
+
+  private swingPhase = 0;
+  private extraVelX = 0;
+  private extraAngleX = 0;
+  private squash = 0;
+  private currentSwingSide: 'left' | 'right' | 'center' = 'center';
+
+  constructor() {
+    const ropeMat = new THREE.MeshStandardMaterial({
+      color: 0xd6d3d1,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+    const leatherMat = new THREE.MeshPhysicalMaterial({
+      color: 0x1e293b,
+      roughness: 0.38,
+      metalness: 0.12,
+      clearcoat: 0.42,
+    });
+    const accentBandMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.35,
+      metalness: 0.25,
+    });
+
+    this.ropePivot.position.set(0, 3.05, 1.04);
+    this.group.add(this.ropePivot);
+
+    const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1.48, 10), ropeMat);
+    rope.position.y = -0.74;
+    this.ropePivot.add(rope);
+
+    // Classic pear-shaped maize slip bag at chin/head level (~1.46m)
+    const bagGeo = new THREE.SphereGeometry(0.165, 24, 20);
+    bagGeo.scale(0.95, 1.24, 0.95);
+    this.bagMesh = new THREE.Mesh(bagGeo, leatherMat);
+    this.bagMesh.position.y = -1.58;
+    this.bagMesh.userData.interactiveTag = 'slip_bag';
+    this.ropePivot.add(this.bagMesh);
+
+    const goldRing = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.015, 8, 24), accentBandMat);
+    goldRing.rotation.x = Math.PI / 2;
+    goldRing.position.y = -1.58;
+    this.ropePivot.add(goldRing);
+
+    this.guideRingMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+    });
+    const guideHalo = new THREE.Mesh(new THREE.RingGeometry(0.185, 0.215, 28), this.guideRingMat);
+    guideHalo.position.set(0, -1.58, 0.16);
+    this.ropePivot.add(guideHalo);
+
+    this.group.visible = false;
+  }
+
+  public strike(power = 1.0) {
+    this.extraVelX -= 4.8 * power;
+    this.squash = Math.min(1, this.squash + 0.65 * power);
+  }
+
+  public getSwingSide(): 'left' | 'right' | 'center' {
+    return this.currentSwingSide;
+  }
+
+  public update(delta: number, _elapsed: number) {
+    if (!this.group.visible) return;
+    const dt = Math.min(delta, 0.05);
+    this.swingPhase += dt * 2.15;
+
+    // Continuous smooth side-to-side pendulum arc (~0.34 rad each way)
+    const lateralAngle = Math.sin(this.swingPhase) * 0.34;
+    if (lateralAngle > 0.11) this.currentSwingSide = 'right';
+    else if (lateralAngle < -0.11) this.currentSwingSide = 'left';
+    else this.currentSwingSide = 'center';
+
+    // Spring recovery from counter strikes along depth axis
+    this.extraVelX += (-26 * this.extraAngleX - 3.6 * this.extraVelX) * dt;
+    this.extraAngleX = THREE.MathUtils.clamp(this.extraAngleX + this.extraVelX * dt, -0.45, 0.35);
+
+    this.ropePivot.rotation.z = lateralAngle;
+    this.ropePivot.rotation.x = this.extraAngleX + Math.cos(this.swingPhase * 2) * 0.04;
+
+    this.squash = THREE.MathUtils.damp(this.squash, 0, 12, dt);
+    this.bagMesh.scale.set(1 + this.squash * 0.14, 1 - this.squash * 0.09, 1 - this.squash * 0.16);
+
+    this.guideRingMat.color.setHex(
+      this.currentSwingSide === 'center' ? 0x10b981 : 0xf59e0b
+    );
+    this.guideRingMat.opacity = 0.35 + Math.abs(Math.sin(this.swingPhase)) * 0.45;
+  }
+
+  public dispose() {
+    this.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+        else m.material.dispose();
+      }
+    });
+  }
+}
+
+

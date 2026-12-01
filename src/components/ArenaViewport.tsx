@@ -22,6 +22,7 @@ import type {
   CameraTrackerState,
   CobraHudState,
   ConditioningHudState,
+  FightIqHudState,
   HeadFootHudState,
   HeavyBagHudState,
   HeavyBagPhase,
@@ -30,10 +31,13 @@ import type {
   MoveId,
   MoveVideoClipInfo,
   ReactionHudState,
+  SlipBagHudState,
   SparringCornerAdvice,
   SparringHudState,
+  SpeedBagHudState,
   TacticsHudState,
   TrainingMode,
+  WarmupHudState,
 } from '../types/boxing';
 import { BOXING_MOVES, BRAND_ASSETS, HEAVY_BAG_PHASES, TACTICS_SIGNALS } from '../data/boxingData';
 import { SPARRING_ARCHETYPES } from '../engine/sparringAI';
@@ -68,6 +72,10 @@ interface ArenaViewportProps {
   mittsHud: MittsHudState;
   heavyBagHud: HeavyBagHudState;
   cobraHud: CobraHudState;
+  speedBagHud: SpeedBagHudState;
+  slipBagHud: SlipBagHudState;
+  warmupHud: WarmupHudState;
+  fightIqHud: FightIqHudState;
   reactionHud: ReactionHudState;
   conditioningHud: ConditioningHudState;
   tacticsHud: TacticsHudState;
@@ -91,6 +99,8 @@ interface ArenaViewportProps {
   videoClips: Partial<Record<MoveId, MoveVideoClipInfo>>;
   videoActiveMove: MoveId;
   videoMoveNonce: number;
+  videoMoveDurationMs: number;
+  videoSyncOffsetMs: number;
   videoPackName: string;
   tempoSpeed: number;
   // Pro enhancements: Beat Shadow, Camp Banner, Challenge Banner, Guard Alert, Skeleton Replay
@@ -136,6 +146,10 @@ export function ArenaViewport({
   mittsHud,
   heavyBagHud,
   cobraHud,
+  speedBagHud,
+  slipBagHud,
+  warmupHud,
+  fightIqHud,
   reactionHud,
   conditioningHud,
   tacticsHud,
@@ -158,6 +172,8 @@ export function ArenaViewport({
   videoClips,
   videoActiveMove,
   videoMoveNonce,
+  videoMoveDurationMs,
+  videoSyncOffsetMs,
   videoPackName,
   tempoSpeed,
   shadowPaceDelta,
@@ -184,6 +200,8 @@ export function ArenaViewport({
     mode === 'mitts' ||
     mode === 'heavybag' ||
     mode === 'cobra' ||
+    mode === 'speedbag' ||
+    mode === 'slipbag' ||
     mode === 'sticks' ||
     mode === 'counter' ||
     mode === 'tactics' ||
@@ -235,7 +253,9 @@ export function ArenaViewport({
           clips={videoClips}
           activeMove={videoActiveMove}
           moveNonce={videoMoveNonce}
+          targetDurationMs={videoMoveDurationMs}
           tempoSpeed={tempoSpeed}
+          syncOffsetMs={videoSyncOffsetMs}
           mirrorView={mirrorView}
           lang={lang}
           packName={videoPackName}
@@ -626,6 +646,84 @@ export function ArenaViewport({
                     </div>
                   </div>
                 </div>
+              ) : mode === 'speedbag' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'ضربات' : 'Hits'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {speedBagHud.hits}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'إيقاع' : 'Streak'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {speedBagHud.streak}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>BPM</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#38BDF8]">
+                      {speedBagHud.bpm || '--'}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'slipbag' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'تملّص' : 'Slips'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#38BDF8]">
+                      {slipBagHud.slips}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'كاونتر' : 'Counters'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {slipBagHud.counters}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'سلسلة' : 'Streak'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {slipBagHud.streak}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'warmup' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'المرحلة' : 'Step'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-white">
+                      {warmupHud.stepIndex + 1}/{warmupHud.totalSteps}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>BPM</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {warmupHud.bpm}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'fightiq' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'النقاط' : 'Score'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {fightIqHud.score}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'سلسلة' : 'Streak'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {fightIqHud.streak}
+                    </div>
+                  </div>
+                </div>
               ) : mode === 'reaction' ? (
                 <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
                   <div>
@@ -916,7 +1014,10 @@ export function ArenaViewport({
                     ? 'text-[#F59E0B]'
                     : sparringHud.phase === 'counter_window'
                     ? 'text-[#10B981]'
-                    : sparringHud.phase === 'feint'
+                    : sparringHud.phase === 'feint' ||
+                      sparringHud.phase === 'footwork' ||
+                      sparringHud.phase === 'shell_guard' ||
+                      sparringHud.phase === 'opp_evade'
                     ? 'text-[#38BDF8]'
                     : sparringHud.phase === 'telegraph'
                     ? 'text-[#EF4444]'
@@ -935,6 +1036,18 @@ export function ArenaViewport({
                   ? lang === 'ar'
                     ? 'خدعة!'
                     : 'FEINT!'
+                  : sparringHud.phase === 'shell_guard'
+                  ? lang === 'ar'
+                    ? 'صدّة عالية'
+                    : 'HIGH SHELL'
+                  : sparringHud.phase === 'footwork'
+                  ? lang === 'ar'
+                    ? 'حركة قدمين'
+                    : 'FOOTWORK'
+                  : sparringHud.phase === 'opp_evade'
+                  ? lang === 'ar'
+                    ? 'تفادى ضربتك'
+                    : 'EVADED'
                   : sparringHud.phase === 'opp_block'
                   ? lang === 'ar'
                     ? 'صدّ الخصم'
@@ -977,6 +1090,72 @@ export function ArenaViewport({
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Guided Warmup / Jump Rope / Cool-Down Compact Bottom Stage Card */}
+      {mode === 'warmup' && !audioOnlyMode && (
+        <div className="absolute bottom-12 md:bottom-14 inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg z-10 pointer-events-none">
+          <div className="bg-[#0B0F17]/88 backdrop-blur-md border border-white/[0.12] rounded-xl px-3.5 py-2.5 space-y-1.5 shadow-xl">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-white truncate">
+                {lang === 'ar' ? warmupHud.titleAr : warmupHud.titleEn}
+              </span>
+              <span className="font-mono-tabular font-bold text-[#F59E0B] shrink-0">
+                {formatClock(warmupHud.stepTimeLeft)} · {warmupHud.bpm} BPM
+              </span>
+            </div>
+            <p className="text-[11px] text-[#CBD5E1] leading-snug">
+              {lang === 'ar' ? warmupHud.cueAr : warmupHud.cueEn}
+            </p>
+            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-[#10B981] transition-all duration-300"
+                style={{
+                  width: `${Math.max(
+                    0,
+                    Math.min(
+                      100,
+                      (warmupHud.stepTimeLeft / Math.max(1, warmupHud.stepDuration)) * 100
+                    )
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Fight IQ Live Scenario Prompt Strip (Positioned at bottom so 3D opponent face stays clear!) */}
+      {mode === 'fightiq' && !audioOnlyMode && (
+        <div className="absolute bottom-12 md:bottom-14 inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg z-10 pointer-events-none">
+          <div
+            className={`backdrop-blur-md border rounded-xl px-3.5 py-2 space-y-1 shadow-xl transition-colors ${
+              fightIqHud.phase === 'success'
+                ? 'bg-[#064E3B]/90 border-[#10B981]'
+                : fightIqHud.phase === 'miss'
+                ? 'bg-[#7F1D1D]/90 border-[#EF4444]'
+                : 'bg-[#0B0F17]/88 border-[#38BDF8]/40'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-white truncate">
+                {lang === 'ar' ? fightIqHud.promptAr : fightIqHud.promptEn}
+              </span>
+              {fightIqHud.expectedActionLabelAr && (
+                <span className="text-[11px] font-bold text-[#F59E0B] shrink-0">
+                  {lang === 'ar'
+                    ? fightIqHud.expectedActionLabelAr
+                    : fightIqHud.expectedActionLabelEn}
+                </span>
+              )}
+            </div>
+            {fightIqHud.feedbackAr && (
+              <div className="text-[11px] font-semibold text-[#E2E8F0]">
+                {lang === 'ar' ? fightIqHud.feedbackAr : fightIqHud.feedbackEn}
+              </div>
+            )}
           </div>
         </div>
       )}

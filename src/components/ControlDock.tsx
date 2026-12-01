@@ -30,6 +30,8 @@ import type {
   BoxerSkin,
   ComboDefinition,
   ConditioningPreset,
+  DrillsSubTab,
+  FightIqScenarioId,
   FighterStyleId,
   HeadFootFocus,
   HeavyBagPhase,
@@ -39,6 +41,7 @@ import type {
   MoveId,
   ProgramDaySpec,
   ReactionHudState,
+  SparringPace,
   Stance,
   StickAudioMode,
   StickSpeedPreset,
@@ -46,6 +49,7 @@ import type {
   TrainingProgram,
   TrainingSettings,
   VoiceCoachLang,
+  WarmupRoutineId,
 } from '../types/boxing';
 import type { BagSensorState } from '../hooks/useBagAccelerometer';
 import {
@@ -57,7 +61,8 @@ import {
   MOVE_LIST,
 } from '../data/boxingData';
 import { buildCampFromProgramDay } from '../data/trainingPrograms';
-import { SPARRING_ARCHETYPES } from '../engine/sparringAI';
+import { SPARRING_ARCHETYPES, SPARRING_PACE_CONFIG } from '../engine/sparringAI';
+import { DrillsHubPanel } from './DrillsHubPanel';
 
 interface ControlDockProps {
   lang: Lang;
@@ -114,6 +119,18 @@ interface ControlDockProps {
   reactionHud: ReactionHudState;
   bagSensor: BagSensorState;
   onToggleBagSensor: () => void;
+  // Drills Hub & New 3D Props callbacks
+  drillsSubTab: DrillsSubTab;
+  onSelectDrillsSubTab: (t: DrillsSubTab) => void;
+  warmupRoutineId: WarmupRoutineId;
+  onSelectWarmupRoutine: (id: WarmupRoutineId) => void;
+  fightIqScenarioId: FightIqScenarioId;
+  onSelectFightIqScenario: (id: FightIqScenarioId) => void;
+  onTriggerFightIqAction: (action: string) => void;
+  onPreviewAcademyMove: (move: Exclude<MoveId, 'idle'>, speed: number) => void;
+  onTriggerSpeedBagHit: (side: 'left' | 'right') => void;
+  sessionRunning: boolean;
+  onStartSession: () => void;
 }
 
 export function ControlDock({
@@ -164,6 +181,17 @@ export function ControlDock({
   reactionHud,
   bagSensor,
   onToggleBagSensor,
+  drillsSubTab,
+  onSelectDrillsSubTab,
+  warmupRoutineId,
+  onSelectWarmupRoutine,
+  fightIqScenarioId,
+  onSelectFightIqScenario,
+  onTriggerFightIqAction,
+  onPreviewAcademyMove,
+  onTriggerSpeedBagHit,
+  sessionRunning,
+  onStartSession,
 }: ControlDockProps) {
   const [toolsOpen, setToolsOpen] = useState(false);
 
@@ -230,6 +258,8 @@ export function ControlDock({
                   { id: 'mitts', ar: 'الكف', en: 'Mitts' },
                   { id: 'heavybag', ar: 'الكيس', en: 'Bag' },
                   { id: 'cobra', ar: 'كوبرا', en: 'Cobra' },
+                  { id: 'speedbag', ar: 'كيس السرعة', en: 'Speed Bag' },
+                  { id: 'slipbag', ar: 'الكيس المتأرجح', en: 'Slip Bag' },
                   { id: 'sticks', ar: 'العصا', en: 'Sticks' },
                   { id: 'counter', ar: 'كاونتر', en: 'Counter' },
                   { id: 'tactics', ar: 'تكتيك', en: 'Tactics' },
@@ -295,6 +325,8 @@ export function ControlDock({
                 (lang === 'ar' ? 'اسبارنج حي ضد الخصم AI' : 'Live AI Sparring')}
               {section === 'headfoot' &&
                 (lang === 'ar' ? 'حركة الرأس والقدمين' : 'Head & Footwork')}
+              {section === 'drills' &&
+                (lang === 'ar' ? 'التدريبات، الإحماء والذكاء القتالي' : 'Drills, Warmup & Fight IQ')}
             </div>
           )}
 
@@ -1226,6 +1258,73 @@ export function ControlDock({
                 </div>
               </div>
             )}
+            {/* 3D SPEED BAG RHYTHM */}
+            {interactiveSubMode === 'speedbag' && (
+              <div className="flex flex-col gap-2">
+                <div className="text-xs text-[#CBD5E1] bg-[#141923] border border-white/[0.08] rounded-xl px-3 py-2 text-center">
+                  {lang === 'ar'
+                    ? 'اضرب كيس السرعة بإيقاع متناوب (يسار ثم يمين) أو وجّه لكماتك أمام الكاميرا لرفع سلسلة الإيقاع (BPM).'
+                    : 'Tap Left & Right in steady rhythm (or click the 3D bag / punch on camera) to build your Speed Bag BPM streak.'}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onTriggerSpeedBagHit('left')}
+                    className="min-h-[46px] py-2.5 px-3 rounded-xl bg-[#161E2E] hover:bg-[#1E2A40] border border-[#38BDF8]/45 text-xs sm:text-sm font-bold text-[#E0F2FE] active:scale-[0.98] transition-transform cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'ضربة يسار (L)' : 'Left Rhythm Hit (L)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerSpeedBagHit('right')}
+                    className="min-h-[46px] py-2.5 px-3 rounded-xl bg-[#2A1419] hover:bg-[#3A1B22] border border-[#DC2626]/55 text-xs sm:text-sm font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'ضربة يمين (R)' : 'Right Rhythm Hit (R)'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 3D MAIZE / SLIP BAG */}
+            {interactiveSubMode === 'slipbag' && (
+              <div className="flex flex-col gap-2">
+                <div className="text-xs text-[#CBD5E1] bg-[#141923] border border-white/[0.08] rounded-xl px-3 py-2 text-center">
+                  {lang === 'ar'
+                    ? 'تملّص يميناً ويساراً مع تأرجح الكيس ثم وجّه كاونتر سريع عند مروره في المنتصف.'
+                    : 'Slip left and right in rhythm with the swinging maize bag, then snap a counter when it crosses center.'}
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualDodge('slip_left')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#151A24] hover:bg-[#1E2534] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'تملّص يسار' : 'Slip L'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualDodge('roll_left')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#151A24] hover:bg-[#1E2534] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'دحرجة' : 'Roll'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualDodge('slip_right')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#151A24] hover:bg-[#1E2534] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'تملّص يمين' : 'Slip R'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualStrike('cross')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-bold text-white cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'كاونتر!' : 'Counter!'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -1408,7 +1507,7 @@ export function ControlDock({
         {/* SECTION: LIVE HYBRID AI SPARRING */}
         {section === 'sparring' && (
           <div className="pt-2.5 flex flex-col gap-2">
-            {/* Archetype Selector + Voice Hint Toggle + Tempo */}
+            {/* Archetype Selector + Human Pace Mode + Voice Hint + Tempo */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 flex-wrap">
                 {(['outboxer', 'pressure', 'counter'] as const).map((archId) => {
@@ -1429,6 +1528,28 @@ export function ControlDock({
                     </button>
                   );
                 })}
+
+                {/* 3-Way Realistic Human Pace Toggle */}
+                <div className="flex items-center gap-0.5 p-0.5 bg-[#121722] border border-white/[0.08] rounded-lg">
+                  {(['tactical', 'realistic', 'intense'] as SparringPace[]).map((pid) => {
+                    const pcfg = SPARRING_PACE_CONFIG[pid];
+                    const active = (settings.sparringPace ?? 'realistic') === pid;
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() => onUpdateSettings({ sparringPace: pid })}
+                        className={`px-2 py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#F59E0B] text-[#090B0E]'
+                            : 'text-[#94A3B8] hover:text-white'
+                        }`}
+                      >
+                        {lang === 'ar' ? pcfg.nameAr : pcfg.nameEn}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -1600,6 +1721,23 @@ export function ControlDock({
               })}
             </div>
           </div>
+        )}
+
+        {/* SECTION: DRILLS HUB (Warmup & Jump Rope + Fight IQ Scenarios + Technique Academy) */}
+        {section === 'drills' && (
+          <DrillsHubPanel
+            lang={lang}
+            drillsSubTab={drillsSubTab}
+            onSelectDrillsSubTab={onSelectDrillsSubTab}
+            warmupRoutineId={warmupRoutineId}
+            onSelectWarmupRoutine={onSelectWarmupRoutine}
+            fightIqScenarioId={fightIqScenarioId}
+            onSelectFightIqScenario={onSelectFightIqScenario}
+            onTriggerFightIqAction={onTriggerFightIqAction}
+            onPreviewAcademyMove={onPreviewAcademyMove}
+            sessionRunning={sessionRunning}
+            onStartSession={onStartSession}
+          />
         )}
       </div>
     </div>

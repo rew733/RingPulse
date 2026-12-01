@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   Box,
   Check,
@@ -6,6 +6,8 @@ import {
   Film,
   FolderPlus,
   Play,
+  Scissors,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -30,6 +32,9 @@ interface FighterStudioPanelProps {
   packClips: Partial<Record<MoveId, MoveVideoClipInfo>>;
   onUploadMoveClip: (moveId: MoveId, file: File) => void;
   onDeleteMoveClip: (moveId: MoveId) => void;
+  onUpdateClipTrim: (moveId: MoveId, trimStartSec: number, trimEndSec?: number) => void;
+  videoSyncOffsetMs: number;
+  onChangeVideoSyncOffset: (ms: number) => void;
   onExportPack: () => void;
   onImportPack: (file: File) => void;
   packTransferStatus: string | null;
@@ -51,6 +56,9 @@ export function FighterStudioPanel({
   packClips,
   onUploadMoveClip,
   onDeleteMoveClip,
+  onUpdateClipTrim,
+  videoSyncOffsetMs,
+  onChangeVideoSyncOffset,
   onExportPack,
   onImportPack,
   packTransferStatus,
@@ -65,6 +73,12 @@ export function FighterStudioPanel({
     'all' | 'stance' | 'punch' | 'body' | 'defense' | 'footwork'
   >('all');
 
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [previewDurationSec, setPreviewDurationSec] = useState<number>(0);
+  const [trimStartDraft, setTrimStartDraft] = useState<number>(0);
+  const [trimEndDraft, setTrimEndDraft] = useState<number>(0);
+  const [trimSavedFlash, setTrimSavedFlash] = useState(false);
+
   const uploadedCount = ALL_FIGHTER_SLOTS.filter((s) => Boolean(packClips[s.id])).length;
   const activePack = packs.find((p) => p.id === activePackId) ?? packs[0] ?? null;
 
@@ -72,6 +86,44 @@ export function FighterStudioPanel({
     filterGroup === 'all'
       ? ALL_FIGHTER_SLOTS
       : ALL_FIGHTER_SLOTS.filter((s) => s.group === filterGroup);
+
+  const previewClip = previewMove ? packClips[previewMove] : undefined;
+
+  // Sync trim draft sliders whenever user opens a new clip preview
+  useEffect(() => {
+    setPreviewDurationSec(0);
+    setTrimSavedFlash(false);
+    if (previewClip) {
+      setTrimStartDraft(previewClip.trimStartSec ?? 0);
+      setTrimEndDraft(previewClip.trimEndSec ?? 0);
+    } else {
+      setTrimStartDraft(0);
+      setTrimEndDraft(0);
+    }
+  }, [previewMove, previewClip?.url]);
+
+  // Loop preview video strictly inside [trimStartDraft, trimEndDraft] so user sees the exact trimmed punch!
+  useEffect(() => {
+    if (!previewMove || !previewClip || previewClip.isAnimatedImage) return;
+    let rafId = 0;
+    const enforceLoop = () => {
+      const v = previewVideoRef.current;
+      if (v && !v.paused && Number.isFinite(v.duration) && v.duration > 0.05) {
+        const endBound =
+          trimEndDraft > trimStartDraft + 0.08 ? Math.min(v.duration, trimEndDraft) : v.duration;
+        if (v.currentTime < trimStartDraft - 0.02 || v.currentTime >= endBound - 0.02) {
+          try {
+            v.currentTime = trimStartDraft;
+          } catch {
+            // ignore
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(enforceLoop);
+    };
+    rafId = window.requestAnimationFrame(enforceLoop);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [previewMove, previewClip, trimStartDraft, trimEndDraft]);
 
   const handleAddPack = () => {
     const trimmed = newPackName.trim();
@@ -96,6 +148,26 @@ export function FighterStudioPanel({
     e.target.value = '';
   };
 
+  const handleSaveTrim = () => {
+    if (!previewMove) return;
+    const effectiveEnd =
+      previewDurationSec > 0 && trimEndDraft > trimStartDraft + 0.08 && trimEndDraft < previewDurationSec - 0.03
+        ? trimEndDraft
+        : undefined;
+    onUpdateClipTrim(previewMove, trimStartDraft, effectiveEnd);
+    setTrimSavedFlash(true);
+    window.setTimeout(() => setTrimSavedFlash(false), 1400);
+  };
+
+  const handleResetTrim = () => {
+    if (!previewMove) return;
+    setTrimStartDraft(0);
+    setTrimEndDraft(previewDurationSec);
+    onUpdateClipTrim(previewMove, 0, undefined);
+    setTrimSavedFlash(true);
+    window.setTimeout(() => setTrimSavedFlash(false), 1200);
+  };
+
   return (
     <div className="space-y-6 pb-16">
       {/* Step 1: Choose Active Fighter Source */}
@@ -108,8 +180,8 @@ export function FighterStudioPanel({
           </h2>
           <p className="text-xs text-[#94A3B8] mt-1">
             {lang === 'ar'
-              ? 'بدّل بضغطة واحدة بين حزمة فيديوهاتك الحقيقية، المجسم 3D المدمج، أو ملف FBX/GLB خارجي. تتكيف سرعة الفيديوهات تلقائياً مع سرعة التدريب.'
-              : 'Switch instantly between your custom video fighter pack, built-in 3D boxer, or imported FBX/GLB model. Video speed adapts automatically to tempo.'}
+              ? 'بدّل بضغطة واحدة بين حزمة فيديوهاتك الحقيقية، المجسم 3D المدمج، أو ملف FBX/GLB خارجي. تتكيف سرعة الفيديوهات وقصّها تلقائياً مع سرعة النطق.'
+              : 'Switch instantly between your custom video fighter pack, built-in 3D boxer, or imported FBX/GLB model. Video speed & trim adapt automatically to speech.'}
           </p>
         </div>
 
@@ -174,7 +246,15 @@ export function FighterStudioPanel({
             </div>
             <div className="mt-2 flex items-center gap-2 flex-wrap">
               <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer">
-                <span>{customModelName ? (lang === 'ar' ? 'تغيير' : 'Replace') : lang === 'ar' ? 'رفع ملف' : 'Upload'}</span>
+                <span>
+                  {customModelName
+                    ? lang === 'ar'
+                      ? 'تغيير'
+                      : 'Replace'
+                    : lang === 'ar'
+                    ? 'رفع ملف'
+                    : 'Upload'}
+                </span>
                 <input type="file" accept=".fbx,.glb,.gltf" onChange={handleModelFile} className="hidden" />
               </label>
               {customModelName && (
@@ -192,22 +272,64 @@ export function FighterStudioPanel({
         </div>
       </section>
 
-      {/* Step 2: Manage Multi-Fighter Video Packs */}
+      {/* Step 2: Manage Multi-Fighter Video Packs + Precision Sync */}
       <section className="bg-[#11151E] border border-white/[0.08] rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-white">
-              {lang === 'ar' ? '02. حزم الملاكمين (محفوظة أوفلاين)' : '02. Video Fighter Packs (Saved Offline)'}
+              {lang === 'ar'
+                ? '02. حزم الملاكمين والتزامن الدقيق (محفوظة أوفلاين)'
+                : '02. Video Fighter Packs & Precision Sync'}
             </h2>
             <p className="text-xs text-[#94A3B8] mt-0.5">
               {lang === 'ar'
-                ? 'يمكنك إنشاء أكثر من حزمة ملاكم (مثلاً: ملاكم كلاسيكي، مايك تايسون، خصم أعسر) والتبديل بينها في أي وقت.'
-                : 'Create multiple fighter packs and switch between them at any time. All videos stay stored locally on your device.'}
+                ? 'اضغط زر القصّ (المقص) على أي فيديو لإزالة الثانية الفارغة في البداية والنهاية، واضبط إزاحة الصوت ليطابق ذروة اللكمة بدقة.'
+                : 'Click Trim on any uploaded clip to remove idle lead-in/out frames, and fine-tune the speech sync offset to hit exact punch peak.'}
             </p>
           </div>
           <div className="text-xs font-mono-tabular font-bold text-[#10B981]">
             {uploadedCount} / {ALL_FIGHTER_SLOTS.length}{' '}
             {lang === 'ar' ? 'حركة مرفوعة' : 'clips uploaded'}
+          </div>
+        </div>
+
+        {/* Speech-to-Video Sync Offset Slider */}
+        <div className="bg-[#0D1118] border border-white/[0.08] rounded-xl px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <SlidersHorizontal className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
+            <div>
+              <div className="text-xs font-bold text-white">
+                {lang === 'ar' ? 'مُعايرة تزامن الصوت مع الفيديو' : 'Speech-to-Video Sync Offset'}
+              </div>
+              <div className="text-[11px] text-[#94A3B8]">
+                {lang === 'ar'
+                  ? 'قيمة سالبة تبدأ النطق قبل الفيديو بقليل · قيمة موجبة تؤخر النطق ليوافق ذروة اللكمة'
+                  : 'Negative fires voice slightly ahead · Positive delays voice to match punch peak'}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <input
+              type="range"
+              min={-300}
+              max={300}
+              step={20}
+              value={videoSyncOffsetMs}
+              onChange={(e) => onChangeVideoSyncOffset(Number(e.target.value))}
+              className="w-32 sm:w-36 accent-[#38BDF8] cursor-pointer"
+            />
+            <span className="text-xs font-mono-tabular font-bold text-[#38BDF8] w-14 text-center">
+              {videoSyncOffsetMs > 0 ? `+${videoSyncOffsetMs}` : videoSyncOffsetMs}ms
+            </span>
+            {videoSyncOffsetMs !== 0 && (
+              <button
+                type="button"
+                onClick={() => onChangeVideoSyncOffset(0)}
+                className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] text-white cursor-pointer"
+              >
+                0ms
+              </button>
+            )}
           </div>
         </div>
 
@@ -324,42 +446,139 @@ export function FighterStudioPanel({
           ))}
         </div>
 
-        {/* Live Video / GIF Preview Drawer if user clicked Preview */}
-        {previewMove && packClips[previewMove] && (
-          <div className="bg-[#090B0E] border border-[#F59E0B]/40 rounded-xl p-3 flex flex-col sm:flex-row items-center gap-4">
-            {packClips[previewMove]!.isAnimatedImage ? (
+        {/* Live Video / GIF Preview & Non-Destructive Trim Drawer */}
+        {previewMove && previewClip && (
+          <div className="bg-[#090B0E] border border-[#38BDF8]/40 rounded-xl p-3.5 flex flex-col md:flex-row items-stretch gap-4">
+            {previewClip.isAnimatedImage ? (
               <img
-                src={packClips[previewMove]!.url}
-                alt={packClips[previewMove]!.fileName}
-                className="w-full sm:w-56 aspect-video rounded-lg bg-black object-contain"
+                src={previewClip.url}
+                alt={previewClip.fileName}
+                className="w-full md:w-60 aspect-video rounded-lg bg-black object-contain shrink-0"
               />
             ) : (
               <video
-                src={packClips[previewMove]!.url}
+                ref={previewVideoRef}
+                src={previewClip.url}
                 controls
                 autoPlay
                 loop
                 muted
                 playsInline
-                className="w-full sm:w-56 aspect-video rounded-lg bg-black object-contain"
+                onLoadedMetadata={(e) => {
+                  const dur = e.currentTarget.duration;
+                  if (Number.isFinite(dur) && dur > 0.05) {
+                    setPreviewDurationSec(dur);
+                    setTrimEndDraft((prev) =>
+                      prev > 0.08 && prev <= dur ? prev : Number(dur.toFixed(2))
+                    );
+                  }
+                }}
+                className="w-full md:w-60 aspect-video rounded-lg bg-black object-contain shrink-0"
               />
             )}
-            <div className="flex-1 text-start space-y-1">
-              <div className="text-sm font-bold text-white">
-                {lang === 'ar'
-                  ? ALL_FIGHTER_SLOTS.find((s) => s.id === previewMove)?.nameAr
-                  : ALL_FIGHTER_SLOTS.find((s) => s.id === previewMove)?.nameEn}
+
+            <div className="flex-1 text-start space-y-2.5 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white truncate">
+                    {lang === 'ar'
+                      ? ALL_FIGHTER_SLOTS.find((s) => s.id === previewMove)?.nameAr
+                      : ALL_FIGHTER_SLOTS.find((s) => s.id === previewMove)?.nameEn}
+                  </div>
+                  <div className="text-[11px] text-[#94A3B8] truncate">{previewClip.fileName}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMove(null)}
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white shrink-0 cursor-pointer"
+                >
+                  {lang === 'ar' ? 'إغلاق' : 'Close'}
+                </button>
               </div>
-              <div className="text-xs text-[#94A3B8] truncate">
-                {packClips[previewMove]!.fileName}
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewMove(null)}
-                className="mt-2 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
-              >
-                {lang === 'ar' ? 'إغلاق المعاينة' : 'Close Preview'}
-              </button>
+
+              {!previewClip.isAnimatedImage && previewDurationSec > 0.15 && (
+                <div className="bg-[#11151E] border border-white/[0.08] rounded-lg p-3 space-y-2.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[#38BDF8] inline-flex items-center gap-1.5">
+                      <Scissors className="w-3.5 h-3.5" />
+                      {lang === 'ar' ? 'قصّ اللحظات الفارغة (غير مُتلِف)' : 'Non-Destructive Clip Trim'}
+                    </span>
+                    <span className="font-mono-tabular text-[#CBD5E1]">
+                      {lang === 'ar' ? 'المدة الفعّالة:' : 'Effective:'}{' '}
+                      <strong className="text-[#10B981]">
+                        {Math.max(0.08, trimEndDraft - trimStartDraft).toFixed(2)}s
+                      </strong>{' '}
+                      / {previewDurationSec.toFixed(2)}s
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                        <span>{lang === 'ar' ? 'بداية اللكمة (Start)' : 'Trim Start'}</span>
+                        <span className="font-mono-tabular text-white font-semibold">
+                          {trimStartDraft.toFixed(2)}s
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.max(0, Number((trimEndDraft - 0.1).toFixed(2)))}
+                        step={0.05}
+                        value={trimStartDraft}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setTrimStartDraft(val);
+                          if (previewVideoRef.current) {
+                            previewVideoRef.current.currentTime = val;
+                          }
+                        }}
+                        className="w-full accent-[#10B981] cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                        <span>{lang === 'ar' ? 'نهاية اللكمة (End)' : 'Trim End'}</span>
+                        <span className="font-mono-tabular text-white font-semibold">
+                          {trimEndDraft.toFixed(2)}s
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={Math.min(previewDurationSec, Number((trimStartDraft + 0.1).toFixed(2)))}
+                        max={Number(previewDurationSec.toFixed(2))}
+                        step={0.05}
+                        value={trimEndDraft}
+                        onChange={(e) => setTrimEndDraft(Number(e.target.value))}
+                        className="w-full accent-[#F59E0B] cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-0.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleSaveTrim}
+                      className="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#051B11] text-xs font-bold cursor-pointer"
+                    >
+                      {lang === 'ar' ? 'حفظ القصّ للحركة' : 'Save Trim'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetTrim}
+                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                    >
+                      {lang === 'ar' ? 'إرجاع كامل الفيديو' : 'Reset Full Clip'}
+                    </button>
+                    {trimSavedFlash && (
+                      <span className="text-xs font-bold text-[#10B981]">
+                        {lang === 'ar' ? 'تم الحفظ!' : 'Saved!'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -368,6 +587,10 @@ export function FighterStudioPanel({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {filteredSlots.map((slot) => {
             const clip = packClips[slot.id];
+            const isTrimmed =
+              clip &&
+              ((clip.trimStartSec ?? 0) > 0.02 ||
+                (clip.trimEndSec !== undefined && clip.trimEndSec > 0));
             return (
               <div
                 key={slot.id}
@@ -394,6 +617,13 @@ export function FighterStudioPanel({
                         ? 'لم يُضف ملف بعد (MP4 / WebM / GIF)'
                         : 'No clip yet (MP4 / WebM / GIF)'}
                     </div>
+                    {isTrimmed && clip && (
+                      <div className="text-[10px] font-mono-tabular text-[#38BDF8] mt-0.5">
+                        {lang === 'ar' ? 'قصّ:' : 'Trim:'}{' '}
+                        {(clip.trimStartSec ?? 0).toFixed(2)}s
+                        {clip.trimEndSec !== undefined ? ` → ${clip.trimEndSec.toFixed(2)}s` : ''}
+                      </div>
+                    )}
                   </div>
                   {clip && (
                     <span className="w-5 h-5 rounded-full bg-[#10B981]/20 text-[#10B981] flex items-center justify-center shrink-0">
@@ -427,10 +657,17 @@ export function FighterStudioPanel({
                       <button
                         type="button"
                         onClick={() => setPreviewMove(slot.id)}
-                        title={lang === 'ar' ? 'معاينة' : 'Preview'}
-                        className="p-1.5 rounded-lg bg-[#064E3B] hover:bg-[#065F46] text-white cursor-pointer"
+                        title={lang === 'ar' ? 'معاينة وقصّ الفيديو' : 'Preview & Trim'}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#064E3B] hover:bg-[#065F46] text-white text-[11px] font-semibold cursor-pointer"
                       >
-                        <Play className="w-3.5 h-3.5 fill-current" />
+                        {clip.isAnimatedImage ? (
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                        ) : (
+                          <>
+                            <Scissors className="w-3.5 h-3.5" />
+                            <span>{lang === 'ar' ? 'قصّ' : 'Trim'}</span>
+                          </>
+                        )}
                       </button>
                       <button
                         type="button"

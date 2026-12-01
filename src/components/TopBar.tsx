@@ -37,6 +37,7 @@ export function TopBar({
     { id: 'combos', labelAr: 'الكومبو', labelEn: 'Combos' },
     { id: 'sparring', labelAr: 'اسبارنج', labelEn: 'Sparring' },
     { id: 'headfoot', labelAr: 'الرأس والقدمين', labelEn: 'Head & Foot' },
+    { id: 'drills', labelAr: 'التدريبات', labelEn: 'Drills' },
     { id: 'studio', labelAr: 'الملاكم والضبط', labelEn: 'Studio & Setup' },
   ];
 

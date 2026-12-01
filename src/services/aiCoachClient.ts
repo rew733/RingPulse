@@ -240,6 +240,10 @@ function buildOfflineGeneratedWorkout(
     sparring: { ar: 'اسبارنج ذكي حي', en: 'Live Adaptive AI Sparring' },
     headfoot: { ar: 'حركة الرأس والقدمين', en: 'Head & Footwork Angles' },
     combos: { ar: 'إتقان الكومبوهات', en: 'Combo Mastery' },
+    speedbag: { ar: 'إيقاع كرة السرعة', en: 'Speed Bag Rhythm' },
+    slipbag: { ar: 'تفادي الكيس البندولي', en: 'Maize Slip Bag' },
+    warmup: { ar: 'إحماء وتهدئة ديناميكية', en: 'Warmup & Cool-Down' },
+    fightiq: { ar: 'ذكاء القتال وسيناريوهات الحلبة', en: 'Fight IQ Scenarios' },
   };
 
   const rounds: CampRoundSpec[] = Array.from({ length: roundCount }, (_, idx) => {

@@ -17,7 +17,15 @@ import type {
 } from '../types/boxing';
 import { BRAND_ASSETS } from '../data/boxingData';
 import { BoxerRig } from './BoxerRig';
-import { BoxingRingStage, CobraBag3D, FocusMitts3D, HeavyBag3D, SparringSticks3D } from './TrainingProps';
+import {
+  BoxingRingStage,
+  CobraBag3D,
+  FocusMitts3D,
+  HeavyBag3D,
+  SlipBag3D,
+  SparringSticks3D,
+  SpeedBag3D,
+} from './TrainingProps';
 
 const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
   front: { pos: [0, 1.56, 3.15], target: [0, 1.24, 0] },
@@ -33,7 +41,9 @@ const _pointerNdc = new THREE.Vector2();
 const _raycaster = new THREE.Raycaster();
 
 export interface SceneCallbacks {
-  onInteractiveHit?: (tag: 'mitt_left' | 'mitt_right' | 'heavy_bag' | 'cobra_bag') => void;
+  onInteractiveHit?: (
+    tag: 'mitt_left' | 'mitt_right' | 'heavy_bag' | 'cobra_bag' | 'speed_bag' | 'slip_bag'
+  ) => void;
 }
 
 export class BoxingSceneEngine {
@@ -61,6 +71,8 @@ export class BoxingSceneEngine {
   private focusMitts: FocusMitts3D;
   private heavyBag: HeavyBag3D;
   private cobraBag: CobraBag3D;
+  private speedBag: SpeedBag3D;
+  private slipBag: SlipBag3D;
   private sparringSticks: SparringSticks3D;
 
   private customModel: THREE.Group | null = null;
@@ -171,6 +183,12 @@ export class BoxingSceneEngine {
     this.cobraBag = new CobraBag3D();
     this.scene.add(this.cobraBag.group);
 
+    this.speedBag = new SpeedBag3D();
+    this.scene.add(this.speedBag.group);
+
+    this.slipBag = new SlipBag3D();
+    this.scene.add(this.slipBag.group);
+
     this.sparringSticks = new SparringSticks3D();
     this.scene.add(this.sparringSticks.group);
 
@@ -199,6 +217,8 @@ export class BoxingSceneEngine {
     if (this.focusMitts.group.visible) targets.push(this.focusMitts.group);
     if (this.heavyBag.group.visible) targets.push(this.heavyBag.group);
     if (this.cobraBag.group.visible) targets.push(this.cobraBag.group);
+    if (this.speedBag.group.visible) targets.push(this.speedBag.group);
+    if (this.slipBag.group.visible) targets.push(this.slipBag.group);
     if (targets.length === 0) return;
 
     const hits = _raycaster.intersectObjects(targets, true);
@@ -208,6 +228,8 @@ export class BoxingSceneEngine {
         | 'mitt_right'
         | 'heavy_bag'
         | 'cobra_bag'
+        | 'speed_bag'
+        | 'slip_bag'
         | undefined;
       if (tag) {
         this.callbacks.onInteractiveHit?.(tag);
@@ -299,9 +321,21 @@ export class BoxingSceneEngine {
     } else if (action === 'stunned' || action === 'hit_react') {
       this.rimLight.color.setHex(0xf59e0b);
       this.rimLight.intensity = 2.75;
-    } else if (action === 'block') {
+    } else if (action === 'block' || action === 'shell_guard') {
       this.rimLight.color.setHex(0x60a5fa);
       this.rimLight.intensity = 1.9;
+    } else if (
+      action === 'slip_left' ||
+      action === 'slip_right' ||
+      action === 'roll_left' ||
+      action === 'step_back' ||
+      action === 'pivot_left' ||
+      action === 'pivot_right' ||
+      action === 'circle_left' ||
+      action === 'circle_right'
+    ) {
+      this.rimLight.color.setHex(0x38bdf8);
+      this.rimLight.intensity = 1.7;
     } else {
       this.rimLight.color.setHex(this.baseRimColor);
       this.rimLight.intensity = 1.35;
@@ -323,18 +357,29 @@ export class BoxingSceneEngine {
     const showMitts = mode === 'mitts' || mode === 'counter' || mode === 'tactics';
     const showBag = mode === 'heavybag';
     const showCobra = mode === 'cobra';
+    const showSpeedBag = mode === 'speedbag';
+    const showSlipBag = mode === 'slipbag';
     const showSticks = mode === 'sticks' || mode === 'counter';
 
     // CRITICAL: In all interactive POV modes, the USER is the boxer — hide the 3D boxer completely!
     this.isPovPropMode =
-      showMitts || showBag || showCobra || showSticks || mode === 'reaction' || mode === 'conditioning';
+      showMitts ||
+      showBag ||
+      showCobra ||
+      showSpeedBag ||
+      showSlipBag ||
+      showSticks ||
+      mode === 'reaction' ||
+      mode === 'conditioning';
 
     this.focusMitts.group.visible = showMitts;
     this.heavyBag.group.visible = showBag;
     this.cobraBag.group.visible = showCobra;
+    this.speedBag.group.visible = showSpeedBag;
+    this.slipBag.group.visible = showSlipBag;
     this.sparringSticks.group.visible = showSticks;
 
-    const isSparring = mode === 'sparring';
+    const isSparring = mode === 'sparring' || mode === 'fightiq';
     this.boxer.setSparringMode(isSparring);
     if (!isSparring) {
       this.setSparringVisualState('idle');
@@ -401,6 +446,18 @@ export class BoxingSceneEngine {
 
   public setCobraReboundWarning(active: boolean) {
     this.cobraBag.setReboundWarning(active);
+  }
+
+  public strikeSpeedBag(side: 'left' | 'right' = 'right', power = 1.0) {
+    this.speedBag.strike(side, power);
+  }
+
+  public strikeSlipBag(power = 1.0) {
+    this.slipBag.strike(power);
+  }
+
+  public getSlipBagSide(): 'left' | 'right' | 'center' {
+    return this.slipBag.getSwingSide();
   }
 
   public setStickAttack(type: StickAttackType | null, progress: number) {
@@ -527,6 +584,8 @@ export class BoxingSceneEngine {
       this.focusMitts.update(delta, elapsed);
       this.heavyBag.update(delta);
       this.cobraBag.update(delta, elapsed);
+      this.speedBag.update(delta, elapsed);
+      this.slipBag.update(delta, elapsed);
       this.sparringSticks.update(delta, elapsed);
 
       if (this.customModel && this.customModel.visible) {
@@ -568,6 +627,8 @@ export class BoxingSceneEngine {
     this.focusMitts.dispose();
     this.heavyBag.dispose();
     this.cobraBag.dispose();
+    this.speedBag.dispose();
+    this.slipBag.dispose();
     this.sparringSticks.dispose();
     this.envTexture.dispose();
     this.controls.dispose();

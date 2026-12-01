@@ -12,6 +12,8 @@ interface StoredClipRecord {
   blob: Blob;
   fileName: string;
   mimeType: string;
+  trimStartSec?: number;
+  trimEndSec?: number;
   updatedAt: number;
 }
 
@@ -173,6 +175,35 @@ export async function deleteMoveVideoClip(packId: string, moveId: MoveId): Promi
   });
 }
 
+export async function updateMoveClipTrim(
+  packId: string,
+  moveId: MoveId,
+  trimStartSec: number,
+  trimEndSec?: number
+): Promise<void> {
+  const db = await openDb();
+  const key = `${packId}::${moveId}`;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_CLIPS, 'readwrite');
+    const store = tx.objectStore(STORE_CLIPS);
+    const getReq = store.get(key);
+    getReq.onsuccess = () => {
+      const existing = getReq.result as StoredClipRecord | undefined;
+      if (existing) {
+        existing.trimStartSec = Math.max(0, Number(trimStartSec.toFixed(2)));
+        existing.trimEndSec =
+          trimEndSec !== undefined && Number.isFinite(trimEndSec) && trimEndSec > 0
+            ? Math.max(existing.trimStartSec + 0.08, Number(trimEndSec.toFixed(2)))
+            : undefined;
+        existing.updatedAt = Date.now();
+        store.put(existing);
+      }
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export async function loadPackVideoClips(
   packId: string
 ): Promise<Partial<Record<MoveId, MoveVideoClipInfo>>> {
@@ -194,6 +225,8 @@ export async function loadPackVideoClips(
         fileName: rec.fileName,
         mimeType: resolvedMime,
         isAnimatedImage: isAnimatedImageClip(resolvedMime, rec.fileName),
+        trimStartSec: rec.trimStartSec,
+        trimEndSec: rec.trimEndSec,
         updatedAt: rec.updatedAt,
       };
     }
@@ -245,6 +278,8 @@ interface ExportedPackPayload {
     moveId: MoveId;
     fileName: string;
     mimeType: string;
+    trimStartSec?: number;
+    trimEndSec?: number;
     dataBase64: string;
   }[];
 }
@@ -269,6 +304,8 @@ export async function exportFighterPackBundle(pack: FighterPack): Promise<{
       moveId: rec.moveId,
       fileName: rec.fileName,
       mimeType: rec.mimeType || 'video/mp4',
+      trimStartSec: rec.trimStartSec,
+      trimEndSec: rec.trimEndSec,
       dataBase64,
     });
   }
@@ -309,6 +346,8 @@ export async function importFighterPackBundle(
       blob,
       fileName: clip.fileName || `${clip.moveId}.mp4`,
       mimeType: clip.mimeType || 'video/mp4',
+      trimStartSec: clip.trimStartSec,
+      trimEndSec: clip.trimEndSec,
       updatedAt: Date.now(),
     };
     await new Promise<void>((resolve, reject) => {

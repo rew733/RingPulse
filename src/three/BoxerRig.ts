@@ -129,6 +129,10 @@ export class BoxerRig {
   private sparringActionTimer = 0;
   private sparringTargetDepthZ = 0;
   private sparringCurrentDepthZ = 0;
+  private sparringTargetX = 0;
+  private sparringCurrentX = 0;
+  private sparringTargetYaw = -0.18;
+  private sparringCurrentYaw = -0.18;
   private hitRecoilImpulse = 0;
 
   private currentPose: BodyPose = clonePose(BASE_GUARD_POSE);
@@ -588,12 +592,14 @@ export class BoxerRig {
     if (!active) {
       this.sparringAction = 'idle';
       this.sparringTargetDepthZ = 0;
+      this.sparringTargetX = 0;
+      this.sparringTargetYaw = -0.18;
       this.hitRecoilImpulse = 0;
     }
   }
 
   public setSparringRangeDepth(zOffset: number) {
-    this.sparringTargetDepthZ = THREE.MathUtils.clamp(zOffset, -0.35, 0.48);
+    this.sparringTargetDepthZ = THREE.MathUtils.clamp(zOffset, -0.45, 0.48);
   }
 
   public setSparringVisualAction(action: SparringVisualAction) {
@@ -603,6 +609,24 @@ export class BoxerRig {
       this.hitRecoilImpulse = 1.0;
     } else if (action === 'stunned') {
       this.hitRecoilImpulse = 1.25;
+    } else if (action === 'circle_left') {
+      this.sparringTargetX = -0.34;
+      this.sparringTargetYaw = -0.02;
+    } else if (action === 'circle_right') {
+      this.sparringTargetX = 0.34;
+      this.sparringTargetYaw = -0.34;
+    } else if (action === 'pivot_left') {
+      this.sparringTargetX = -0.26;
+      this.sparringTargetYaw = 0.24;
+    } else if (action === 'pivot_right') {
+      this.sparringTargetX = 0.26;
+      this.sparringTargetYaw = -0.52;
+    } else if (action === 'step_back') {
+      this.sparringTargetX = 0;
+      this.sparringTargetYaw = -0.18;
+    } else if (action === 'idle') {
+      this.sparringTargetX = 0;
+      this.sparringTargetYaw = -0.18;
     }
   }
 
@@ -660,50 +684,101 @@ export class BoxerRig {
         5.5,
         dt
       );
+      this.sparringCurrentX = THREE.MathUtils.damp(this.sparringCurrentX, this.sparringTargetX, 5.2, dt);
+      this.sparringCurrentYaw = THREE.MathUtils.damp(
+        this.sparringCurrentYaw,
+        this.sparringTargetYaw,
+        5.5,
+        dt
+      );
       this.hitRecoilImpulse = THREE.MathUtils.damp(this.hitRecoilImpulse, 0, 9.5, dt);
 
-      // Subtle circling footwork + dynamic range Z
+      // Active ring footwork + dynamic range Z + lateral circling X
       p.rootZ += this.sparringCurrentDepthZ;
-      p.rootX += Math.sin(elapsed * 1.45) * 0.14;
-      p.rootYaw = -0.18 + Math.sin(elapsed * 1.1) * 0.06;
+      p.rootX += this.sparringCurrentX + Math.sin(elapsed * 1.45) * 0.08;
+      p.rootYaw = this.sparringCurrentYaw + Math.sin(elapsed * 1.1) * 0.05;
       p.headYaw = 0.14;
 
       if (this.sparringAction === 'telegraph_left') {
-        const w = Math.min(1, this.sparringActionTimer / 0.16);
+        const w = Math.min(1, this.sparringActionTimer / 0.18);
         p.torsoYaw -= w * 0.24;
         p.leftArm.shoulderX -= w * 0.22;
         p.leftArm.shoulderZ += w * 0.16;
         leftGlow = 0.95;
         leftGlowHex = 0xf59e0b;
       } else if (this.sparringAction === 'telegraph_right') {
-        const w = Math.min(1, this.sparringActionTimer / 0.16);
+        const w = Math.min(1, this.sparringActionTimer / 0.18);
         p.torsoYaw += w * 0.26;
         p.rightArm.shoulderX -= w * 0.24;
         p.rightArm.shoulderZ -= w * 0.16;
         rightGlow = 0.95;
         rightGlowHex = 0xef4444;
       } else if (this.sparringAction === 'feint') {
-        const twitch = Math.sin(Math.min(1, this.sparringActionTimer / 0.28) * Math.PI);
-        p.rootZ += twitch * 0.14;
-        p.torsoPitch += twitch * 0.12;
-        p.leftArm.shoulderX -= twitch * 0.34;
+        const twitch = Math.sin(Math.min(1, this.sparringActionTimer / 0.3) * Math.PI);
+        p.rootZ += twitch * 0.15;
+        p.torsoPitch += twitch * 0.13;
+        p.leftArm.shoulderX -= twitch * 0.36;
         p.leftArm.elbowX += twitch * 0.45;
         leftGlow = twitch * 0.7;
         leftGlowHex = 0x38bdf8;
-      } else if (this.sparringAction === 'block') {
-        // High earmuff shell guard!
-        p.torsoPitch += 0.14;
-        p.headPitch += 0.12;
-        p.leftArm.shoulderX = -1.25;
-        p.leftArm.shoulderY = 0.48;
-        p.leftArm.elbowX = -2.28;
-        p.rightArm.shoulderX = -1.25;
-        p.rightArm.shoulderY = -0.48;
-        p.rightArm.elbowX = -2.28;
-        leftGlow = 0.45;
-        rightGlow = 0.45;
+      } else if (this.sparringAction === 'block' || this.sparringAction === 'shell_guard') {
+        // Authentic high earmuff shell guard + tucked chin + subtle defensive sway
+        const shellSway = Math.sin(elapsed * 3.8) * 0.05;
+        p.pelvisY -= 0.05;
+        p.torsoPitch += 0.17;
+        p.torsoRoll += shellSway;
+        p.headPitch += 0.16;
+        p.leftArm.shoulderX = -1.28;
+        p.leftArm.shoulderY = 0.52;
+        p.leftArm.elbowX = -2.3;
+        p.rightArm.shoulderX = -1.28;
+        p.rightArm.shoulderY = -0.52;
+        p.rightArm.elbowX = -2.3;
+        leftGlow = this.sparringAction === 'block' ? 0.55 : 0.25;
+        rightGlow = this.sparringAction === 'block' ? 0.55 : 0.25;
         leftGlowHex = 0x38bdf8;
         rightGlowHex = 0x38bdf8;
+      } else if (this.sparringAction === 'slip_left' || this.sparringAction === 'slip_right') {
+        const dir = this.sparringAction === 'slip_left' ? 1 : -1;
+        const env = Math.sin(Math.min(1, this.sparringActionTimer / 0.55) * Math.PI);
+        p.rootX += dir * env * 0.24;
+        p.pelvisY -= env * 0.12;
+        p.torsoRoll += dir * env * 0.38;
+        p.torsoYaw -= dir * env * 0.28;
+        p.torsoPitch += env * 0.14;
+        p.headRoll -= dir * env * 0.14;
+        p.leftKnee += env * 0.26;
+        p.rightKnee += env * 0.26;
+      } else if (this.sparringAction === 'roll_left') {
+        const t = Math.min(1, this.sparringActionTimer / 0.65);
+        const depth = Math.sin(t * Math.PI);
+        const sideShift = Math.sin(t * Math.PI * 2) * 0.22;
+        p.rootX += sideShift;
+        p.pelvisY -= depth * 0.28;
+        p.leftKnee += depth * 0.62;
+        p.rightKnee += depth * 0.62;
+        p.torsoPitch += depth * 0.32;
+        p.torsoRoll += sideShift * 0.85;
+      } else if (this.sparringAction === 'step_back') {
+        const env = Math.sin(Math.min(1, this.sparringActionTimer / 0.7) * Math.PI);
+        p.rootZ -= 0.26 + env * 0.18;
+        p.torsoPitch -= env * 0.12;
+        p.leftKnee += env * 0.18;
+        p.rightKnee += env * 0.28;
+        p.leftArm.shoulderX = lerpVal(p.leftArm.shoulderX, -1.2, env * 0.55);
+        p.leftArm.elbowX = lerpVal(p.leftArm.elbowX, -0.75, env * 0.55);
+      } else if (this.sparringAction === 'circle_left' || this.sparringAction === 'circle_right') {
+        const stepWave = Math.abs(Math.sin(this.sparringActionTimer * 7.5));
+        p.pelvisY += stepWave * 0.035;
+        p.leftKnee += stepWave * 0.18;
+        p.rightKnee += (1 - stepWave) * 0.18;
+        p.torsoRoll += (this.sparringAction === 'circle_left' ? 0.08 : -0.08);
+      } else if (this.sparringAction === 'pivot_left' || this.sparringAction === 'pivot_right') {
+        const env = Math.sin(Math.min(1, this.sparringActionTimer / 0.72) * Math.PI);
+        p.pelvisY -= env * 0.07;
+        p.pelvisYaw += (this.sparringAction === 'pivot_left' ? 0.36 : -0.36) * env;
+        p.leftKnee += env * 0.24;
+        p.rightKnee += env * 0.24;
       } else if (this.sparringAction === 'counter_open') {
         p.torsoPitch += 0.18;
         p.leftArm.shoulderX = -0.58;

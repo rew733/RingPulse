@@ -8,16 +8,21 @@ export type MainSection =
   | 'combos'
   | 'sparring'
   | 'headfoot'
+  | 'drills'
   | 'studio';
 
 export type InteractiveSubMode =
   | 'mitts'
   | 'heavybag'
   | 'cobra'
+  | 'speedbag'
+  | 'slipbag'
   | 'sticks'
   | 'counter'
   | 'tactics'
   | 'reaction';
+
+export type DrillsSubTab = 'warmup' | 'fightiq' | 'academy';
 
 export type StudioSubTab = 'fighter' | 'settings';
 
@@ -26,6 +31,8 @@ export type TrainingMode =
   | 'mitts'
   | 'heavybag'
   | 'cobra'
+  | 'speedbag'
+  | 'slipbag'
   | 'sticks'
   | 'counter'
   | 'tactics'
@@ -33,7 +40,9 @@ export type TrainingMode =
   | 'conditioning'
   | 'combos'
   | 'sparring'
-  | 'headfoot';
+  | 'headfoot'
+  | 'warmup'
+  | 'fightiq';
 
 export type Stance = 'orthodox' | 'southpaw';
 
@@ -124,19 +133,32 @@ export interface MoveVideoClipInfo {
   fileName: string;
   mimeType?: string;
   isAnimatedImage?: boolean;
+  trimStartSec?: number;
+  trimEndSec?: number;
   updatedAt: number;
 }
 
 export type SparringArchetype = 'outboxer' | 'pressure' | 'counter';
 
+export type SparringPace = 'tactical' | 'realistic' | 'intense';
+
 export type SparringRange = 'long' | 'mid' | 'close';
 
 export type SparringVisualAction =
   | 'idle'
+  | 'shell_guard'
   | 'telegraph_left'
   | 'telegraph_right'
   | 'feint'
   | 'block'
+  | 'slip_left'
+  | 'slip_right'
+  | 'roll_left'
+  | 'step_back'
+  | 'pivot_left'
+  | 'pivot_right'
+  | 'circle_left'
+  | 'circle_right'
   | 'counter_open'
   | 'hit_react'
   | 'stunned';
@@ -181,15 +203,70 @@ export interface SparringHudState {
   phase:
     | 'idle'
     | 'guard'
+    | 'shell_guard'
+    | 'footwork'
     | 'telegraph'
     | 'feint'
     | 'counter_window'
     | 'stunned'
-    | 'opp_block';
+    | 'opp_block'
+    | 'opp_evade';
   adaptNoteAr: string;
   adaptNoteEn: string;
   statusAr: string;
   statusEn: string;
+}
+
+export interface SpeedBagHudState {
+  hits: number;
+  streak: number;
+  bestStreak: number;
+  bpm: number;
+  rhythmQuality: 'perfect' | 'good' | 'ready';
+}
+
+export interface SlipBagHudState {
+  slips: number;
+  counters: number;
+  streak: number;
+  swingSide: 'left' | 'right' | 'center';
+}
+
+export type WarmupRoutineId = 'prefight' | 'jumprope' | 'cooldown';
+
+export interface WarmupHudState {
+  routineId: WarmupRoutineId;
+  stepIndex: number;
+  totalSteps: number;
+  titleAr: string;
+  titleEn: string;
+  cueAr: string;
+  cueEn: string;
+  bpm: number;
+  stepTimeLeft: number;
+  stepDuration: number;
+}
+
+export type FightIqScenarioId =
+  | 'corner_escape'
+  | 'last_30s'
+  | 'ring_cut'
+  | 'shell_defense'
+  | 'if_then';
+
+export interface FightIqHudState {
+  scenarioId: FightIqScenarioId;
+  score: number;
+  streak: number;
+  promptsDone: number;
+  promptAr: string;
+  promptEn: string;
+  expectedKind: 'dodge' | 'strike' | 'block' | 'footwork' | 'any';
+  expectedActionLabelAr: string;
+  expectedActionLabelEn: string;
+  phase: 'idle' | 'cue' | 'success' | 'miss';
+  feedbackAr: string;
+  feedbackEn: string;
 }
 
 export interface HeadFootHudState {
@@ -430,7 +507,9 @@ export interface TrainingSettings {
   footworkCompassEnabled: boolean;
   weightKg: number;
   sparringArchetype: SparringArchetype;
+  sparringPace: SparringPace;
   sparringVoiceHint: boolean;
+  videoSyncOffsetMs: number;
 }
 
 export type CameraFramingMode = 'full_body' | 'upper_body' | 'too_close' | 'searching';

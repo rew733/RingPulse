@@ -40,6 +40,10 @@ const MODE_LABELS: Record<TrainingMode, { ar: string; en: string }> = {
   sparring: { ar: 'اسبارنج حي AI', en: 'Live AI Sparring' },
   headfoot: { ar: 'حركة الرأس والقدمين', en: 'Head & Footwork' },
   combos: { ar: 'كومبوهات وإتقان', en: 'Combo Mastery' },
+  speedbag: { ar: 'كرة السرعة الإيقاعية', en: 'Speed Bag Rhythm' },
+  slipbag: { ar: 'كيس التفادي البندولي', en: 'Maize Slip Bag' },
+  warmup: { ar: 'إحماء ونط حبل وتهدئة', en: 'Warmup & Cool-Down' },
+  fightiq: { ar: 'ذكاء القتال وسيناريوهات الحلبة', en: 'Fight IQ Scenarios' },
 };
 
 function generateQuickWorkout(

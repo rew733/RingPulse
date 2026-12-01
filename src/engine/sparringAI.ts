@@ -1,9 +1,75 @@
 import type {
   MoveId,
   SparringArchetype,
+  SparringPace,
   SparringRange,
   SparringVisualAction,
 } from '../types/boxing';
+
+export interface SparringPaceConfig {
+  id: SparringPace;
+  nameAr: string;
+  nameEn: string;
+  windupMult: number;
+  restMinMs: number;
+  restMaxMs: number;
+  maneuverChance: number;
+  maxComboSteps: number;
+}
+
+export const SPARRING_PACE_CONFIG: Record<SparringPace, SparringPaceConfig> = {
+  tactical: {
+    id: 'tactical',
+    nameAr: 'تقني هادئ',
+    nameEn: 'Tactical',
+    windupMult: 1.38,
+    restMinMs: 1450,
+    restMaxMs: 2400,
+    maneuverChance: 0.54,
+    maxComboSteps: 2,
+  },
+  realistic: {
+    id: 'realistic',
+    nameAr: 'واقعي',
+    nameEn: 'Realistic',
+    windupMult: 1.22,
+    restMinMs: 1150,
+    restMaxMs: 1950,
+    maneuverChance: 0.45,
+    maxComboSteps: 2,
+  },
+  intense: {
+    id: 'intense',
+    nameAr: 'ضغط عالٍ',
+    nameEn: 'Intense',
+    windupMult: 0.96,
+    restMinMs: 780,
+    restMaxMs: 1350,
+    maneuverChance: 0.28,
+    maxComboSteps: 3,
+  },
+};
+
+export interface OpponentManeuverPlan {
+  action:
+    | 'circle_left'
+    | 'circle_right'
+    | 'pivot_left'
+    | 'pivot_right'
+    | 'step_back'
+    | 'shell_guard'
+    | 'feint';
+  targetRange: SparringRange;
+  durationMs: number;
+  statusAr: string;
+  statusEn: string;
+  adaptNoteAr: string;
+  adaptNoteEn: string;
+}
+
+export type OpponentTurnPlan =
+  | { kind: 'maneuver'; maneuver: OpponentManeuverPlan }
+  | { kind: 'exchange'; plan: PlannedExchange };
 
 export interface OpponentStrikeStep {
   move: Exclude<MoveId, 'idle'>;
@@ -226,20 +292,22 @@ function makeStep(
   tempoSpeed: number,
   archTempo: number,
   isFeint = false,
-  speedBoost = 1.0
+  speedBoost = 1.0,
+  pace: SparringPace = 'realistic'
 ): OpponentStrikeStep {
   const meta = STRIKE_LIBRARY[key];
+  const paceCfg = SPARRING_PACE_CONFIG[pace];
   const baseWindup =
     key === 'jab'
-      ? 720
+      ? 790
       : key === 'cross'
-      ? 800
+      ? 870
       : key === 'lead_hook' || key === 'rear_hook'
-      ? 860
-      : 830;
+      ? 920
+      : 890;
   const windupMs = isFeint
-    ? Math.max(380, Math.round(520 / (tempoSpeed * archTempo)))
-    : Math.max(520, Math.round(baseWindup / (tempoSpeed * archTempo * speedBoost)));
+    ? Math.max(460, Math.round((560 * paceCfg.windupMult) / (tempoSpeed * archTempo)))
+    : Math.max(580, Math.round((baseWindup * paceCfg.windupMult) / (tempoSpeed * archTempo * speedBoost)));
 
   return {
     ...meta,
@@ -255,18 +323,20 @@ function makeStep(
 export function planAdaptiveExchange(
   mem: SparringMemory,
   guardStatus: 'high' | 'low' | 'unknown',
-  tempoSpeed: number
+  tempoSpeed: number,
+  pace: SparringPace = 'realistic'
 ): PlannedExchange {
   const profile = SPARRING_ARCHETYPES[mem.archetype];
-  const roundBoost = 1 + Math.min(0.24, (mem.roundNumber - 1) * 0.06 + mem.aggressionBonus);
+  const paceCfg = SPARRING_PACE_CONFIG[pace];
+  const roundBoost = 1 + Math.min(0.18, (mem.roundNumber - 1) * 0.05 + mem.aggressionBonus);
   const topDodge = getTopHabit(mem.dodgeCounts);
 
   // 1. IMMEDIATE PUNISH if camera sees player's hands dropped!
   if (guardStatus === 'low') {
     mem.guardDropsSeen += 1;
     const steps: OpponentStrikeStep[] = [
-      makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.12),
-      makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.08),
+      makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.08, pace),
+      makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.04, pace),
     ];
     return {
       steps,
@@ -280,7 +350,7 @@ export function planAdaptiveExchange(
 
   // 2. ADAPTIVE TRAP if player keeps slipping to the same side >= 3 times
   const feintRoll = Math.random();
-  if (topDodge && feintRoll < profile.feintChance + 0.25) {
+  if (topDodge && feintRoll < profile.feintChance + 0.22) {
     const trapKey: keyof typeof STRIKE_LIBRARY =
       topDodge.key === 'slip_right'
         ? 'lead_hook'
@@ -292,12 +362,12 @@ export function planAdaptiveExchange(
 
     return {
       steps: [
-        makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, true, roundBoost),
-        makeStep(trapKey, profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.05),
+        makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, true, roundBoost, pace),
+        makeStep(trapKey, profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
       targetRange: 'mid',
-      adaptNoteAr: `الخصم قرأ تكرار تفاديك — ينصب لك فخ خدعة!`,
-      adaptNoteEn: `AI read your dodge habit — setting a feint trap!`,
+      adaptNoteAr: 'الخصم قرأ تكرار تفاديك — ينصب لك فخ خدعة!',
+      adaptNoteEn: 'AI read your dodge habit — setting a feint trap!',
       cornerTipAr: 'انتبه للخدعة ولا تنزلق مبكراً!',
       cornerTipEn: 'Watch the feint — do not slip early!',
     };
@@ -306,33 +376,33 @@ export function planAdaptiveExchange(
   // 3. PURE FEINT to test composure
   if (feintRoll < profile.feintChance) {
     return {
-      steps: [makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, true, roundBoost)],
+      steps: [makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, true, roundBoost, pace)],
       targetRange: mem.archetype === 'pressure' ? 'mid' : 'long',
       adaptNoteAr: 'الخصم يختبر رد فعلك بخدعة سريعة',
       adaptNoteEn: 'Opponent probing your reaction with a feint',
     };
   }
 
-  // 4. ARCHETYPE-SPECIFIC REAL COMBINATIONS
+  // 4. ARCHETYPE-SPECIFIC REAL COMBINATIONS (respecting human pace limits)
   const comboRoll = Math.random();
   if (mem.archetype === 'pressure') {
-    if (comboRoll < 0.42) {
+    if (comboRoll < 0.44) {
       return {
         steps: [
-          makeStep('body_left', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
-          makeStep('rear_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
+          makeStep('body_left', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
+          makeStep('rear_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         ],
         targetRange: 'close',
         adaptNoteAr: 'ضغط قريب: تغيير مستوى من الجسم للرأس',
         adaptNoteEn: 'Close pressure: level change body-to-head',
       };
     }
-    if (comboRoll < 0.78) {
+    if (comboRoll < 0.78 && paceCfg.maxComboSteps >= 3) {
       return {
         steps: [
-          makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
-          makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
-          makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
+          makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
+          makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
+          makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         ],
         targetRange: 'close',
         adaptNoteAr: 'سلسلة ضغط ثلاثية — اثبت بحراستك وتدحرج!',
@@ -341,8 +411,8 @@ export function planAdaptiveExchange(
     }
     return {
       steps: [
-        makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
-        makeStep('rear_uppercut', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
+        makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
+        makeStep('rear_uppercut', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
       targetRange: 'close',
       adaptNoteAr: 'هجوم داخلي قريب: هوك ثم أبركت',
@@ -354,8 +424,8 @@ export function planAdaptiveExchange(
     if (comboRoll < 0.5) {
       return {
         steps: [
-          makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.06),
-          makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
+          makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
+          makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         ],
         targetRange: 'mid',
         adaptNoteAr: 'قناص الكاونتر يباغتك بكروس ثم هوك',
@@ -364,8 +434,8 @@ export function planAdaptiveExchange(
     }
     return {
       steps: [
-        makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
-        makeStep('rear_uppercut', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
+        makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
+        makeStep('rear_uppercut', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
       targetRange: 'mid',
       adaptNoteAr: 'تمهيد بالجاب ثم أبركت دقيق للذقن',
@@ -377,8 +447,8 @@ export function planAdaptiveExchange(
   if (comboRoll < profile.comboChance) {
     return {
       steps: [
-        makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.08),
-        makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost),
+        makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
+        makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
       targetRange: 'long',
       adaptNoteAr: 'الملاكم التقني يدير المسافة بـ 1-2 سريعة',
@@ -386,10 +456,121 @@ export function planAdaptiveExchange(
     };
   }
   return {
-    steps: [makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost * 1.1)],
+    steps: [makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace)],
     targetRange: 'long',
     adaptNoteAr: 'جاب استطلاعي لقياس المسافة',
     adaptNoteEn: 'Range-finding snap jab',
+  };
+}
+
+/**
+ * Multi-Dimensional Human Opponent Planner:
+ * Balances realistic ring footwork, defensive shell resets, retreats, pivots, feints, and calculated attacks.
+ */
+export function planNextOpponentTurn(
+  mem: SparringMemory,
+  guardStatus: 'high' | 'low' | 'unknown',
+  tempoSpeed: number,
+  pace: SparringPace = 'realistic'
+): OpponentTurnPlan {
+  const paceCfg = SPARRING_PACE_CONFIG[pace];
+  const archBonus =
+    mem.archetype === 'outboxer' ? 0.1 : mem.archetype === 'counter' ? 0.08 : -0.08;
+  const maneuverProb =
+    guardStatus === 'low' ? 0.08 : Math.min(0.68, Math.max(0.18, paceCfg.maneuverChance + archBonus));
+
+  if (Math.random() < maneuverProb) {
+    // Recover opponent guard integrity when resetting / shelling up!
+    mem.oppGuardIntegrity = Math.min(100, mem.oppGuardIntegrity + 14);
+    const scaleDur = (base: number) => Math.max(700, Math.round((base * paceCfg.windupMult) / Math.max(0.6, tempoSpeed)));
+
+    const roll = Math.random();
+    // If opponent just got hit consecutively, prioritize retreat or high shell guard!
+    if (mem.consecutiveHitsOnOpp >= 2 || roll < 0.24) {
+      return {
+        kind: 'maneuver',
+        maneuver: {
+          action: 'shell_guard',
+          targetRange: mem.archetype === 'pressure' ? 'close' : 'mid',
+          durationMs: scaleDur(1100),
+          statusAr: 'الخصم يغلق الصدّة العالية — اضرب الجسم لكسر دفاعه!',
+          statusEn: 'Opponent shelled up high — rip body shots to crack guard!',
+          adaptNoteAr: 'الخصم يحتمي بصدّة عالية ويبحث عن ثغرة للرد',
+          adaptNoteEn: 'Opponent covering up in high shell guard',
+        },
+      };
+    }
+
+    if (roll < 0.44) {
+      return {
+        kind: 'maneuver',
+        maneuver: {
+          action: 'step_back',
+          targetRange: 'long',
+          durationMs: scaleDur(1000),
+          statusAr: 'الخصم يتراجع للخلف لإعادة ضبط المسافة — لاحقه بالجاب!',
+          statusEn: 'Opponent steps back to reset range — pursue with jab!',
+          adaptNoteAr: 'تراجع تكتيكي لقياس المسافة وتجنّب الاشتباك القريب',
+          adaptNoteEn: 'Tactical step-back to reset boxing distance',
+        },
+      };
+    }
+
+    if (roll < 0.64) {
+      const dir = Math.random() < 0.5 ? 'circle_left' : 'circle_right';
+      return {
+        kind: 'maneuver',
+        maneuver: {
+          action: dir,
+          targetRange: mem.archetype === 'outboxer' ? 'long' : 'mid',
+          durationMs: scaleDur(1050),
+          statusAr:
+            dir === 'circle_left'
+              ? 'الخصم يتحرك جانبياً لليسار — اقطع عليه الحلبة!'
+              : 'الخصم يتحرك جانبياً لليمين — أعد ضبط زاويتك!',
+          statusEn:
+            dir === 'circle_left'
+              ? 'Opponent circling left — cut off the ring!'
+              : 'Opponent circling right — track his angle!',
+          adaptNoteAr: 'حركة قدمين جانبية لتغيير زاوية الهجوم',
+          adaptNoteEn: 'Lateral ring footwork to create new angles',
+        },
+      };
+    }
+
+    if (roll < 0.84) {
+      const dir = Math.random() < 0.5 ? 'pivot_left' : 'pivot_right';
+      return {
+        kind: 'maneuver',
+        maneuver: {
+          action: dir,
+          targetRange: 'mid',
+          durationMs: scaleDur(980),
+          statusAr: 'الخصم يدور حولك (Pivot) لفتح زاوية جديدة!',
+          statusEn: 'Opponent pivots off centerline to steal an angle!',
+          adaptNoteAr: 'دوران قدم سريع (Pivot) للخروج من خط ضرباتك',
+          adaptNoteEn: 'Lead-foot pivot off your centerline',
+        },
+      };
+    }
+
+    return {
+      kind: 'maneuver',
+      maneuver: {
+        action: 'feint',
+        targetRange: 'mid',
+        durationMs: scaleDur(820),
+        statusAr: 'الخصم يموّه بالكتف ويراقب حراستك — حافظ على هدوئك!',
+        statusEn: 'Opponent feints & reads your guard — stay composed!',
+        adaptNoteAr: 'تمويه استطلاعي لاختبار سرعة رد فعلك',
+        adaptNoteEn: 'Probing shoulder feint to test your reaction',
+      },
+    };
+  }
+
+  return {
+    kind: 'exchange',
+    plan: planAdaptiveExchange(mem, guardStatus, tempoSpeed, pace),
   };
 }
 
@@ -411,20 +592,30 @@ export interface PlayerInitiativeResult {
 export function evaluatePlayerInitiativeStrike(
   mem: SparringMemory,
   move: Exclude<MoveId, 'idle'>,
-  currentPhase: 'guard' | 'telegraph' | 'feint' | 'counter_window' | 'stunned' | 'opp_block',
+  currentPhase:
+    | 'guard'
+    | 'shell_guard'
+    | 'footwork'
+    | 'telegraph'
+    | 'feint'
+    | 'counter_window'
+    | 'stunned'
+    | 'opp_block'
+    | 'opp_evade',
   nowMs: number
 ): PlayerInitiativeResult {
   const profile = SPARRING_ARCHETYPES[mem.archetype];
   mem.punchCounts[move] = (mem.punchCounts[move] ?? 0) + 1;
   mem.recentPunches = [...mem.recentPunches.slice(-4), move];
 
+  const isBodyShot = move === 'body_left' || move === 'body_right';
   const isPower =
     move === 'cross' ||
     move === 'lead_hook' ||
     move === 'rear_hook' ||
     move === 'rear_uppercut' ||
     move === 'lead_uppercut';
-  const baseDmg = move === 'jab' ? 7 : move === 'body_left' || move === 'body_right' ? 9 : isPower ? 12 : 8;
+  const baseDmg = move === 'jab' ? 7 : isBodyShot ? 10 : isPower ? 12 : 8;
 
   // Check if player spammed the exact same move 3 times in a row
   const lastThree = mem.recentPunches.slice(-3);
@@ -512,42 +703,83 @@ export function evaluatePlayerInitiativeStrike(
     }
   }
 
-  // 4. FREE INITIATIVE AGAINST GUARD -> AI dynamically reads, blocks, slips, or gets cracked!
+  // 4. FREE INITIATIVE AGAINST GUARD / SHELL / FOOTWORK -> AI dynamically slips, rolls, steps back, blocks, or gets cracked!
   const roll = Math.random();
-  const effectiveSlipChance =
-    profile.slipCounterChance + (isPredictableSpam ? 0.34 : 0) - (move === 'jab' ? 0.12 : 0);
-  const effectiveBlockChance =
-    profile.blockChance * (mem.oppGuardIntegrity / 100) + (isPredictableSpam ? 0.2 : 0);
+  const shellHeadBoost = currentPhase === 'shell_guard' && !isBodyShot ? 0.32 : 0;
+  const shellBodyBonus = currentPhase === 'shell_guard' && isBodyShot ? -0.28 : 0;
+  const footworkEvadeBoost = currentPhase === 'footwork' ? 0.14 : 0;
+
+  const effectiveSlipChance = Math.max(
+    0.05,
+    profile.slipCounterChance +
+      footworkEvadeBoost +
+      (isPredictableSpam ? 0.34 : 0) -
+      (move === 'jab' ? 0.1 : 0) -
+      (isBodyShot ? 0.12 : 0)
+  );
+  const effectiveBlockChance = Math.max(
+    0.06,
+    profile.blockChance * (mem.oppGuardIntegrity / 100) +
+      shellHeadBoost +
+      shellBodyBonus +
+      (isPredictableSpam ? 0.18 : 0)
+  );
 
   if (roll < effectiveSlipChance) {
     mem.consecutiveHitsOnOpp = 0;
+    const evadeVisual: SparringVisualAction =
+      move === 'lead_hook' || move === 'rear_hook'
+        ? 'roll_left'
+        : move === 'jab'
+        ? 'slip_right'
+        : move === 'cross'
+        ? 'slip_left'
+        : 'step_back';
+    const evadeAr =
+      evadeVisual === 'roll_left'
+        ? 'الخصم تدحرج تحت الهوك ببراعة!'
+        : evadeVisual === 'step_back'
+        ? 'الخصم تراجع للخلف وأفشل لكمتك!'
+        : 'الخصم انزلق وتفادى ضربتك بالرأس!';
+    const evadeEn =
+      evadeVisual === 'roll_left'
+        ? 'Opponent rolled right under your hook!'
+        : evadeVisual === 'step_back'
+        ? 'Opponent stepped back out of range!'
+        : 'Opponent slipped your head shot cleanly!';
     return {
       outcome: 'opp_slipped_counter',
       damage: 0,
       points: 0,
-      visualAction: 'feint',
+      visualAction: evadeVisual,
       comboChain: 0,
-      statusAr: isPredictableSpam
-        ? 'الخصم قرأ تكرارك وتفادى ضربتك — احذر الكاونتر!'
-        : 'الخصم انزلق تحت ضربتك ويجهّز رداً سريعاً!',
-      statusEn: isPredictableSpam
-        ? 'AI read your repeated punch & slipped — watch the counter!'
-        : 'Opponent slipped your shot — counter incoming!',
-      flashAr: 'تفاداك الخصم! استعد للرد!',
-      flashEn: 'Opponent Slipped! Watch Counter!',
+      statusAr: isPredictableSpam ? 'الخصم قرأ تكرارك وتفادى ضربتك — نوّع!' : evadeAr,
+      statusEn: isPredictableSpam ? 'AI read your repeated punch & evaded — mix it up!' : evadeEn,
+      flashAr:
+        evadeVisual === 'step_back'
+          ? 'تراجع الخصم!'
+          : evadeVisual === 'roll_left'
+          ? 'تدحرج الخصم!'
+          : 'تفاداك الخصم!',
+      flashEn:
+        evadeVisual === 'step_back'
+          ? 'Opponent Stepped Back!'
+          : evadeVisual === 'roll_left'
+          ? 'Opponent Rolled!'
+          : 'Opponent Slipped!',
       adaptNoteAr: isPredictableSpam
         ? 'الخصم كشف تكرار نفس اللكمة — نوّع هجومك!'
-        : 'الخصم يرد بكاونتر بعد تفادي هجومك',
+        : 'الخصم يفعّل الدفاع وحركة الرأس ضد هجومك',
       adaptNoteEn: isPredictableSpam
         ? 'AI read your repeated punch — mix up angles!'
-        : 'AI firing counter after slipping your lead',
+        : 'AI using active head movement & footwork defense',
     };
   }
 
   if (roll < effectiveSlipChance + effectiveBlockChance) {
     mem.oppBlocks += 1;
-    mem.oppGuardIntegrity = Math.max(25, mem.oppGuardIntegrity - (move === 'body_left' || move === 'body_right' ? 24 : 15));
-    const chip = Math.max(2, Math.round(baseDmg * 0.25));
+    mem.oppGuardIntegrity = Math.max(20, mem.oppGuardIntegrity - (isBodyShot ? 28 : 14));
+    const chip = Math.max(2, Math.round(baseDmg * 0.22));
     return {
       outcome: 'opp_blocked',
       damage: chip,
@@ -556,8 +788,8 @@ export function evaluatePlayerInitiativeStrike(
       comboChain: mem.consecutiveHitsOnOpp,
       statusAr: 'صدّ الخصم بقفازيه — غيّر المستوى للجسم أو واصل الكومبو!',
       statusEn: 'Blocked on his gloves — switch to body or double up!',
-      flashAr: 'صدّ الخصم — واصل الضغط!',
-      flashEn: 'Guard Blocked — Mix Levels!',
+      flashAr: 'صدّ الخصم — غيّر للجسم!',
+      flashEn: 'Guard Blocked — Go Body!',
     };
   }
 
