@@ -565,11 +565,14 @@ export class SparringSticks3D {
     this.buildStick(this.leftStick, 0xdc2626, 0x38bdf8);
     this.buildStick(this.rightStick, 0xea580c, 0xf59e0b);
 
-    this.leftStick.position.set(-0.56, 1.46, 0.78);
-    this.leftStick.rotation.set(0.35, 0.2, 0.14);
+    this.leftStick.rotation.order = 'YXZ';
+    this.rightStick.rotation.order = 'YXZ';
 
-    this.rightStick.position.set(0.56, 1.46, 0.78);
-    this.rightStick.rotation.set(0.35, -0.2, -0.14);
+    this.leftStick.position.set(-0.48, 1.38, 0.76);
+    this.leftStick.rotation.set(-0.14, 0.26, 0.1);
+
+    this.rightStick.position.set(0.48, 1.38, 0.76);
+    this.rightStick.rotation.set(-0.14, -0.26, -0.1);
 
     this.group.add(this.leftStick, this.rightStick);
     this.group.visible = false;
@@ -635,81 +638,169 @@ export class SparringSticks3D {
     this.attackProgress = THREE.MathUtils.clamp(progress, 0, 1.2);
   }
 
+  /** Realistic boxing straight-punch extension curve: brief chamber -> explosive snap -> peak hang -> crisp recoil */
+  private straightPunchCurve(p: number): number {
+    if (p <= 0 || p >= 1) return 0;
+    if (p < 0.14) {
+      // Subtle shoulder chamber telegraph before firing straight down the pipe
+      const t = p / 0.14;
+      return -0.07 * Math.sin(t * Math.PI);
+    }
+    if (p < 0.52) {
+      // Explosive snap into target centerline
+      const t = (p - 0.14) / 0.38;
+      return 1 - Math.pow(1 - t, 3);
+    }
+    if (p < 0.64) {
+      // Brief peak extension at full reach
+      return 1;
+    }
+    // Crisp retraction back along the exact same diagonal line to guard
+    const t = (p - 0.64) / 0.36;
+    return Math.pow(1 - t, 2);
+  }
+
   public update(delta: number, elapsed: number) {
     if (!this.group.visible) return;
     const dt = Math.min(delta, 0.05);
-    const idleBob = Math.sin(elapsed * 3.8) * 0.028;
+    const idleBob = Math.sin(elapsed * 3.8) * 0.024;
 
-    // Neutral coach guard posture
-    let lX = -0.54;
-    let lY = 1.46 + idleBob;
-    let lZ = 0.72;
-    let lRx = 0.34;
-    let lRy = 0.22;
-    let lRz = 0.14;
+    // Tip distance along local +Z from stick origin to striking tip center
+    const TIP_LEN = 0.67;
 
-    let rX = 0.54;
-    let rY = 1.46 - idleBob;
-    let rZ = 0.72;
-    let rRx = 0.34;
-    let rRy = -0.22;
-    let rRz = -0.14;
+    // Neutral boxing coach guard posture (tips held up & slightly angled toward centerline)
+    let lX = -0.48;
+    let lY = 1.38 + idleBob;
+    let lZ = 0.76;
+    let lRx = -0.14;
+    let lRy = 0.26;
+    let lRz = 0.1;
+
+    let rX = 0.48;
+    let rY = 1.38 - idleBob;
+    let rZ = 0.76;
+    let rRx = -0.14;
+    let rRy = -0.26;
+    let rRz = -0.1;
 
     const p = Math.min(1, this.attackProgress);
     const thrust = this.activeType ? Math.sin(p * Math.PI) : 0;
 
     if (this.activeType === 'jab') {
-      // Sharp straight jab from left stick into left/center head lane
-      lX = THREE.MathUtils.lerp(-0.5, -0.14, thrust);
-      lY = THREE.MathUtils.lerp(1.46, 1.54, thrust);
-      lZ = THREE.MathUtils.lerp(0.74, 1.98, thrust);
-      lRx = THREE.MathUtils.lerp(0.34, 0.02, thrust);
-      lRy = THREE.MathUtils.lerp(0.22, 0.05, thrust);
+      // True boxing Jab: launches from left shoulder guard and drives diagonally straight into opponent's centerline face (0, 1.51, 2.24)
+      const ext = this.straightPunchCurve(p);
+      const startX = -0.48;
+      const startY = 1.40;
+      const startZ = 0.72;
+      const targetX = 0.0;
+      const targetY = 1.51;
+      const targetZ = 2.24;
+
+      const dx = targetX - startX;
+      const dy = targetY - startY;
+      const dz = targetZ - startZ;
+      const dist = Math.hypot(dx, dy, dz);
+      const dirX = dx / dist;
+      const dirY = dy / dist;
+      const dirZ = dz / dist;
+
+      // Exact YXZ angles aiming local +Z straight along the diagonal shoulder-to-chin vector
+      const aimRy = Math.atan2(dx, dz);
+      const aimRx = -Math.atan2(dy, Math.hypot(dx, dz));
+
+      // Full-extension base stops so tip lands dead-center right in front of POV camera (z = 2.24 vs cam z = 2.42)
+      const endBaseX = targetX - dirX * TIP_LEN;
+      const endBaseY = targetY - dirY * TIP_LEN;
+      const endBaseZ = targetZ - dirZ * TIP_LEN;
+
+      lX = startX + (endBaseX - startX) * ext;
+      lY = startY + (endBaseY - startY) * ext;
+      lZ = startZ + (endBaseZ - startZ) * ext;
+      lRx = aimRx;
+      lRy = aimRy;
+      lRz = THREE.MathUtils.lerp(0.1, -0.18, Math.max(0, ext));
+
+      // Non-punching rear hand tightens slightly to protect chin during jab
+      rX = THREE.MathUtils.lerp(0.48, 0.38, Math.max(0, ext));
+      rZ = THREE.MathUtils.lerp(0.76, 0.66, Math.max(0, ext));
     } else if (this.activeType === 'cross') {
-      // Heavy straight cross down center from right stick
-      rX = THREE.MathUtils.lerp(0.5, 0.14, thrust);
-      rY = THREE.MathUtils.lerp(1.46, 1.54, thrust);
-      rZ = THREE.MathUtils.lerp(0.74, 2.02, thrust);
-      rRx = THREE.MathUtils.lerp(0.34, 0.02, thrust);
-      rRy = THREE.MathUtils.lerp(-0.22, -0.05, thrust);
+      // True boxing Cross: launches from right rear shoulder and drives diagonally straight down the pipe into opponent's centerline chin (0, 1.51, 2.26)
+      const ext = this.straightPunchCurve(p);
+      const startX = 0.52;
+      const startY = 1.40;
+      const startZ = 0.66;
+      const targetX = 0.0;
+      const targetY = 1.51;
+      const targetZ = 2.26;
+
+      const dx = targetX - startX;
+      const dy = targetY - startY;
+      const dz = targetZ - startZ;
+      const dist = Math.hypot(dx, dy, dz);
+      const dirX = dx / dist;
+      const dirY = dy / dist;
+      const dirZ = dz / dist;
+
+      const aimRy = Math.atan2(dx, dz);
+      const aimRx = -Math.atan2(dy, Math.hypot(dx, dz));
+
+      const endBaseX = targetX - dirX * TIP_LEN;
+      const endBaseY = targetY - dirY * TIP_LEN;
+      const endBaseZ = targetZ - dirZ * TIP_LEN;
+
+      rX = startX + (endBaseX - startX) * ext;
+      rY = startY + (endBaseY - startY) * ext;
+      rZ = startZ + (endBaseZ - startZ) * ext;
+      rRx = aimRx;
+      rRy = aimRy;
+      rRz = THREE.MathUtils.lerp(-0.1, 0.22, Math.max(0, ext));
+
+      // Non-punching lead hand pulls back to guard as shoulders rotate into cross
+      lX = THREE.MathUtils.lerp(-0.48, -0.40, Math.max(0, ext));
+      lZ = THREE.MathUtils.lerp(0.76, 0.64, Math.max(0, ext));
     } else if (this.activeType === 'lead_hook') {
-      // Wide horizontal sweeping hook from left -> right across eye-level
-      lX = THREE.MathUtils.lerp(-0.82, 0.42, p);
-      lY = 1.56;
-      lZ = THREE.MathUtils.lerp(0.92, 1.78, thrust);
-      lRx = 0.04;
-      lRy = THREE.MathUtils.lerp(1.35, -0.45, p);
-      lRz = 0.05;
+      // Wide horizontal sweeping hook from left -> right across eye-level (tip sweeps cleanly across center at z ≈ 2.24)
+      lX = THREE.MathUtils.lerp(-0.78, 0.34, p);
+      lY = 1.54;
+      lZ = THREE.MathUtils.lerp(1.06, 1.62, thrust);
+      lRx = -0.02;
+      lRy = THREE.MathUtils.lerp(1.22, -0.55, p);
+      lRz = 0.06;
     } else if (this.activeType === 'rear_hook') {
-      // Wide horizontal sweeping hook from right -> left across eye-level
-      rX = THREE.MathUtils.lerp(0.82, -0.42, p);
-      rY = 1.56;
-      rZ = THREE.MathUtils.lerp(0.92, 1.78, thrust);
-      rRx = 0.04;
-      rRy = THREE.MathUtils.lerp(-1.35, 0.45, p);
-      rRz = -0.05;
+      // Wide horizontal sweeping hook from right -> left across eye-level (tip sweeps cleanly across center at z ≈ 2.24)
+      rX = THREE.MathUtils.lerp(0.78, -0.34, p);
+      rY = 1.54;
+      rZ = THREE.MathUtils.lerp(1.06, 1.62, thrust);
+      rRx = -0.02;
+      rRy = THREE.MathUtils.lerp(-1.22, 0.55, p);
+      rRz = -0.06;
     } else if (this.activeType === 'uppercut') {
-      // Rising uppercut thrust from low torso up toward chin!
-      rX = THREE.MathUtils.lerp(0.38, 0.02, thrust);
-      rY = THREE.MathUtils.lerp(0.98, 1.62, thrust);
-      rZ = THREE.MathUtils.lerp(0.85, 1.88, thrust);
-      rRx = THREE.MathUtils.lerp(0.75, -0.48, thrust);
-      rRy = 0;
+      // Rising uppercut thrust from low torso straight up into center chin (0, 1.54, 2.22)
+      const ext = this.straightPunchCurve(p);
+      const extPos = Math.max(0, ext);
+      rX = THREE.MathUtils.lerp(0.36, 0.04, extPos);
+      rY = THREE.MathUtils.lerp(0.94, 1.24, extPos);
+      rZ = THREE.MathUtils.lerp(0.92, 1.64, extPos);
+      rRx = THREE.MathUtils.lerp(0.18, -0.46, extPos);
+      rRy = THREE.MathUtils.lerp(-0.24, -0.06, extPos);
+      rRz = THREE.MathUtils.lerp(-0.1, 0.12, extPos);
     }
 
-    this.leftStick.position.x = THREE.MathUtils.damp(this.leftStick.position.x, lX, 20, dt);
-    this.leftStick.position.y = THREE.MathUtils.damp(this.leftStick.position.y, lY, 20, dt);
-    this.leftStick.position.z = THREE.MathUtils.damp(this.leftStick.position.z, lZ, 20, dt);
-    this.leftStick.rotation.x = THREE.MathUtils.damp(this.leftStick.rotation.x, lRx, 20, dt);
-    this.leftStick.rotation.y = THREE.MathUtils.damp(this.leftStick.rotation.y, lRy, 20, dt);
-    this.leftStick.rotation.z = THREE.MathUtils.damp(this.leftStick.rotation.z, lRz, 20, dt);
+    const followLambda = this.activeType ? 28 : 16;
 
-    this.rightStick.position.x = THREE.MathUtils.damp(this.rightStick.position.x, rX, 20, dt);
-    this.rightStick.position.y = THREE.MathUtils.damp(this.rightStick.position.y, rY, 20, dt);
-    this.rightStick.position.z = THREE.MathUtils.damp(this.rightStick.position.z, rZ, 20, dt);
-    this.rightStick.rotation.x = THREE.MathUtils.damp(this.rightStick.rotation.x, rRx, 20, dt);
-    this.rightStick.rotation.y = THREE.MathUtils.damp(this.rightStick.rotation.y, rRy, 20, dt);
-    this.rightStick.rotation.z = THREE.MathUtils.damp(this.rightStick.rotation.z, rRz, 20, dt);
+    this.leftStick.position.x = THREE.MathUtils.damp(this.leftStick.position.x, lX, followLambda, dt);
+    this.leftStick.position.y = THREE.MathUtils.damp(this.leftStick.position.y, lY, followLambda, dt);
+    this.leftStick.position.z = THREE.MathUtils.damp(this.leftStick.position.z, lZ, followLambda, dt);
+    this.leftStick.rotation.x = THREE.MathUtils.damp(this.leftStick.rotation.x, lRx, followLambda, dt);
+    this.leftStick.rotation.y = THREE.MathUtils.damp(this.leftStick.rotation.y, lRy, followLambda, dt);
+    this.leftStick.rotation.z = THREE.MathUtils.damp(this.leftStick.rotation.z, lRz, followLambda, dt);
+
+    this.rightStick.position.x = THREE.MathUtils.damp(this.rightStick.position.x, rX, followLambda, dt);
+    this.rightStick.position.y = THREE.MathUtils.damp(this.rightStick.position.y, rY, followLambda, dt);
+    this.rightStick.position.z = THREE.MathUtils.damp(this.rightStick.position.z, rZ, followLambda, dt);
+    this.rightStick.rotation.x = THREE.MathUtils.damp(this.rightStick.rotation.x, rRx, followLambda, dt);
+    this.rightStick.rotation.y = THREE.MathUtils.damp(this.rightStick.rotation.y, rRy, followLambda, dt);
+    this.rightStick.rotation.z = THREE.MathUtils.damp(this.rightStick.rotation.z, rRz, followLambda, dt);
   }
 
   public dispose() {
