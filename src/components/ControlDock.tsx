@@ -195,7 +195,7 @@ export function ControlDock({
 }: ControlDockProps) {
   const [toolsOpen, setToolsOpen] = useState(false);
 
-  if (section === 'studio') return null;
+  if (section === 'studio' || section === 'extras') return null;
 
   const quickStrikes: Exclude<MoveId, 'idle'>[] = [
     'jab',

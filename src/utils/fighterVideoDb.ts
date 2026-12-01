@@ -136,10 +136,20 @@ export async function deleteFighterPack(packId: string): Promise<void> {
 export async function saveMoveVideoClip(
   packId: string,
   moveId: MoveId,
-  file: File
+  file: File,
+  trimStartSec?: number,
+  trimEndSec?: number
 ): Promise<MoveVideoClipInfo> {
   const db = await openDb();
   const resolvedMime = inferClipMimeType(file.name, file.type);
+  const cleanStart =
+    trimStartSec !== undefined && Number.isFinite(trimStartSec)
+      ? Math.max(0, Number(trimStartSec.toFixed(2)))
+      : undefined;
+  const cleanEnd =
+    trimEndSec !== undefined && Number.isFinite(trimEndSec) && trimEndSec > 0
+      ? Math.max((cleanStart ?? 0) + 0.08, Number(trimEndSec.toFixed(2)))
+      : undefined;
   const record: StoredClipRecord = {
     key: `${packId}::${moveId}`,
     packId,
@@ -147,6 +157,8 @@ export async function saveMoveVideoClip(
     blob: file,
     fileName: file.name,
     mimeType: resolvedMime,
+    trimStartSec: cleanStart,
+    trimEndSec: cleanEnd,
     updatedAt: Date.now(),
   };
   await new Promise<void>((resolve, reject) => {
@@ -161,6 +173,8 @@ export async function saveMoveVideoClip(
     fileName: file.name,
     mimeType: resolvedMime,
     isAnimatedImage: isAnimatedImageClip(resolvedMime, file.name),
+    trimStartSec: cleanStart,
+    trimEndSec: cleanEnd,
     updatedAt: record.updatedAt,
   };
 }

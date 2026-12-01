@@ -7,6 +7,7 @@ import {
   Hand,
   PlusSquare,
   Sliders,
+  Sparkles,
   Swords,
 } from 'lucide-react';
 import type {
@@ -19,12 +20,17 @@ import type {
   ConditioningHudState,
   ConditioningPreset,
   DrillsSubTab,
+  ExtrasSubTab,
   FightIqHudState,
   FightIqScenarioId,
+  FightNightBoutResult,
+  FightNightCareerRecord,
+  FightNightOpponent,
   FighterPack,
   FighterProfile,
   FighterRadarMetrics,
   FighterSource,
+  FormFaultEvent,
   HeadFootFocus,
   HeadFootHudState,
   HeavyBagHudState,
@@ -94,7 +100,16 @@ import { ArenaViewport } from './components/ArenaViewport';
 import { ControlDock } from './components/ControlDock';
 import { FighterStudioPanel } from './components/FighterStudioPanel';
 import { ProfileSetupPanel } from './components/ProfileSetupPanel';
+import { ExtrasHubPanel } from './components/ExtrasHubPanel';
 import { GuideModal } from './components/GuideModal';
+import {
+  DEFAULT_CAREER_RECORD,
+  loadFightNightCareer,
+  loadWeeklyPlanDone,
+  saveFightNightCareer,
+  saveWeeklyPlanDone,
+  type WeeklyPlanDay,
+} from './data/extrasData';
 import { FighterCardModal } from './components/FighterCardModal';
 import { ReplayModal } from './components/ReplayModal';
 import { CampsModal } from './components/CampsModal';
@@ -167,6 +182,8 @@ const DEFAULT_SETTINGS: TrainingSettings = {
   sparringPace: 'realistic',
   sparringVoiceHint: false,
   videoSyncOffsetMs: 0,
+  tenSecondClapperEnabled: true,
+  formCheckAlertsEnabled: true,
 };
 
 function makeInitialSparringHud(
@@ -410,9 +427,49 @@ export function App() {
   const [section, setSection] = useState<MainSection>('arena');
   const [interactiveSubMode, setInteractiveSubMode] = useState<InteractiveSubMode>('mitts');
   const [studioSubTab, setStudioSubTab] = useState<StudioSubTab>('fighter');
+  const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('formcheck');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [tvMode, setTvMode] = useState(false);
+
+  // Pro Suite (Extras) live states
+  const [formFaults, setFormFaults] = useState<FormFaultEvent[]>([]);
+  const [career, setCareer] = useState<FightNightCareerRecord>(() => loadFightNightCareer());
+  const [activeFightNightBout, setActiveFightNightBout] = useState<FightNightOpponent | null>(null);
+  const activeFightNightBoutRef = useRef<FightNightOpponent | null>(null);
+  activeFightNightBoutRef.current = activeFightNightBout;
+  const fightNightRoundScoresRef = useRef<{ round: number; player: number; opp: number }[]>([]);
+  const recentPunchHistoryRef = useRef<Exclude<MoveId, 'idle'>[]>([]);
+  const strikesSinceDodgeRef = useRef<number>(0);
+  const lastFormFaultAtRef = useRef<number>(0);
+  const [completedWeekDays, setCompletedWeekDays] = useState<number[]>(() => loadWeeklyPlanDone());
+
+  const pushFormFault = useCallback(
+    (
+      type: FormFaultEvent['type'],
+      titleAr: string,
+      titleEn: string,
+      fixAr: string,
+      fixEn: string
+    ) => {
+      const now = Date.now();
+      if (type !== 'guard_drop' && now - lastFormFaultAtRef.current < 4200) return;
+      lastFormFaultAtRef.current = now;
+      setFormFaults((prev) => [
+        {
+          id: `${type}-${now}-${Math.random().toString(36).slice(2, 5)}`,
+          type,
+          timestamp: now,
+          titleAr,
+          titleEn,
+          fixAr,
+          fixEn,
+        },
+        ...prev.slice(0, 29),
+      ]);
+    },
+    []
+  );
 
   // Active mode selections
   const [selectedComboId, setSelectedComboId] = useState<string>('auto');
@@ -1097,6 +1154,44 @@ export function App() {
 
       triggerFighterMove(move);
       recordPunchMetric(move);
+
+      // Real-time Form Check: detect repeated single-punch spam & static head after combos
+      if (sessionRunningRef.current && !isRestPhaseRef.current) {
+        const hist = recentPunchHistoryRef.current;
+        hist.push(move);
+        if (hist.length > 5) hist.shift();
+        strikesSinceDodgeRef.current += 1;
+
+        if (
+          settingsRef.current.formCheckAlertsEnabled &&
+          hist.length >= 3 &&
+          hist[hist.length - 1] === hist[hist.length - 2] &&
+          hist[hist.length - 2] === hist[hist.length - 3]
+        ) {
+          pushFormFault(
+            'repeat_punch',
+            `تكرار نفس اللكمة (${def.nameAr}) 3 مرات متتالية`,
+            `Repeated ${def.nameEn} 3 times in a row`,
+            'نوّع بين الرأس والجسم أو أضف انزلاقاً بعد اللكمة الثانية لتجنب الكاونتر.',
+            'Mix head-to-body levels or add a slip after the second strike to avoid counters.'
+          );
+          hist.length = 0;
+        } else if (
+          settingsRef.current.formCheckAlertsEnabled &&
+          strikesSinceDodgeRef.current >= 7 &&
+          (mode === 'sparring' || mode === 'shadow' || mode === 'heavybag')
+        ) {
+          pushFormFault(
+            'no_head_movement',
+            'ثبات الرأس بعد 7 لكمات متواصلة',
+            'Static head after 7 consecutive punches',
+            'حرّك رأسك يميناً أو يساراً (Slip / Roll) فور انتهاء كل كومبو.',
+            'Move your head off the centerline (Slip / Roll) immediately after finishing a combo.'
+          );
+          strikesSinceDodgeRef.current = 0;
+        }
+      }
+
       const isExactMittMatch = mode === 'mitts' && move === mittTargetMoveRef.current;
       setLiveStats((prev) => ({
         ...prev,
@@ -1447,6 +1542,7 @@ export function App() {
         return;
       }
       triggerFighterMove(dodge);
+      strikesSinceDodgeRef.current = 0;
 
       // Cobra Reflex Bag Rebound Slip
       if (mode === 'cobra') {
@@ -1833,6 +1929,13 @@ export function App() {
       const s = settingsRef.current;
       if (!s.guardAlertEnabled || !sessionRunningRef.current || isRestPhaseRef.current) return;
       setLiveStats((prev) => ({ ...prev, guardDrops: prev.guardDrops + 1 }));
+      pushFormFault(
+        'guard_drop',
+        'هبوط اليد الحامية (Guard Drop)',
+        'Low Guard Detected (Guard Drop)',
+        'أعد قفازيك فوراً لحماية الذقن والصدغين بعد كل لكمة.',
+        'Snap both gloves back to your cheekbones immediately after every strike.'
+      );
       if (activeChallengeRef.current === 'ironguard') {
         ironGuardCleanSecRef.current = 0;
         setIronGuardCleanSec(0);
@@ -1908,7 +2011,8 @@ export function App() {
     engine.setMirrorView(settings.mirrorView);
     engine.setTrainingMode(activeMode, settings.cameraPreset);
 
-    const shouldPauseWebGl = settings.audioOnlyMode || section === 'studio' || useVideoFighter;
+    const shouldPauseWebGl =
+      settings.audioOnlyMode || section === 'studio' || section === 'extras' || useVideoFighter;
     engine.setExternalPause(shouldPauseWebGl);
 
     if (!shouldPauseWebGl) {
@@ -2126,18 +2230,95 @@ export function App() {
 
       setSecondsLeft((prev) => {
         if (prev === 11 && !isRestPhase) {
-          audioEngine.playClapper();
+          if (settingsRef.current.tenSecondClapperEnabled) {
+            audioEngine.playClapper();
+          }
           audioEngine.speak('آخر عشر ثواني!', 'Ten seconds left!', settingsRef.current.voiceCoachLang);
         }
 
         if (prev <= 1) {
           const camp = activeCampRef.current;
           const challenge = activeChallengeRef.current;
-          const totalR = challenge ? 1 : camp ? camp.rounds.length : settings.totalRounds;
+          const fightBout = activeFightNightBoutRef.current;
+          const totalR = challenge
+            ? 1
+            : fightBout
+            ? fightBout.rounds
+            : camp
+            ? camp.rounds.length
+            : settings.totalRounds;
 
           if (!isRestPhase) {
             audioEngine.playBell(3);
+
+            // Record official 10-point judge scorecard for Fight Night Career rounds
+            if (fightBout) {
+              const j = computeTenPointScore(sparringMemoryRef.current);
+              fightNightRoundScoresRef.current = [
+                ...fightNightRoundScoresRef.current.filter((r) => r.round !== currentRound),
+                { round: currentRound, player: j.player, opp: j.opp },
+              ];
+            }
+
             if (currentRound >= totalR) {
+              if (fightBout) {
+                const roundScores =
+                  fightNightRoundScoresRef.current.length > 0
+                    ? fightNightRoundScoresRef.current
+                    : [{ round: 1, player: 10, opp: 9 }];
+                const pTot = roundScores.reduce((acc, r) => acc + r.player, 0);
+                const oTot = roundScores.reduce((acc, r) => acc + r.opp, 0);
+                const isKo = sparringMemoryRef.current.playerCleanHits >= fightBout.rounds * 12 && pTot > oTot;
+                const outcome: FightNightBoutResult['outcome'] =
+                  pTot > oTot ? 'win' : pTot < oTot ? 'loss' : 'draw';
+                const result: FightNightBoutResult = {
+                  id: `bout-${Date.now()}`,
+                  dateIso: new Date().toISOString(),
+                  opponentId: fightBout.id,
+                  opponentNameAr: fightBout.nameAr,
+                  opponentNameEn: fightBout.nameEn,
+                  outcome,
+                  methodAr:
+                    outcome === 'win'
+                      ? isKo
+                        ? 'فوز بالضربة القاضية الفنية (TKO)'
+                        : 'فوز بقرار الحكّام'
+                      : outcome === 'loss'
+                      ? 'خسارة بالنقاط'
+                      : 'تعادل رسمي',
+                  methodEn:
+                    outcome === 'win'
+                      ? isKo
+                        ? 'Win by TKO'
+                        : 'Win by Decision'
+                      : outcome === 'loss'
+                      ? 'Loss by Decision'
+                      : 'Official Draw',
+                  playerTotal: pTot,
+                  oppTotal: oTot,
+                  roundScores,
+                  playerHits: sparringMemoryRef.current.playerCleanHits,
+                  oppHits: sparringMemoryRef.current.oppCleanHits,
+                };
+                setCareer((prevCareer) => {
+                  const next: FightNightCareerRecord = {
+                    wins: prevCareer.wins + (outcome === 'win' ? 1 : 0),
+                    losses: prevCareer.losses + (outcome === 'loss' ? 1 : 0),
+                    draws: prevCareer.draws + (outcome === 'draw' ? 1 : 0),
+                    knockouts: prevCareer.knockouts + (outcome === 'win' && isKo ? 1 : 0),
+                    defeatedIds:
+                      outcome === 'win' && !prevCareer.defeatedIds.includes(fightBout.id)
+                        ? [...prevCareer.defeatedIds, fightBout.id]
+                        : prevCareer.defeatedIds,
+                    history: [result, ...prevCareer.history].slice(0, 20),
+                  };
+                  saveFightNightCareer(next);
+                  return next;
+                });
+                setActiveFightNightBout(null);
+                fightNightRoundScoresRef.current = [];
+              }
+
               if (challenge === 'burnout60') {
                 updateChallengeRecord({ burnout60BestStrikes: liveStatsRef.current.strikes });
               } else if (challenge === 'ironguard') {
@@ -2149,12 +2330,16 @@ export function App() {
               setShadowPaceDelta(null);
               logCompletedSession(Boolean(camp));
               audioEngine.speak(
-                challenge
+                fightBout
+                  ? 'انتهى النزال! راجع بطاقة الحكّام في تبويب إضافات جديدة!'
+                  : challenge
                   ? 'أحسنت يا بطل! أتممت التحدي!'
                   : camp
                   ? 'أحسنت يا بطل! أتممت المعسكر بالكامل!'
                   : 'انتهت الجلسة! أداء رائع يا بطل.',
-                challenge
+                fightBout
+                  ? 'Fight complete! Check your official judge scorecard in Pro Suite!'
+                  : challenge
                   ? 'Challenge complete! Incredible effort!'
                   : camp
                   ? 'Camp complete! Champion performance!'
@@ -3604,7 +3789,7 @@ export function App() {
 
   const handleToggleSession = useCallback(() => {
     audioEngine.unlock();
-    if (section === 'studio') setSection('arena');
+    if (section === 'studio' || section === 'extras') setSection('arena');
 
     if (prepCountdown !== null) {
       cancelPrepCountdown();
@@ -3811,7 +3996,7 @@ export function App() {
     setTvMode((prev) => {
       const next = !prev;
       if (next) {
-        if (section === 'studio') setSection('arena');
+        if (section === 'studio' || section === 'extras') setSection('arena');
         document.documentElement.requestFullscreen?.().catch(() => {});
       } else {
         if (document.fullscreenElement) {
@@ -4269,6 +4454,152 @@ export function App() {
     updateSettings({ fighterSource: '3d' });
   }, [updateSettings]);
 
+  // --- Pro Suite (إضافات جديدة) Handlers ---
+  const handleLaunchFormCheckSession = useCallback(() => {
+    audioEngine.unlock();
+    updateSettings({ guardAlertEnabled: true, formCheckAlertsEnabled: true });
+    if (!cameraState.active) {
+      startCamera();
+    }
+    setSection('arena');
+    if (!sessionRunningRef.current) {
+      setCurrentRound(1);
+      setIsRestPhase(false);
+      setSecondsLeft(settingsRef.current.roundSeconds);
+      sessionStartRef.current = Date.now();
+      setSessionRunning(true);
+      audioEngine.playBell(1);
+    }
+  }, [cameraState.active, startCamera, updateSettings]);
+
+  const handleStartFightNightBout = useCallback(
+    (opp: FightNightOpponent) => {
+      audioEngine.unlock();
+      fightNightRoundScoresRef.current = [];
+      setActiveFightNightBout(opp);
+      setActiveCamp(null);
+      setActiveChallenge(null);
+      updateSettings({
+        sparringArchetype: opp.archetype,
+        sparringPace: opp.pace,
+        totalRounds: opp.rounds,
+        roundSeconds: opp.roundSeconds,
+      });
+      setSection('sparring');
+      setCurrentRound(1);
+      setIsRestPhase(false);
+      setSecondsLeft(opp.roundSeconds);
+      sessionStartRef.current = Date.now();
+      resetSessionAnalytics();
+      setSessionRunning(true);
+      audioEngine.playBell(1);
+      audioEngine.speak(
+        `بداية النزال ضد ${opp.nameAr}!`,
+        `Fight night begins against ${opp.nameEn}!`,
+        settingsRef.current.voiceCoachLang
+      );
+    },
+    [resetSessionAnalytics, updateSettings]
+  );
+
+  const handleSaveSplitSegments = useCallback(
+    async (
+      file: File,
+      segments: { moveId: MoveId; startSec: number; endSec: number }[],
+      activateVideoAfter: boolean
+    ): Promise<number> => {
+      let targetPackId = activePack?.id ?? null;
+      if (!targetPackId) {
+        const created = await createFighterPack(
+          settingsRef.current.lang === 'ar' ? 'ملاكمي المقسّم' : 'My Split Fighter'
+        );
+        setFighterPacks((prev) => [...prev, created]);
+        targetPackId = created.id;
+        updateSettings({ activeVideoPackId: created.id });
+      }
+      const added: Partial<Record<MoveId, MoveVideoClipInfo>> = {};
+      for (const seg of segments) {
+        const info = await saveMoveVideoClip(
+          targetPackId,
+          seg.moveId,
+          file,
+          seg.startSec,
+          seg.endSec
+        );
+        added[seg.moveId] = info;
+      }
+      setPackClips((prev) => ({ ...prev, ...added }));
+      if (activateVideoAfter) {
+        updateSettings({ fighterSource: 'video', activeVideoPackId: targetPackId });
+        setSection('arena');
+      }
+      return segments.length;
+    },
+    [activePack, updateSettings]
+  );
+
+  const handleToggleWeekDay = useCallback((dayIdx: number) => {
+    setCompletedWeekDays((prev) => {
+      const next = prev.includes(dayIdx)
+        ? prev.filter((d) => d !== dayIdx)
+        : [...prev, dayIdx].sort((a, b) => a - b);
+      saveWeeklyPlanDone(next);
+      return next;
+    });
+  }, []);
+
+  const handleLaunchWeeklyDay = useCallback(
+    (day: WeeklyPlanDay) => {
+      audioEngine.unlock();
+      setCompletedWeekDays((prev) => {
+        if (prev.includes(day.dayIndex)) return prev;
+        const next = [...prev, day.dayIndex].sort((a, b) => a - b);
+        saveWeeklyPlanDone(next);
+        return next;
+      });
+      updateSettings({
+        totalRounds: day.recommendedRounds,
+        roundSeconds: day.recommendedSec,
+      });
+      activateTrainingMode(day.mode);
+      setCurrentRound(1);
+      setIsRestPhase(false);
+      setSecondsLeft(day.recommendedSec);
+      sessionStartRef.current = Date.now();
+      setSessionRunning(true);
+      audioEngine.playBell(1);
+    },
+    [activateTrainingMode, updateSettings]
+  );
+
+  const handleApplyTimerPresetAndStart = useCallback(
+    (totalRounds: number, roundSeconds: number, restSeconds: number, startNow: boolean) => {
+      audioEngine.unlock();
+      updateSettings({ totalRounds, roundSeconds, restSeconds });
+      setSecondsLeft(roundSeconds);
+      setCurrentRound(1);
+      setIsRestPhase(false);
+      if (startNow) {
+        setSection('arena');
+        sessionStartRef.current = Date.now();
+        setSessionRunning(true);
+        audioEngine.playBell(1);
+      } else {
+        showFlash(
+          settingsRef.current.lang === 'ar'
+            ? `تم ضبط الجولات: ${totalRounds} × ${Math.floor(roundSeconds / 60)}:${String(
+                roundSeconds % 60
+              ).padStart(2, '0')}`
+            : `Timer Applied: ${totalRounds} × ${Math.floor(roundSeconds / 60)}:${String(
+                roundSeconds % 60
+              ).padStart(2, '0')}`,
+          'success'
+        );
+      }
+    },
+    [showFlash, updateSettings]
+  );
+
   const mobileTabs: {
     id: MainSection;
     labelAr: string;
@@ -4281,6 +4612,7 @@ export function App() {
     { id: 'sparring', labelAr: 'اسبارنج', labelEn: 'Spar', Icon: Swords },
     { id: 'headfoot', labelAr: 'الرأس', labelEn: 'Head', Icon: Brain },
     { id: 'drills', labelAr: 'التدريبات', labelEn: 'Drills', Icon: Dumbbell },
+    { id: 'extras', labelAr: 'إضافات', labelEn: 'Extras', Icon: Sparkles },
     { id: 'studio', labelAr: 'الملاكم', labelEn: 'Studio', Icon: Sliders },
   ];
 
@@ -4319,7 +4651,7 @@ export function App() {
         {/* Stage (WebGL 3D OR Custom Video Fighter) */}
         <div
           className={
-            section === 'studio' && !tvMode
+            (section === 'studio' || section === 'extras') && !tvMode
               ? 'hidden'
               : 'flex-1 flex flex-col relative min-h-0 overflow-y-auto md:overflow-hidden'
           }
@@ -4336,7 +4668,13 @@ export function App() {
             isRestPhase={isRestPhase}
             currentRound={currentRound}
             totalRounds={
-              activeChallenge ? 1 : activeCamp ? activeCamp.rounds.length : settings.totalRounds
+              activeChallenge
+                ? 1
+                : activeFightNightBout
+                ? activeFightNightBout.rounds
+                : activeCamp
+                ? activeCamp.rounds.length
+                : settings.totalRounds
             }
             secondsLeft={secondsLeft}
             activeComboMoves={activeComboMoves}
@@ -4593,13 +4931,47 @@ export function App() {
             </div>
           </div>
         )}
+        {/* Pro Suite (إضافات جديدة) Panel */}
+        {section === 'extras' && !tvMode && (
+          <ExtrasHubPanel
+            lang={settings.lang}
+            activeSubTab={extrasSubTab}
+            onSelectSubTab={setExtrasSubTab}
+            settings={settings}
+            onUpdateSettings={updateSettings}
+            cameraState={cameraState}
+            onToggleCamera={() => (cameraState.active ? stopCamera() : startCamera())}
+            formFaults={formFaults}
+            onClearFormFaults={() => setFormFaults([])}
+            liveGuardDrops={liveStats.guardDrops}
+            liveStrikes={liveStats.strikes}
+            liveDodges={liveStats.dodges}
+            onLaunchFormCheckSession={handleLaunchFormCheckSession}
+            career={career}
+            activeBoutOpponent={activeFightNightBout}
+            onStartFightNightBout={handleStartFightNightBout}
+            onResetCareer={() => {
+              setCareer(DEFAULT_CAREER_RECORD);
+              saveFightNightCareer(DEFAULT_CAREER_RECORD);
+            }}
+            packs={fighterPacks}
+            activePackId={activePack?.id ?? null}
+            onSelectPack={(packId) => updateSettings({ activeVideoPackId: packId })}
+            onSaveSplitSegments={handleSaveSplitSegments}
+            history={history}
+            completedWeekDays={completedWeekDays}
+            onToggleWeekDay={handleToggleWeekDay}
+            onLaunchWeeklyDay={handleLaunchWeeklyDay}
+            onApplyTimerPresetAndStart={handleApplyTimerPresetAndStart}
+          />
+        )}
       </main>
 
-      {/* Mobile 7-Tab Bottom Navigation Bar */}
+      {/* Mobile 8-Tab Bottom Navigation Bar */}
       {!tvMode && (
         <nav
           aria-label={settings.lang === 'ar' ? 'شريط التنقل السفلي' : 'Mobile Navigation'}
-          className="lg:hidden shrink-0 h-16 bg-[#0A0D13]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-7 px-0.5 z-40"
+          className="lg:hidden shrink-0 h-16 bg-[#0A0D13]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-8 px-0.5 z-40"
         >
           {mobileTabs.map(({ id, labelAr, labelEn, Icon }) => {
             const active = section === id;
@@ -4613,7 +4985,7 @@ export function App() {
                 }`}
               >
                 <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="text-[10px] font-semibold leading-none whitespace-nowrap">
+                <span className="text-[9.5px] font-semibold leading-none whitespace-nowrap">
                   {settings.lang === 'ar' ? labelAr : labelEn}
                 </span>
               </button>

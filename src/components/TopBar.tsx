@@ -38,11 +38,12 @@ export function TopBar({
     { id: 'sparring', labelAr: 'اسبارنج', labelEn: 'Sparring' },
     { id: 'headfoot', labelAr: 'الرأس والقدمين', labelEn: 'Head & Foot' },
     { id: 'drills', labelAr: 'التدريبات', labelEn: 'Drills' },
+    { id: 'extras', labelAr: 'إضافات جديدة', labelEn: 'Pro Suite' },
     { id: 'studio', labelAr: 'الملاكم والضبط', labelEn: 'Studio & Setup' },
   ];
 
   return (
-    <header className="h-14 md:h-15 w-full shrink-0 border-b border-white/[0.08] bg-[#0A0D13]/95 backdrop-blur-md px-3 sm:px-5 md:px-7 flex items-center justify-between gap-2 md:gap-6 z-30">
+    <header className="h-14 md:h-15 w-full shrink-0 border-b border-white/[0.08] bg-[#0A0D13]/95 backdrop-blur-md px-3 sm:px-5 md:px-7 flex items-center justify-between gap-2 md:gap-4 z-30">
       {/* Brand Wordmark */}
       <button
         type="button"
@@ -62,7 +63,7 @@ export function TopBar({
       {/* Desktop Navigation */}
       <nav
         aria-label={lang === 'ar' ? 'التنقل الرئيسي' : 'Primary Navigation'}
-        className="hidden lg:flex items-center gap-6"
+        className="hidden lg:flex items-center gap-4 xl:gap-5"
       >
         {navItems.map((item) => {
           const active = section === item.id;

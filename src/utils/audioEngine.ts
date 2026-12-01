@@ -353,21 +353,67 @@ class BoxingAudioEngine {
     });
   }
 
-  public playClapper() {
-    this.vibrate([60, 40, 60]);
+  public playInhaleCue() {
     this.runWithAudio((ctx, now) => {
-      [0, 0.14, 0.28].forEach((offset) => {
+      const len = Math.floor(ctx.sampleRate * 0.22);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.sin((i / len) * Math.PI);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(620, now);
+      filter.frequency.linearRampToValueAtTime(1180, now + 0.2);
+      filter.Q.setValueAtTime(1.8, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+    });
+  }
+
+  public playClapper() {
+    this.vibrate([55, 45, 55, 45, 55]);
+    this.runWithAudio((ctx, now) => {
+      [0, 0.145, 0.29].forEach((offset) => {
+        const t0 = now + offset;
+        // Hardwood resonant knock
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(950, now + offset);
-        osc.frequency.exponentialRampToValueAtTime(220, now + offset + 0.06);
-        gain.gain.setValueAtTime(0.35, now + offset);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.075);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(1180, t0);
+        osc.frequency.exponentialRampToValueAtTime(340, t0 + 0.048);
+        gain.gain.setValueAtTime(0.42, t0);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.065);
         osc.connect(gain);
         gain.connect(ctx.destination);
-        osc.start(now + offset);
-        osc.stop(now + offset + 0.08);
+        osc.start(t0);
+        osc.stop(t0 + 0.07);
+
+        // Crisp wooden slap transient
+        if (this.noiseBuffer) {
+          const noise = ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(2150, t0);
+          filter.Q.setValueAtTime(2.4, t0);
+          const nGain = ctx.createGain();
+          nGain.gain.setValueAtTime(0.36, t0);
+          nGain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.04);
+          noise.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(ctx.destination);
+          noise.start(t0);
+          noise.stop(t0 + 0.045);
+        }
       });
     });
   }

@@ -9,6 +9,7 @@ export type MainSection =
   | 'sparring'
   | 'headfoot'
   | 'drills'
+  | 'extras'
   | 'studio';
 
 export type InteractiveSubMode =
@@ -23,6 +24,8 @@ export type InteractiveSubMode =
   | 'reaction';
 
 export type DrillsSubTab = 'warmup' | 'fightiq' | 'academy';
+
+export type ExtrasSubTab = 'formcheck' | 'fightnight' | 'splitter' | 'analytics' | 'protimer';
 
 export type StudioSubTab = 'fighter' | 'settings';
 
@@ -510,7 +513,69 @@ export interface TrainingSettings {
   sparringPace: SparringPace;
   sparringVoiceHint: boolean;
   videoSyncOffsetMs: number;
+  tenSecondClapperEnabled: boolean;
+  formCheckAlertsEnabled: boolean;
 }
+
+export type FormFaultType = 'guard_drop' | 'repeat_punch' | 'no_head_movement';
+
+export interface FormFaultEvent {
+  id: string;
+  type: FormFaultType;
+  timestamp: number;
+  titleAr: string;
+  titleEn: string;
+  fixAr: string;
+  fixEn: string;
+}
+
+export interface FightNightOpponent {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  nicknameAr: string;
+  nicknameEn: string;
+  styleAr: string;
+  styleEn: string;
+  stance: Stance;
+  archetype: SparringArchetype;
+  pace: SparringPace;
+  rounds: number;
+  roundSeconds: number;
+  difficulty: 1 | 2 | 3 | 4;
+  heightLabelAr: string;
+  heightLabelEn: string;
+  weaknessAr: string;
+  weaknessEn: string;
+  accentHex: string;
+}
+
+export interface FightNightBoutResult {
+  id: string;
+  dateIso: string;
+  opponentId: string;
+  opponentNameAr: string;
+  opponentNameEn: string;
+  outcome: 'win' | 'loss' | 'draw';
+  methodAr: string;
+  methodEn: string;
+  playerTotal: number;
+  oppTotal: number;
+  roundScores: { round: number; player: number; opp: number }[];
+  playerHits: number;
+  oppHits: number;
+}
+
+export interface FightNightCareerRecord {
+  wins: number;
+  losses: number;
+  draws: number;
+  knockouts: number;
+  defeatedIds: string[];
+  history: FightNightBoutResult[];
+}
+
+export type BreathingPatternId = 'combat_exhale' | 'corner_reset' | 'box_recovery';
 
 export type CameraFramingMode = 'full_body' | 'upper_body' | 'too_close' | 'searching';
 
