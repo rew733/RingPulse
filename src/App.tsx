@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Brain,
-  Dumbbell,
+  Bell,
+  BookOpen,
+  Calendar,
   Flame,
-  Hand,
-  PlusSquare,
+  Home,
+  Menu,
+  Scissors,
   Sliders,
-  Sparkles,
-  Swords,
+  User,
 } from 'lucide-react';
 import type {
   ActiveProgramRun,
@@ -96,6 +97,7 @@ import {
 import { useCameraTracker } from './hooks/useCameraTracker';
 import { useBagAccelerometer } from './hooks/useBagAccelerometer';
 import { TopBar } from './components/TopBar';
+import { HomeHubView } from './components/HomeHubView';
 import { ArenaViewport } from './components/ArenaViewport';
 import { ControlDock } from './components/ControlDock';
 import { FighterStudioPanel } from './components/FighterStudioPanel';
@@ -423,8 +425,8 @@ export function App() {
     loadArray<SessionRecord>(HISTORY_KEY)
   );
 
-  // Navigation
-  const [section, setSection] = useState<MainSection>('arena');
+  // Navigation (starts on clean editorial Home Hub)
+  const [section, setSection] = useState<MainSection>('home');
   const [interactiveSubMode, setInteractiveSubMode] = useState<InteractiveSubMode>('mitts');
   const [studioSubTab, setStudioSubTab] = useState<StudioSubTab>('fighter');
   const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('formcheck');
@@ -2012,7 +2014,11 @@ export function App() {
     engine.setTrainingMode(activeMode, settings.cameraPreset);
 
     const shouldPauseWebGl =
-      settings.audioOnlyMode || section === 'studio' || section === 'extras' || useVideoFighter;
+      settings.audioOnlyMode ||
+      section === 'home' ||
+      section === 'studio' ||
+      section === 'extras' ||
+      useVideoFighter;
     engine.setExternalPause(shouldPauseWebGl);
 
     if (!shouldPauseWebGl) {
@@ -3789,7 +3795,7 @@ export function App() {
 
   const handleToggleSession = useCallback(() => {
     audioEngine.unlock();
-    if (section === 'studio' || section === 'extras') setSection('arena');
+    if (section === 'home' || section === 'studio' || section === 'extras') setSection('arena');
 
     if (prepCountdown !== null) {
       cancelPrepCountdown();
@@ -3996,7 +4002,7 @@ export function App() {
     setTvMode((prev) => {
       const next = !prev;
       if (next) {
-        if (section === 'studio' || section === 'extras') setSection('arena');
+        if (section === 'home' || section === 'studio' || section === 'extras') setSection('arena');
         document.documentElement.requestFullscreen?.().catch(() => {});
       } else {
         if (document.fullscreenElement) {
@@ -4600,20 +4606,90 @@ export function App() {
     [showFlash, updateSettings]
   );
 
+  const isWorkoutRoom =
+    section === 'arena' ||
+    section === 'interactive' ||
+    section === 'combos' ||
+    section === 'sparring' ||
+    section === 'headfoot' ||
+    section === 'drills';
+
+  const handleSelectHome = useCallback(() => setSection('home'), []);
+  const handleSelectWorkouts = useCallback(() => {
+    if (!isWorkoutRoom) setSection('arena');
+  }, [isWorkoutRoom]);
+  const handleSelectCalendar = useCallback(() => {
+    setExtrasSubTab('analytics');
+    setSection('extras');
+  }, []);
+  const handleSelectMe = useCallback(() => {
+    setExtrasSubTab('fightnight');
+    setSection('extras');
+  }, []);
+  const handleSelectMore = useCallback(() => {
+    setSection('studio');
+  }, []);
+
+  const workoutRoomTabs: { id: MainSection; labelAr: string; labelEn: string }[] = [
+    { id: 'arena', labelAr: 'الحلبة', labelEn: 'Arena' },
+    { id: 'interactive', labelAr: 'التفاعل والأكياس', labelEn: 'Bags & Props' },
+    { id: 'combos', labelAr: 'الكومبو', labelEn: 'Combos' },
+    { id: 'sparring', labelAr: 'اسبارنج', labelEn: 'Sparring' },
+    { id: 'headfoot', labelAr: 'الرأس والقدمين', labelEn: 'Head & Foot' },
+    { id: 'drills', labelAr: 'التدريبات والأكاديمية', labelEn: 'Drills & Academy' },
+  ];
+
   const mobileTabs: {
-    id: MainSection;
+    id: string;
     labelAr: string;
     labelEn: string;
-    Icon: typeof Flame;
+    Icon: typeof Home;
+    active: boolean;
+    onClick: () => void;
   }[] = [
-    { id: 'arena', labelAr: 'الحلبة', labelEn: 'Arena', Icon: Flame },
-    { id: 'interactive', labelAr: 'التفاعل', labelEn: 'Props', Icon: Hand },
-    { id: 'combos', labelAr: 'الكومبو', labelEn: 'Combos', Icon: PlusSquare },
-    { id: 'sparring', labelAr: 'اسبارنج', labelEn: 'Spar', Icon: Swords },
-    { id: 'headfoot', labelAr: 'الرأس', labelEn: 'Head', Icon: Brain },
-    { id: 'drills', labelAr: 'التدريبات', labelEn: 'Drills', Icon: Dumbbell },
-    { id: 'extras', labelAr: 'إضافات', labelEn: 'Extras', Icon: Sparkles },
-    { id: 'studio', labelAr: 'الملاكم', labelEn: 'Studio', Icon: Sliders },
+    {
+      id: 'home',
+      labelAr: 'الرئيسية',
+      labelEn: 'Home',
+      Icon: Home,
+      active: section === 'home',
+      onClick: handleSelectHome,
+    },
+    {
+      id: 'workouts',
+      labelAr: 'التدريبات',
+      labelEn: 'Workouts',
+      Icon: Flame,
+      active: isWorkoutRoom,
+      onClick: handleSelectWorkouts,
+    },
+    {
+      id: 'calendar',
+      labelAr: 'الجدول',
+      labelEn: 'Calendar',
+      Icon: Calendar,
+      active: section === 'extras' && extrasSubTab === 'analytics',
+      onClick: handleSelectCalendar,
+    },
+    {
+      id: 'me',
+      labelAr: 'ملفي',
+      labelEn: 'Me',
+      Icon: User,
+      active:
+        section === 'extras' && (extrasSubTab === 'fightnight' || extrasSubTab === 'formcheck'),
+      onClick: handleSelectMe,
+    },
+    {
+      id: 'more',
+      labelAr: 'المزيد',
+      labelEn: 'More',
+      Icon: Menu,
+      active:
+        section === 'studio' ||
+        (section === 'extras' && (extrasSubTab === 'splitter' || extrasSubTab === 'protimer')),
+      onClick: handleSelectMore,
+    },
   ];
 
   const tierMeta = getTierMeta(fighterProfile.tier);
@@ -4629,12 +4705,21 @@ export function App() {
     : 0;
 
   return (
-    <div className="h-[100dvh] w-screen overflow-hidden bg-[#090B0E] text-[#F8FAFC] flex flex-col select-none">
+    <div
+      className={`h-[100dvh] w-screen overflow-hidden flex flex-col select-none ${
+        section === 'home' ? 'bg-white text-[#0B0D11]' : 'bg-[#090B0E] text-[#F8FAFC]'
+      }`}
+    >
       {!tvMode && (
         <TopBar
           lang={settings.lang}
           section={section}
-          onSelectSection={setSection}
+          extrasSubTab={extrasSubTab}
+          onSelectHome={handleSelectHome}
+          onSelectWorkouts={handleSelectWorkouts}
+          onSelectCalendar={handleSelectCalendar}
+          onSelectMe={handleSelectMe}
+          onSelectMore={handleSelectMore}
           sessionRunning={sessionRunning}
           onToggleSession={handleToggleSession}
           onResetSession={handleResetSession}
@@ -4648,14 +4733,83 @@ export function App() {
       )}
 
       <main className="relative flex-1 flex flex-col overflow-hidden min-h-0">
+        {/* Clean Editorial White Home Hub */}
+        {section === 'home' && !tvMode && (
+          <HomeHubView
+            lang={settings.lang}
+            settings={settings}
+            profile={fighterProfile}
+            career={career}
+            completedWeekDaysCount={completedWeekDays.length}
+            onStartHeavyBag={() => {
+              setInteractiveSubMode('heavybag');
+              setSection('interactive');
+            }}
+            onStartSparring={() => setSection('sparring')}
+            onStartShadowboxing={() => setSection('arena')}
+            onOpenAllWorkouts={() => setSection('interactive')}
+            onOpenCustomBuilder={() => setWorkoutBuilderOpen(true)}
+            onOpenCalendarPlan={() => {
+              setExtrasSubTab('analytics');
+              setSection('extras');
+            }}
+            onOpenLearnAcademy={() => {
+              setDrillsSubTab('academy');
+              setSection('drills');
+            }}
+            onOpenFreestyleTimer={() => {
+              setExtrasSubTab('protimer');
+              setSection('extras');
+            }}
+            onOpenFightNight={() => {
+              setExtrasSubTab('fightnight');
+              setSection('extras');
+            }}
+            onOpenFormCheck={() => {
+              setExtrasSubTab('formcheck');
+              setSection('extras');
+            }}
+            onOpenVideoSplitter={() => {
+              setExtrasSubTab('splitter');
+              setSection('extras');
+            }}
+            onOpenVideoStudio={() => {
+              setStudioSubTab('fighter');
+              setSection('studio');
+            }}
+          />
+        )}
+
         {/* Stage (WebGL 3D OR Custom Video Fighter) */}
         <div
           className={
-            (section === 'studio' || section === 'extras') && !tvMode
+            (section === 'home' || section === 'studio' || section === 'extras') && !tvMode
               ? 'hidden'
               : 'flex-1 flex flex-col relative min-h-0 overflow-y-auto md:overflow-hidden'
           }
         >
+          {/* Sleek Single-Row Mode Switcher Strip inside 3D Training Room */}
+          {!tvMode && isWorkoutRoom && (
+            <div className="shrink-0 bg-[#07090D] border-b border-white/[0.08] px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+              {workoutRoomTabs.map((tab) => {
+                const active = section === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setSection(tab.id)}
+                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#EF1F1F] text-white'
+                        : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {settings.lang === 'ar' ? tab.labelAr : tab.labelEn}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <ArenaViewport
             canvasMountRef={canvasMountRef}
             videoRef={videoRef}
@@ -4846,35 +5000,70 @@ export function App() {
         {section === 'studio' && !tvMode && (
           <div className="flex-1 overflow-y-auto bg-[#090B0E] px-4 md:px-10 py-5">
             <div className="max-w-5xl mx-auto space-y-5">
-              {/* Studio vs Settings Switcher */}
-              <div className="flex items-center gap-2 p-1 bg-[#121722] border border-white/[0.08] rounded-xl w-fit">
+              {/* More / Studio Hub Switcher */}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 p-1 bg-[#121722] border border-white/[0.08] rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setStudioSubTab('fighter')}
+                    className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                      studioSubTab === 'fighter'
+                        ? 'bg-[#EF1F1F] text-white'
+                        : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    <Activity className="w-4 h-4" />
+                    <span>
+                      {settings.lang === 'ar' ? 'استوديو الملاكم (فيديو و3D)' : 'Fighter Video Studio'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStudioSubTab('settings')}
+                    className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                      studioSubTab === 'settings'
+                        ? 'bg-[#EF1F1F] text-white'
+                        : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    <Sliders className="w-4 h-4" />
+                    <span>
+                      {settings.lang === 'ar' ? 'الإعدادات، الصوت، والسجل' : 'Settings, Audio & Log'}
+                    </span>
+                  </button>
+                </div>
+
                 <button
                   type="button"
-                  onClick={() => setStudioSubTab('fighter')}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
-                    studioSubTab === 'fighter'
-                      ? 'bg-[#DC2626] text-white'
-                      : 'text-[#94A3B8] hover:text-white'
-                  }`}
+                  onClick={() => {
+                    setExtrasSubTab('splitter');
+                    setSection('extras');
+                  }}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#121722] hover:bg-[#1A2233] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer"
                 >
-                  <Activity className="w-4 h-4" />
-                  <span>
-                    {settings.lang === 'ar' ? 'استوديو الملاكم (فيديو و3D)' : 'Fighter Video Studio'}
-                  </span>
+                  <Scissors className="w-3.5 h-3.5 text-[#EF4444]" />
+                  <span>{settings.lang === 'ar' ? 'مقسّم الفيديو' : 'Video Splitter'}</span>
                 </button>
+
                 <button
                   type="button"
-                  onClick={() => setStudioSubTab('settings')}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
-                    studioSubTab === 'settings'
-                      ? 'bg-[#DC2626] text-white'
-                      : 'text-[#94A3B8] hover:text-white'
-                  }`}
+                  onClick={() => {
+                    setExtrasSubTab('protimer');
+                    setSection('extras');
+                  }}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#121722] hover:bg-[#1A2233] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer"
                 >
-                  <Sliders className="w-4 h-4" />
-                  <span>
-                    {settings.lang === 'ar' ? 'الإعدادات، الصوت، والسجل' : 'Settings, Audio & Log'}
-                  </span>
+                  <Bell className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <span>{settings.lang === 'ar' ? 'الجرس والتنفس' : 'Pro Bell & Breath'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setGuideOpen(true)}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#121722] hover:bg-[#1A2233] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  <span>{settings.lang === 'ar' ? 'الدليل' : 'Guide'}</span>
                 </button>
               </div>
 
@@ -4967,30 +5156,27 @@ export function App() {
         )}
       </main>
 
-      {/* Mobile 8-Tab Bottom Navigation Bar */}
+      {/* Mobile Clean 5-Tab Jet-Black Bottom Navigation Bar */}
       {!tvMode && (
         <nav
           aria-label={settings.lang === 'ar' ? 'شريط التنقل السفلي' : 'Mobile Navigation'}
-          className="lg:hidden shrink-0 h-16 bg-[#0A0D13]/95 backdrop-blur-md border-t border-white/[0.08] grid grid-cols-8 px-0.5 z-40"
+          className="lg:hidden shrink-0 h-16 bg-black border-t border-white/[0.08] grid grid-cols-5 px-1 z-40"
         >
-          {mobileTabs.map(({ id, labelAr, labelEn, Icon }) => {
-            const active = section === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSection(id)}
-                className={`flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
-                  active ? 'text-[#EF4444]' : 'text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="text-[9.5px] font-semibold leading-none whitespace-nowrap">
-                  {settings.lang === 'ar' ? labelAr : labelEn}
-                </span>
-              </button>
-            );
-          })}
+          {mobileTabs.map(({ id, labelAr, labelEn, Icon, active, onClick }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={onClick}
+              className={`min-h-[48px] flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer ${
+                active ? 'text-[#EF1F1F]' : 'text-white/75 hover:text-white'
+              }`}
+            >
+              <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
+              <span className="text-[11px] font-semibold leading-none whitespace-nowrap">
+                {settings.lang === 'ar' ? labelAr : labelEn}
+              </span>
+            </button>
+          ))}
         </nav>
       )}
 

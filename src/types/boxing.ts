@@ -3,6 +3,7 @@ export type Lang = 'ar' | 'en';
 export type VoiceCoachLang = 'ar' | 'en' | 'both';
 
 export type MainSection =
+  | 'home'
   | 'arena'
   | 'interactive'
   | 'combos'
