@@ -20,6 +20,7 @@ export type InteractiveSubMode =
   | 'speedbag'
   | 'slipbag'
   | 'sticks'
+  | 'timingrope'
   | 'counter'
   | 'tactics'
   | 'reaction';
@@ -38,6 +39,7 @@ export type TrainingMode =
   | 'speedbag'
   | 'slipbag'
   | 'sticks'
+  | 'timingrope'
   | 'counter'
   | 'tactics'
   | 'reaction'
@@ -109,6 +111,20 @@ export interface ComboDefinition {
 export type StickAttackType = 'jab' | 'cross' | 'lead_hook' | 'rear_hook' | 'uppercut';
 
 export type StickSpeedPreset = 'slow' | 'medium' | 'fast';
+
+export type TimingRopeSpeed = 'slow' | 'medium' | 'fast' | 'pro';
+
+export interface TimingRopeHudState {
+  cleanHits: number;
+  ropeBreaks: number;
+  stickDodges: number;
+  stickHits: number;
+  goldenCounters: number;
+  streak: number;
+  score: number;
+  ropeState: 'open' | 'blocked' | 'broken';
+  counterReady: boolean;
+}
 
 /** Tactics Feint & Decision visual color signals */
 export type TacticsSignalType = 'green_left' | 'green_right' | 'red_evade' | 'yellow_back';
@@ -502,6 +518,7 @@ export interface TrainingSettings {
   stickSpeed: StickSpeedPreset;
   stickAudioMode: StickAudioMode;
   stickComboMode: boolean;
+  timingRopeSpeed: TimingRopeSpeed;
   heavyBagSwitchSec: 0 | 20 | 30 | 45 | 60;
   drillEnabled: boolean;
   drillTargetReps: number;

@@ -234,6 +234,7 @@ function buildOfflineGeneratedWorkout(
     heavybag: { ar: 'قوة الكيس الثقيل', en: 'Heavy Bag Power' },
     cobra: { ar: 'ارتداد كيس الكوبرا', en: 'Cobra Reflex Bag' },
     sticks: { ar: 'تفادي العصي السريعة', en: 'Sparring Sticks Evade' },
+    timingrope: { ar: 'حبل التوقيت (كيس + حبل + عصا)', en: 'Timing Rope (Bag + Rope + Sticks)' },
     counter: { ar: 'التفادي والكاونتر الفوري', en: 'Slip & Counter Flow' },
     tactics: { ar: 'قراءة الخدع والتكتيك', en: 'Tactics & Feint IQ' },
     reaction: { ar: 'انفجار رد الفعل', en: 'Reaction Burst' },

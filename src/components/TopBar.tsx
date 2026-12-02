@@ -193,17 +193,17 @@ export function TopBar({
         ))}
       </nav>
 
-      {/* Right Contextual Training Controls */}
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      {/* Right Contextual Training Controls — clean & uncluttered */}
+      <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={onSelectMe}
           title={lang === 'ar' ? 'نقاط الخبرة ومستوى الملاكم' : 'Experience Points & Fighter Rank'}
-          className="min-h-[38px] inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#14171F] hover:bg-[#1E2330] border border-white/[0.1] text-[11px] sm:text-xs font-mono-tabular font-bold text-white whitespace-nowrap cursor-pointer transition-colors"
+          className="min-h-[38px] inline-flex items-center gap-1 px-1.5 text-xs font-mono-tabular font-bold text-white/90 hover:text-white whitespace-nowrap cursor-pointer transition-colors"
         >
           <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: tierColor }} />
           <span>{xp}</span>
-          <span className="text-[10px] text-[#94A3B8]">XP</span>
+          <span className="text-[10px] text-white/55">XP</span>
           {liveSessionXp > 0 && (
             <span className="text-[10px] font-bold text-[#10B981]">+{liveSessionXp}</span>
           )}
@@ -215,24 +215,24 @@ export function TopBar({
               type="button"
               onClick={onToggleTvMode}
               title={lang === 'ar' ? 'وضع التلفاز (ملء الشاشة)' : 'TV Cast Fullscreen'}
-              className={`min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+              className={`hidden sm:inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                 tvMode
-                  ? 'bg-[#38BDF8] border-[#7DD3FC] text-[#090B0E]'
-                  : 'bg-[#14171F] hover:bg-[#1E2330] border-white/[0.09] text-[#7DD3FC]'
+                  ? 'bg-[#38BDF8] text-[#090B0E]'
+                  : 'text-white/75 hover:text-white hover:bg-white/10'
               }`}
             >
-              <Tv className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">TV</span>
+              <Tv className="w-4 h-4" />
+              <span>TV</span>
             </button>
 
             <button
               type="button"
               onClick={onOpenGuide}
               title={lang === 'ar' ? 'دليل التدريب' : 'Training Guide'}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg bg-[#14171F] hover:bg-[#1E2330] border border-white/[0.09] text-xs font-semibold text-[#E2E8F0] whitespace-nowrap cursor-pointer"
+              className="hidden sm:inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white/75 hover:text-white hover:bg-white/10 whitespace-nowrap cursor-pointer transition-colors"
             >
-              <BookOpen className="w-3.5 h-3.5 text-[#F59E0B]" />
-              <span className="hidden sm:inline">{lang === 'ar' ? 'الدليل' : 'Guide'}</span>
+              <BookOpen className="w-4 h-4 text-[#F59E0B]" />
+              <span>{lang === 'ar' ? 'الدليل' : 'Guide'}</span>
             </button>
 
             <button
@@ -240,17 +240,17 @@ export function TopBar({
               onClick={onResetSession}
               title={lang === 'ar' ? 'إعادة الجولة' : 'Reset Round'}
               aria-label={lang === 'ar' ? 'إعادة الجولة' : 'Reset Round'}
-              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg bg-[#14171F] hover:bg-[#1E2330] border border-white/[0.09] text-[#CBD5E1] hover:text-white cursor-pointer"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-lg text-white/75 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              <RotateCcw className="w-4 h-4" />
             </button>
 
             <button
               type="button"
               onClick={onToggleSession}
-              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-all active:scale-[0.98] cursor-pointer ${
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 transition-all active:scale-[0.98] cursor-pointer ${
                 sessionRunning
-                  ? 'bg-[#232938] text-white hover:bg-[#2F374A] border border-white/15'
+                  ? 'bg-white/15 text-white hover:bg-white/25'
                   : 'bg-[#EF1F1F] text-white hover:bg-[#DC2626]'
               }`}
             >

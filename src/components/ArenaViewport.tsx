@@ -36,6 +36,7 @@ import type {
   SparringHudState,
   SpeedBagHudState,
   TacticsHudState,
+  TimingRopeHudState,
   TrainingMode,
   WarmupHudState,
 } from '../types/boxing';
@@ -74,6 +75,7 @@ interface ArenaViewportProps {
   cobraHud: CobraHudState;
   speedBagHud: SpeedBagHudState;
   slipBagHud: SlipBagHudState;
+  timingRopeHud: TimingRopeHudState;
   warmupHud: WarmupHudState;
   fightIqHud: FightIqHudState;
   reactionHud: ReactionHudState;
@@ -149,6 +151,7 @@ export function ArenaViewport({
   cobraHud,
   speedBagHud,
   slipBagHud,
+  timingRopeHud,
   warmupHud,
   fightIqHud,
   reactionHud,
@@ -205,6 +208,7 @@ export function ArenaViewport({
     mode === 'speedbag' ||
     mode === 'slipbag' ||
     mode === 'sticks' ||
+    mode === 'timingrope' ||
     mode === 'counter' ||
     mode === 'tactics' ||
     mode === 'reaction' ||
@@ -692,6 +696,29 @@ export function ArenaViewport({
                     <div>{lang === 'ar' ? 'سلسلة' : 'Streak'}</div>
                     <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
                       {slipBagHud.streak}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'timingrope' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'نظيفة' : 'Clean'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {timingRopeHud.cleanHits}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'كسر حبل' : 'Breaks'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#EF4444]">
+                      {timingRopeHud.ropeBreaks}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'تفادي' : 'Dodges'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#38BDF8]">
+                      {timingRopeHud.stickDodges}
                     </div>
                   </div>
                 </div>

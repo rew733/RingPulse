@@ -59,7 +59,7 @@ export function DrillsHubPanel({
   return (
     <div className="pt-2.5 flex flex-col gap-2.5">
       {/* Sub-Tab Segmented Switcher */}
-      <div className="flex items-center gap-1 p-1 bg-[#131926] border border-white/[0.06] rounded-xl overflow-x-auto">
+      <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] border border-[#E2E8F0] rounded-xl overflow-x-auto">
         {(
           [
             {
@@ -89,11 +89,13 @@ export function DrillsHubPanel({
               key={tab.id}
               type="button"
               onClick={() => onSelectDrillsSubTab(tab.id)}
-              className={`min-h-[36px] flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                active ? 'bg-[#DC2626] text-white' : 'text-[#94A3B8] hover:text-white'
+              className={`min-h-[38px] flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                active
+                  ? 'bg-[#0B0D11] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#0B0D11]'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#EF1F1F]' : ''}`} />
               <span>{lang === 'ar' ? tab.ar : tab.en}</span>
             </button>
           );
@@ -112,21 +114,29 @@ export function DrillsHubPanel({
                   key={rid}
                   type="button"
                   onClick={() => onSelectWarmupRoutine(rid)}
-                  className={`min-h-[54px] px-3 py-2 rounded-xl border text-start transition-colors cursor-pointer ${
+                  className={`min-h-[54px] px-3.5 py-2.5 rounded-xl border text-start transition-all cursor-pointer ${
                     active
-                      ? 'bg-[#DC2626]/20 border-[#DC2626] text-white'
-                      : 'bg-[#141923] hover:bg-[#1B2231] border-white/[0.08] text-[#CBD5E1]'
+                      ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                      : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#0B0D11]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold truncate">
                       {lang === 'ar' ? r.nameAr : r.nameEn}
                     </span>
-                    <span className="text-[11px] font-mono-tabular font-bold text-[#F59E0B] shrink-0">
+                    <span
+                      className={`text-[11px] font-mono-tabular font-bold shrink-0 ${
+                        active ? 'text-[#FACC15]' : 'text-[#D97706]'
+                      }`}
+                    >
                       {lang === 'ar' ? r.totalMinutesLabelAr : r.totalMinutesLabelEn}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#94A3B8] mt-0.5 truncate">
+                  <div
+                    className={`text-[11px] mt-0.5 truncate ${
+                      active ? 'text-white/75' : 'text-[#64748B]'
+                    }`}
+                  >
                     {lang === 'ar' ? r.subtitleAr : r.subtitleEn}
                   </div>
                 </button>
@@ -134,8 +144,8 @@ export function DrillsHubPanel({
             })}
           </div>
 
-          <div className="flex items-center justify-between gap-2 bg-[#141923] border border-white/[0.08] rounded-xl px-3 py-2 text-xs">
-            <span className="text-[#CBD5E1] truncate">
+          <div className="flex items-center justify-between gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2 text-xs">
+            <span className="text-[#475569] font-medium truncate">
               {lang === 'ar'
                 ? `${activeRoutine.steps.length} مراحل موجّهة بالصوت وإيقاع النبض BPM`
                 : `${activeRoutine.steps.length} voice-guided stages with live BPM metronome`}
@@ -144,7 +154,7 @@ export function DrillsHubPanel({
               <button
                 type="button"
                 onClick={onStartSession}
-                className="shrink-0 min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#051B11] text-xs font-bold cursor-pointer"
+                className="shrink-0 min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#EF1F1F] hover:bg-[#DC2626] text-white text-xs font-bold cursor-pointer transition-colors"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 <span>{lang === 'ar' ? 'ابدأ الروتين' : 'Start Routine'}</span>
@@ -169,10 +179,10 @@ export function DrillsHubPanel({
                   key={sid}
                   type="button"
                   onClick={() => onSelectFightIqScenario(sid)}
-                  className={`min-h-[36px] px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#DC2626] border-[#EF4444] text-white'
-                      : 'bg-[#141923] hover:bg-[#1B2231] border-white/[0.08] text-[#CBD5E1]'
+                      ? 'bg-[#EF1F1F] border-[#EF1F1F] text-white'
+                      : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#334155]'
                   }`}
                 >
                   {lang === 'ar' ? sc.nameAr : sc.nameEn}
@@ -181,15 +191,15 @@ export function DrillsHubPanel({
             })}
           </div>
 
-          <div className="flex items-center justify-between gap-2 bg-[#141923] border border-white/[0.08] rounded-xl px-3 py-1.5 text-[11px] text-[#CBD5E1]">
-            <span className="truncate">
+          <div className="flex items-center justify-between gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2 text-[11px] text-[#334155]">
+            <span className="truncate font-medium">
               {lang === 'ar' ? activeScenario.ruleAr : activeScenario.ruleEn}
             </span>
             {!sessionRunning && (
               <button
                 type="button"
                 onClick={onStartSession}
-                className="shrink-0 px-2.5 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[11px] font-bold cursor-pointer"
+                className="shrink-0 min-h-[32px] px-3 py-1 rounded-lg bg-[#EF1F1F] hover:bg-[#DC2626] text-white text-[11px] font-bold cursor-pointer"
               >
                 {lang === 'ar' ? 'ابدأ السيناريو' : 'Start'}
               </button>
@@ -201,36 +211,36 @@ export function DrillsHubPanel({
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('slip_left')}
-              className="min-h-[40px] py-1.5 px-1.5 rounded-lg bg-[#151A24] hover:bg-[#1E2534] border border-white/10 text-[11px] font-bold text-white cursor-pointer"
+              className="min-h-[42px] py-1.5 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'يسار' : 'Slip L'}
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('roll_left')}
-              className="min-h-[40px] py-1.5 px-1.5 rounded-lg bg-[#151A24] hover:bg-[#1E2534] border border-white/10 text-[11px] font-bold text-white cursor-pointer"
+              className="min-h-[42px] py-1.5 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'دحرجة' : 'Roll'}
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('block')}
-              className="min-h-[40px] py-1.5 px-1.5 rounded-lg bg-[#0C263B] hover:bg-[#103452] border border-[#38BDF8]/45 text-[11px] font-bold text-[#BAE6FD] inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="min-h-[42px] py-1.5 px-1.5 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] border border-[#0B0D11] text-[11px] font-bold text-white inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
             >
-              <Shield className="w-3 h-3" />
+              <Shield className="w-3 h-3 text-[#38BDF8]" />
               <span>{lang === 'ar' ? 'صدّة' : 'Block'}</span>
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('slip_right')}
-              className="min-h-[40px] py-1.5 px-1.5 rounded-lg bg-[#151A24] hover:bg-[#1E2534] border border-white/10 text-[11px] font-bold text-white cursor-pointer"
+              className="min-h-[42px] py-1.5 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'يمين' : 'Slip R'}
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('pull_back')}
-              className="min-h-[40px] py-1.5 px-1.5 rounded-lg bg-[#151A24] hover:bg-[#1E2534] border border-white/10 text-[11px] font-bold text-white cursor-pointer"
+              className="min-h-[42px] py-1.5 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'سحب' : 'Pull'}
             </button>
@@ -240,35 +250,35 @@ export function DrillsHubPanel({
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('pivot_left')}
-              className="min-h-[38px] py-1.5 px-1.5 rounded-lg bg-[#121D2B] hover:bg-[#19283B] border border-[#38BDF8]/30 text-[11px] font-bold text-[#7DD3FC] cursor-pointer"
+              className="min-h-[40px] py-1.5 px-1.5 rounded-xl bg-[#F0F9FF] hover:bg-[#E0F2FE] border border-[#BAE6FD] text-[11px] font-bold text-[#0369A1] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'دوران يسار' : 'Pivot L'}
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('step_in')}
-              className="min-h-[38px] py-1.5 px-1.5 rounded-lg bg-[#121D2B] hover:bg-[#19283B] border border-[#38BDF8]/30 text-[11px] font-bold text-[#7DD3FC] cursor-pointer"
+              className="min-h-[40px] py-1.5 px-1.5 rounded-xl bg-[#F0F9FF] hover:bg-[#E0F2FE] border border-[#BAE6FD] text-[11px] font-bold text-[#0369A1] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'تقدم' : 'Step In'}
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('pivot_right')}
-              className="min-h-[38px] py-1.5 px-1.5 rounded-lg bg-[#121D2B] hover:bg-[#19283B] border border-[#38BDF8]/30 text-[11px] font-bold text-[#7DD3FC] cursor-pointer"
+              className="min-h-[40px] py-1.5 px-1.5 rounded-xl bg-[#F0F9FF] hover:bg-[#E0F2FE] border border-[#BAE6FD] text-[11px] font-bold text-[#0369A1] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'دوران يمين' : 'Pivot R'}
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('cross')}
-              className="min-h-[38px] py-1.5 px-1.5 rounded-lg bg-[#231418] hover:bg-[#331B22] border border-[#DC2626]/45 text-[11px] font-bold text-[#FCA5A5] cursor-pointer"
+              className="min-h-[40px] py-1.5 px-1.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[11px] font-bold text-[#B91C1C] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'كاونتر رأس' : 'Head Shot'}
             </button>
             <button
               type="button"
               onClick={() => onTriggerFightIqAction('body_left')}
-              className="min-h-[38px] py-1.5 px-1.5 rounded-lg bg-[#231418] hover:bg-[#331B22] border border-[#F59E0B]/45 text-[11px] font-bold text-[#FDE68A] cursor-pointer"
+              className="min-h-[40px] py-1.5 px-1.5 rounded-xl bg-[#FFFBEB] hover:bg-[#FEF3C7] border border-[#FDE68A] text-[11px] font-bold text-[#B45309] cursor-pointer transition-colors"
             >
               {lang === 'ar' ? 'ضربة جسم' : 'Body Shot'}
             </button>
@@ -294,17 +304,17 @@ export function DrillsHubPanel({
                 key={cat.id}
                 type="button"
                 onClick={() => setAcademyFilter(cat.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer ${
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                   academyFilter === cat.id
-                    ? 'bg-[#F59E0B] text-[#090B0E]'
-                    : 'bg-[#141923] text-[#94A3B8] hover:text-white'
+                    ? 'bg-[#0B0D11] text-white'
+                    : 'bg-[#F1F5F9] text-[#64748B] hover:text-[#0B0D11]'
                 }`}
               >
                 {lang === 'ar' ? cat.ar : cat.en}
               </button>
             ))}
 
-            <div className="h-4 w-px bg-white/10 mx-1 shrink-0" />
+            <div className="h-4 w-px bg-[#E2E8F0] mx-1 shrink-0" />
 
             {filteredTechs.map((tech) => (
               <button
@@ -314,27 +324,27 @@ export function DrillsHubPanel({
                   setSelectedTechId(tech.id);
                   onPreviewAcademyMove(tech.moveId, 1.0);
                 }}
-                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   activeTech.id === tech.id
-                    ? 'bg-[#DC2626]/20 border-[#DC2626] text-white'
-                    : 'bg-[#141923] border-white/[0.08] text-[#CBD5E1] hover:text-white'
+                    ? 'bg-[#FEF2F2] border-[#EF1F1F] text-[#0B0D11]'
+                    : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0B0D11]'
                 }`}
               >
-                <span className="font-display font-bold text-[#F59E0B] me-1">{tech.code}</span>
+                <span className="font-display font-bold text-[#EF1F1F] me-1">{tech.code}</span>
                 <span>{lang === 'ar' ? tech.nameAr.split('(')[0].trim() : tech.nameEn}</span>
               </button>
             ))}
           </div>
 
           {/* Active Technique Breakdown Card with Live 0.5x & 1.0x Stage Preview */}
-          <div className="bg-[#121722] border border-white/[0.09] rounded-xl p-3 space-y-2">
+          <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-bold text-white flex items-center gap-2">
-                  <span className="font-display text-[#F59E0B]">{activeTech.code}</span>
+                <div className="text-xs sm:text-sm font-bold text-[#0B0D11] flex items-center gap-2">
+                  <span className="font-display text-[#EF1F1F]">{activeTech.code}</span>
                   <span>{lang === 'ar' ? activeTech.nameAr : activeTech.nameEn}</span>
                 </div>
-                <div className="text-[11px] text-[#38BDF8] mt-0.5">
+                <div className="text-[11px] text-[#0284C7] font-semibold mt-0.5">
                   {lang === 'ar' ? 'الهدف:' : 'Target:'}{' '}
                   {lang === 'ar' ? activeTech.targetAr : activeTech.targetEn}
                 </div>
@@ -343,15 +353,15 @@ export function DrillsHubPanel({
                 <button
                   type="button"
                   onClick={() => onPreviewAcademyMove(activeTech.moveId, 0.5)}
-                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0C263B] hover:bg-[#103452] border border-[#38BDF8]/45 text-[11px] font-bold text-[#BAE6FD] cursor-pointer"
+                  className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-[11px] font-bold text-[#0B0D11] cursor-pointer transition-colors"
                 >
-                  <Play className="w-3 h-3 fill-current" />
+                  <Play className="w-3 h-3 fill-current text-[#0284C7]" />
                   <span>{lang === 'ar' ? 'عرض بطيء 0.5x' : 'Slow-Mo 0.5x'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onPreviewAcademyMove(activeTech.moveId, 1.0)}
-                  className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[11px] font-bold text-white cursor-pointer"
+                  className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-[11px] font-bold text-white cursor-pointer transition-colors"
                 >
                   <Zap className="w-3 h-3 fill-current" />
                   <span>{lang === 'ar' ? 'عرض 1.0x' : 'Live 1.0x'}</span>
@@ -360,27 +370,27 @@ export function DrillsHubPanel({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] leading-relaxed">
-              <div className="bg-[#0C1018] rounded-lg px-2.5 py-1.5 border border-white/[0.05]">
-                <span className="font-bold text-[#10B981]">
+              <div className="bg-white rounded-xl px-3 py-2 border border-[#E2E8F0]">
+                <span className="font-bold text-[#059669]">
                   {lang === 'ar' ? 'القدمين والميكانيكا: ' : 'Footwork: '}
                 </span>
-                <span className="text-[#CBD5E1]">
+                <span className="text-[#334155]">
                   {lang === 'ar' ? activeTech.footworkAr : activeTech.footworkEn}
                 </span>
               </div>
-              <div className="bg-[#0C1018] rounded-lg px-2.5 py-1.5 border border-white/[0.05]">
-                <span className="font-bold text-[#EF4444]">
+              <div className="bg-white rounded-xl px-3 py-2 border border-[#E2E8F0]">
+                <span className="font-bold text-[#DC2626]">
                   {lang === 'ar' ? 'خطأ شائع: ' : 'Avoid: '}
                 </span>
-                <span className="text-[#CBD5E1]">
+                <span className="text-[#334155]">
                   {lang === 'ar' ? activeTech.mistakeAr : activeTech.mistakeEn}
                 </span>
               </div>
-              <div className="bg-[#0C1018] rounded-lg px-2.5 py-1.5 border border-white/[0.05]">
-                <span className="font-bold text-[#F59E0B]">
+              <div className="bg-white rounded-xl px-3 py-2 border border-[#E2E8F0]">
+                <span className="font-bold text-[#D97706]">
                   {lang === 'ar' ? 'سرّ المحترفين: ' : 'Pro Tip: '}
                 </span>
-                <span className="text-[#CBD5E1]">
+                <span className="text-[#334155]">
                   {lang === 'ar' ? activeTech.proTipAr : activeTech.proTipEn}
                 </span>
               </div>

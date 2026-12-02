@@ -418,6 +418,43 @@ class BoxingAudioEngine {
     });
   }
 
+  public playRopeSnap() {
+    this.vibrate([45, 30, 85]);
+    this.runWithAudio((ctx, now) => {
+      // Sharp taut whip crack / rope snag
+      if (this.noiseBuffer) {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(2600, now);
+        filter.frequency.exponentialRampToValueAtTime(520, now + 0.14);
+        filter.Q.setValueAtTime(2.6, now);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.42, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(ctx.destination);
+        noise.start(now);
+        noise.stop(now + 0.16);
+      }
+
+      // Dull tangled-cord recoil buzz
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(78, now + 0.19);
+      gain.gain.setValueAtTime(0.22, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    });
+  }
+
   public playMittPop() {
     if (!this.shouldPlayEffect('mitt', 230)) return;
     this.vibrate(28);

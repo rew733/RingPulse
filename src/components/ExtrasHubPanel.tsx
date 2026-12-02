@@ -112,7 +112,7 @@ function MiniLineChart({
 }) {
   if (values.length < 2) {
     return (
-      <div className="h-28 flex items-center justify-center text-xs text-[#64748B] border border-white/[0.06] rounded-xl bg-[#0D1119]">
+      <div className="h-28 flex items-center justify-center text-xs font-medium text-[#64748B] border border-[#E2E8F0] rounded-xl bg-white px-3 text-center">
         {emptyLabel}
       </div>
     );
@@ -144,13 +144,13 @@ function MiniLineChart({
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between text-xs">
-        <span className="font-mono-tabular font-bold text-white text-sm">
+        <span className="font-mono-tabular font-extrabold text-[#0B0D11] text-base">
           {last}
           {unit}
         </span>
         <span
-          className={`font-mono-tabular font-semibold ${
-            delta === 0 ? 'text-[#94A3B8]' : improved ? 'text-[#10B981]' : 'text-[#F59E0B]'
+          className={`font-mono-tabular font-bold ${
+            delta === 0 ? 'text-[#64748B]' : improved ? 'text-[#059669]' : 'text-[#D97706]'
           }`}
         >
           {delta > 0 ? `+${delta}` : delta}
@@ -159,27 +159,27 @@ function MiniLineChart({
       </div>
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-24 rounded-xl bg-[#0D1119] border border-white/[0.06]"
+        className="w-full h-24 rounded-xl bg-white border border-[#E2E8F0]"
         role="img"
         aria-label="Progress trend chart"
       >
         <defs>
           <linearGradient id={`grad-${color.replace('#', '')}`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={color} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={color} stopOpacity="0.01" />
+            <stop offset="0%" stopColor={color} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={color} stopOpacity="0.02" />
           </linearGradient>
         </defs>
         <polygon points={area} fill={`url(#grad-${color.replace('#', '')})`} />
         <polyline
           fill="none"
           stroke={color}
-          strokeWidth="2.2"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
           points={polyline}
         />
         {pts.map((p, idx) => (
-          <circle key={idx} cx={p.x} cy={p.y} r="3.2" fill="#090B0E" stroke={color} strokeWidth="2" />
+          <circle key={idx} cx={p.x} cy={p.y} r="3.4" fill="#FFFFFF" stroke={color} strokeWidth="2.2" />
         ))}
       </svg>
       <div className="flex items-center justify-between text-[10px] font-mono-tabular text-[#64748B] px-1">
@@ -454,36 +454,38 @@ export function ExtrasHubPanel({
     activeBreathPattern.phases[breathPhaseIdx] ?? activeBreathPattern.phases[0];
 
   return (
-    <div className="flex-1 overflow-y-auto bg-[#090B0E] px-4 md:px-10 py-5">
-      <div className="max-w-5xl mx-auto space-y-6 pb-8">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-white/[0.08] pb-4">
+    <div className="flex-1 overflow-y-auto bg-white text-[#0B0D11] px-4 sm:px-6 md:px-10 py-6">
+      <div className="max-w-5xl mx-auto space-y-6 pb-10">
+        {/* Editorial White Header */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-[#E5E7EB] pb-4">
           <div>
-            <h1 className="text-xl md:text-2xl font-bold text-white tracking-tight">
-              {isAr ? 'إضافات جديدة للملاكمين' : 'Pro Boxing Suite'}
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#0B0D11] tracking-tight">
+              {isAr ? 'الجدول وأدوات الملاكمين الاحترافية' : 'Schedule & Pro Boxing Suite'}
             </h1>
-            <p className="text-xs sm:text-sm text-[#94A3B8] mt-1">
+            <p className="text-xs sm:text-sm text-[#64748B] mt-1">
               {isAr
-                ? 'فحص الأداء بالكاميرا · بطولة النزالات · مقسّم الفيديو · خطة الأسبوع وتحليلات التطور · الجرس والتنفس الاحترافي'
-                : 'Live Camera Form Check · Fight Night Career · Video Splitter · Weekly Plan & Analytics · Pro Bell & Breathing'}
+                ? 'خطة الأسبوع وتحليلات التطور · فحص الأداء بالكاميرا · بطولة النزالات · مقسّم الفيديو · الجرس والتنفس'
+                : 'Weekly Plan & Analytics · Live Camera Form Check · Fight Night Career · Video Splitter · Pro Bell & Breathing'}
             </p>
           </div>
-          <div className="text-xs font-mono-tabular text-[#94A3B8] flex items-center gap-3 shrink-0">
+          <div className="text-xs font-mono-tabular text-[#64748B] flex items-center gap-3 shrink-0 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3.5 py-2">
             <span>
               {isAr ? 'السجل' : 'Record'}:{' '}
-              <strong className="text-white">
+              <strong className="text-[#0B0D11]">
                 {career.wins}-{career.losses}-{career.draws}
               </strong>
             </span>
-            <span aria-hidden="true">·</span>
+            <span aria-hidden="true" className="text-[#CBD5E1]">
+              |
+            </span>
             <span>
               {isAr ? 'أيام الأسبوع' : 'Week'}:{' '}
-              <strong className="text-[#10B981]">{completedWeekDays.length}/7</strong>
+              <strong className="text-[#059669]">{completedWeekDays.length}/7</strong>
             </span>
           </div>
         </div>
 
-        {/* 5 Sub-Tabs Segmented Bar */}
+        {/* 5 Sub-Tabs Clean Segmented Bar */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {subTabs.map(({ id, labelAr, labelEn, Icon }) => {
             const active = activeSubTab === id;
@@ -492,13 +494,13 @@ export function ExtrasHubPanel({
                 key={id}
                 type="button"
                 onClick={() => onSelectSubTab(id)}
-                className={`min-h-[44px] inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                className={`min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#DC2626] border-[#EF4444] text-white'
-                    : 'bg-[#121722] border-white/[0.08] text-[#94A3B8] hover:text-white hover:bg-[#192030]'
+                    ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                    : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#475569] hover:text-[#0B0D11] hover:bg-[#F1F5F9]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#EF1F1F]' : ''}`} />
                 <span>{isAr ? labelAr : labelEn}</span>
               </button>
             );
@@ -511,19 +513,19 @@ export function ExtrasHubPanel({
         {activeSubTab === 'formcheck' && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-              {/* Form Quality Summary */}
-              <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 flex flex-col justify-between gap-4">
+              {/* Form Quality Summary — Jet-Black Editorial Spotlight Card */}
+              <div className="bg-[#0B0D11] text-white rounded-2xl p-5 flex flex-col justify-between gap-4 shadow-sm">
                 <div>
-                  <p className="text-xs text-[#94A3B8]">
+                  <p className="text-xs font-semibold text-white/70">
                     {isAr ? 'تقييم الانضباط الفني للجولة الحالية' : 'Live Technical Form Rating'}
                   </p>
                   <div className="flex items-baseline gap-2 mt-2">
-                    <span className="text-4xl font-bold font-mono-tabular text-white">
+                    <span className="text-4xl font-extrabold font-mono-tabular text-white">
                       {formScore}
                     </span>
-                    <span className="text-sm text-[#64748B] font-mono-tabular">/ 100</span>
+                    <span className="text-sm text-white/50 font-mono-tabular">/ 100</span>
                   </div>
-                  <p className="text-xs text-[#94A3B8] mt-2 leading-relaxed">
+                  <p className="text-xs text-white/75 mt-2.5 leading-relaxed">
                     {isAr
                       ? 'يراقب ارتفاع اليد الحامية (Guard)، تنوع اللكمات، وحركة الرأس بعد كل سلسلة هجوم.'
                       : 'Tracks guard height via live camera, punch variety, and head movement after combinations.'}
@@ -534,7 +536,7 @@ export function ExtrasHubPanel({
                   <button
                     type="button"
                     onClick={onLaunchFormCheckSession}
-                    className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs sm:text-sm font-bold cursor-pointer"
+                    className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
                   >
                     <Camera className="w-4 h-4" />
                     <span>
@@ -545,13 +547,13 @@ export function ExtrasHubPanel({
               </div>
 
               {/* Live Guard & Tracker Controls */}
-              <div className="lg:col-span-2 bg-[#111622] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+              <div className="lg:col-span-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-bold text-white">
+                    <h2 className="text-base font-extrabold text-[#0B0D11]">
                       {isAr ? 'حالة مراقب الأخطاء الفنية' : 'Technical Fault Monitor'}
                     </h2>
-                    <p className="text-xs text-[#94A3B8] mt-0.5">
+                    <p className="text-xs text-[#64748B] mt-0.5">
                       {cameraState.active
                         ? isAr
                           ? `الكاميرا مفعّلة · الحراسة الآن: ${
@@ -570,10 +572,10 @@ export function ExtrasHubPanel({
                   <button
                     type="button"
                     onClick={onToggleCamera}
-                    className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                    className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-extrabold cursor-pointer transition-colors ${
                       cameraState.active
-                        ? 'bg-[#064E3B] border-[#10B981] text-[#ECFDF5]'
-                        : 'bg-[#171E2E] border-white/12 text-white hover:bg-[#1F2940]'
+                        ? 'bg-[#059669] border-[#059669] text-white hover:bg-[#047857]'
+                        : 'bg-[#0B0D11] border-[#0B0D11] text-white hover:bg-[#1E293B]'
                     }`}
                   >
                     {cameraState.active
@@ -588,27 +590,27 @@ export function ExtrasHubPanel({
 
                 {/* Real Metric Strip */}
                 <div className="grid grid-cols-3 gap-3 pt-1">
-                  <div className="bg-[#0C1018] border border-white/[0.06] rounded-xl p-3">
-                    <p className="text-[11px] text-[#94A3B8]">
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-3.5">
+                    <p className="text-[11px] font-semibold text-[#64748B]">
                       {isAr ? 'هبوط الحراسة' : 'Guard Drops'}
                     </p>
-                    <p className="text-xl font-bold font-mono-tabular text-[#EF4444] mt-1">
+                    <p className="text-2xl font-extrabold font-mono-tabular text-[#DC2626] mt-1">
                       {liveGuardDrops}
                     </p>
                   </div>
-                  <div className="bg-[#0C1018] border border-white/[0.06] rounded-xl p-3">
-                    <p className="text-[11px] text-[#94A3B8]">
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-3.5">
+                    <p className="text-[11px] font-semibold text-[#64748B]">
                       {isAr ? 'تنبيهات التكرار' : 'Pattern Faults'}
                     </p>
-                    <p className="text-xl font-bold font-mono-tabular text-[#F59E0B] mt-1">
+                    <p className="text-2xl font-extrabold font-mono-tabular text-[#D97706] mt-1">
                       {formFaults.filter((f) => f.type !== 'guard_drop').length}
                     </p>
                   </div>
-                  <div className="bg-[#0C1018] border border-white/[0.06] rounded-xl p-3">
-                    <p className="text-[11px] text-[#94A3B8]">
+                  <div className="bg-white border border-[#E2E8F0] rounded-xl p-3.5">
+                    <p className="text-[11px] font-semibold text-[#64748B]">
                       {isAr ? 'نسبة الدفاع' : 'Defense Ratio'}
                     </p>
-                    <p className="text-xl font-bold font-mono-tabular text-[#10B981] mt-1">
+                    <p className="text-2xl font-extrabold font-mono-tabular text-[#059669] mt-1">
                       {liveStrikes > 0
                         ? `${Math.min(100, Math.round((liveDodges / Math.max(1, liveStrikes)) * 100))}%`
                         : '—'}
@@ -617,16 +619,16 @@ export function ExtrasHubPanel({
                 </div>
 
                 {/* Settings toggles */}
-                <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-white/[0.06]">
+                <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[#E2E8F0]">
                   <button
                     type="button"
                     onClick={() =>
                       onUpdateSettings({ guardAlertEnabled: !settings.guardAlertEnabled })
                     }
-                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                       settings.guardAlertEnabled
-                        ? 'bg-[#DC2626]/20 border-[#DC2626] text-white'
-                        : 'bg-[#0C1018] border-white/10 text-[#94A3B8]'
+                        ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                        : 'bg-white border-[#CBD5E1] text-[#475569] hover:text-[#0B0D11]'
                     }`}
                   >
                     {isAr ? 'تنبيه هبوط اليد الحامية' : 'Guard Drop Alert'}:{' '}
@@ -644,10 +646,10 @@ export function ExtrasHubPanel({
                     onClick={() =>
                       onUpdateSettings({ formCheckAlertsEnabled: !settings.formCheckAlertsEnabled })
                     }
-                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                       settings.formCheckAlertsEnabled
-                        ? 'bg-[#DC2626]/20 border-[#DC2626] text-white'
-                        : 'bg-[#0C1018] border-white/10 text-[#94A3B8]'
+                        ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                        : 'bg-white border-[#CBD5E1] text-[#475569] hover:text-[#0B0D11]'
                     }`}
                   >
                     {isAr ? 'تنبيه تكرار اللكمات وثبات الرأس' : 'Repeat & Head-Freeze Alerts'}:{' '}
@@ -664,16 +666,16 @@ export function ExtrasHubPanel({
             </div>
 
             {/* Live Fault Log */}
-            <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-bold text-white">
+                <h3 className="text-sm font-extrabold text-[#0B0D11]">
                   {isAr ? 'سجل الملاحظات الفنية المرصودة' : 'Detected Technical Fault Log'}
                 </h3>
                 {formFaults.length > 0 && (
                   <button
                     type="button"
                     onClick={onClearFormFaults}
-                    className="text-xs text-[#94A3B8] hover:text-white cursor-pointer"
+                    className="text-xs font-bold text-[#64748B] hover:text-[#EF1F1F] cursor-pointer"
                   >
                     {isAr ? 'مسح السجل' : 'Clear Log'}
                   </button>
@@ -681,27 +683,27 @@ export function ExtrasHubPanel({
               </div>
 
               {formFaults.length === 0 ? (
-                <p className="text-xs text-[#64748B] py-4 text-center">
+                <p className="text-xs font-medium text-[#64748B] bg-white border border-[#E2E8F0] rounded-xl py-5 px-4 text-center">
                   {isAr
                     ? 'لم تُسجّل أخطاء فنية حتى الآن. ابدأ جولة مع الكاميرا أو في الاسبارنج لتظهر الملاحظات الفورية هنا.'
                     : 'No technical faults detected yet. Start a session with Camera or Sparring to review live coaching notes here.'}
                 </p>
               ) : (
-                <div className="divide-y divide-white/[0.06]">
+                <div className="bg-white border border-[#E2E8F0] rounded-xl divide-y divide-[#F1F5F9] px-4">
                   {formFaults.slice(0, 12).map((fault) => (
                     <div
                       key={fault.id}
                       className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
                     >
                       <div>
-                        <p className="text-xs sm:text-sm font-semibold text-white">
+                        <p className="text-xs sm:text-sm font-bold text-[#0B0D11]">
                           {isAr ? fault.titleAr : fault.titleEn}
                         </p>
-                        <p className="text-xs text-[#94A3B8] mt-0.5">
+                        <p className="text-xs text-[#64748B] mt-0.5">
                           {isAr ? fault.fixAr : fault.fixEn}
                         </p>
                       </div>
-                      <span className="text-[11px] font-mono-tabular text-[#64748B] shrink-0">
+                      <span className="text-[11px] font-mono-tabular font-semibold text-[#64748B] shrink-0">
                         {new Date(fault.timestamp).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -721,13 +723,13 @@ export function ExtrasHubPanel({
         {/* ============================================================ */}
         {activeSubTab === 'fightnight' && (
           <div className="space-y-5">
-            {/* Career Summary Strip */}
-            <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+            {/* Career Summary Strip — Jet-Black Hero Banner */}
+            <div className="bg-[#0B0D11] text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
               <div className="space-y-1">
-                <h2 className="text-base sm:text-lg font-bold text-white">
+                <h2 className="text-base sm:text-lg font-extrabold text-white">
                   {isAr ? 'بطاقة مسيرتك الاحترافية (Fight Night)' : 'Your Fight Night Career Record'}
                 </h2>
-                <p className="text-xs text-[#94A3B8]">
+                <p className="text-xs text-white/75">
                   {isAr
                     ? 'اهزم الخصوم الأربعة المتدرجين ببطاقة حكّام 10-Point الرسمية لكل جولة.'
                     : 'Defeat all 4 distinct boxing styles with official round-by-round 10-point judge scoring.'}
@@ -735,20 +737,20 @@ export function ExtrasHubPanel({
               </div>
               <div className="flex items-center gap-5 font-mono-tabular">
                 <div>
-                  <p className="text-[11px] text-[#94A3B8]">{isAr ? 'فوز' : 'WINS'}</p>
-                  <p className="text-2xl font-bold text-[#10B981]">{career.wins}</p>
+                  <p className="text-[11px] text-white/60">{isAr ? 'فوز' : 'WINS'}</p>
+                  <p className="text-2xl font-extrabold text-[#34D399]">{career.wins}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] text-[#94A3B8]">{isAr ? 'خسارة' : 'LOSS'}</p>
-                  <p className="text-2xl font-bold text-[#EF4444]">{career.losses}</p>
+                  <p className="text-[11px] text-white/60">{isAr ? 'خسارة' : 'LOSS'}</p>
+                  <p className="text-2xl font-extrabold text-[#F87171]">{career.losses}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] text-[#94A3B8]">{isAr ? 'تعادل' : 'DRAW'}</p>
-                  <p className="text-2xl font-bold text-[#F59E0B]">{career.draws}</p>
+                  <p className="text-[11px] text-white/60">{isAr ? 'تعادل' : 'DRAW'}</p>
+                  <p className="text-2xl font-extrabold text-[#FBBF24]">{career.draws}</p>
                 </div>
                 <div>
-                  <p className="text-[11px] text-[#94A3B8]">KO/TKO</p>
-                  <p className="text-2xl font-bold text-white">{career.knockouts}</p>
+                  <p className="text-[11px] text-white/60">KO/TKO</p>
+                  <p className="text-2xl font-extrabold text-white">{career.knockouts}</p>
                 </div>
               </div>
             </div>
@@ -761,42 +763,48 @@ export function ExtrasHubPanel({
                 return (
                   <div
                     key={opp.id}
-                    className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 flex flex-col justify-between gap-4"
+                    className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
+                      isCurrent
+                        ? 'bg-white border-2 border-[#EF1F1F] shadow-sm'
+                        : 'bg-[#F8FAFC] border-[#E2E8F0]'
+                    }`}
                   >
-                    <div className="space-y-2.5">
+                    <div className="space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div>
-                          <p className="text-xs text-[#94A3B8]">
+                          <p className="text-xs font-bold text-[#64748B]">
                             {isAr ? `النزال 0${idx + 1}` : `Bout 0${idx + 1}`} ·{' '}
                             {isAr ? opp.heightLabelAr : opp.heightLabelEn}
                           </p>
-                          <h3 className="text-lg font-bold text-white mt-0.5">
+                          <h3 className="text-lg font-extrabold text-[#0B0D11] mt-0.5">
                             {isAr ? opp.nameAr : opp.nameEn}{' '}
-                            <span className="text-sm font-medium text-[#94A3B8]">
+                            <span className="text-sm font-semibold text-[#64748B]">
                               — {isAr ? opp.nicknameAr : opp.nicknameEn}
                             </span>
                           </h3>
                         </div>
                         {defeated && (
-                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#10B981] shrink-0">
-                            <CheckCircle2 className="w-4 h-4" />
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-extrabold text-[#047857] shrink-0">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
                             <span>{isAr ? 'مهزوم' : 'Defeated'}</span>
                           </span>
                         )}
                       </div>
 
-                      <p className="text-xs text-[#CBD5E1]">{isAr ? opp.styleAr : opp.styleEn}</p>
+                      <p className="text-xs font-medium text-[#334155]">
+                        {isAr ? opp.styleAr : opp.styleEn}
+                      </p>
 
-                      <div className="bg-[#0C1018] border border-white/[0.06] rounded-xl p-3 space-y-1">
-                        <p className="text-[11px] font-semibold text-[#F59E0B]">
+                      <div className="bg-white border border-[#E2E8F0] rounded-xl p-3.5 space-y-1">
+                        <p className="text-[11px] font-extrabold text-[#B45309]">
                           {isAr ? 'تقرير الكشافة (نقطة الضعف)' : 'Scouting Report (Weakness)'}
                         </p>
-                        <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                        <p className="text-xs text-[#475569] leading-relaxed">
                           {isAr ? opp.weaknessAr : opp.weaknessEn}
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-2 text-xs text-[#94A3B8] font-mono-tabular">
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[#64748B] font-mono-tabular">
                         <span>
                           {opp.rounds} {isAr ? 'جولات' : 'Rounds'}
                         </span>
@@ -821,7 +829,7 @@ export function ExtrasHubPanel({
                     <button
                       type="button"
                       onClick={() => onStartFightNightBout(opp)}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-white text-xs sm:text-sm font-extrabold cursor-pointer transition-colors"
                     >
                       <Swords className="w-4 h-4" />
                       <span>
@@ -841,49 +849,49 @@ export function ExtrasHubPanel({
 
             {/* Official Judge Scorecard History */}
             {career.history.length > 0 && (
-              <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 space-y-3">
+              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                    <Award className="w-4 h-4 text-[#F59E0B]" />
+                  <h3 className="text-sm font-extrabold text-[#0B0D11] flex items-center gap-2">
+                    <Award className="w-4 h-4 text-[#D97706]" />
                     <span>{isAr ? 'بطاقات الحكّام السابقة' : 'Recent Fight Scorecards'}</span>
                   </h3>
                   <button
                     type="button"
                     onClick={onResetCareer}
-                    className="text-xs text-[#94A3B8] hover:text-[#EF4444] cursor-pointer"
+                    className="text-xs font-bold text-[#64748B] hover:text-[#EF1F1F] cursor-pointer"
                   >
                     {isAr ? 'إعادة ضبط المسيرة' : 'Reset Career'}
                   </button>
                 </div>
 
-                <div className="divide-y divide-white/[0.06]">
+                <div className="bg-white border border-[#E2E8F0] rounded-xl divide-y divide-[#F1F5F9] px-4">
                   {career.history.slice(0, 6).map((bout) => (
                     <div
                       key={bout.id}
                       className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div>
-                        <p className="text-sm font-bold text-white">
+                        <p className="text-sm font-extrabold text-[#0B0D11]">
                           {isAr ? bout.opponentNameAr : bout.opponentNameEn} ·{' '}
                           <span
                             className={
                               bout.outcome === 'win'
-                                ? 'text-[#10B981]'
+                                ? 'text-[#059669]'
                                 : bout.outcome === 'loss'
-                                ? 'text-[#EF4444]'
-                                : 'text-[#F59E0B]'
+                                ? 'text-[#DC2626]'
+                                : 'text-[#D97706]'
                             }
                           >
                             {isAr ? bout.methodAr : bout.methodEn}
                           </span>
                         </p>
-                        <p className="text-xs text-[#94A3B8] font-mono-tabular mt-0.5">
+                        <p className="text-xs text-[#64748B] font-mono-tabular mt-0.5">
                           {isAr ? 'النقاط' : 'Cards'}: {bout.playerTotal}-{bout.oppTotal} ·{' '}
                           {isAr ? 'إصاباتك' : 'Your Hits'}: {bout.playerHits} ·{' '}
                           {isAr ? 'إصاباته' : 'Opp Hits'}: {bout.oppHits}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2 text-[11px] font-mono-tabular text-[#94A3B8]">
+                      <div className="flex items-center gap-2 text-[11px] font-mono-tabular font-bold text-[#475569]">
                         {bout.roundScores.map((rs) => (
                           <span key={rs.round}>
                             R{rs.round}: {rs.player}-{rs.opp}
@@ -903,13 +911,13 @@ export function ExtrasHubPanel({
         {/* ============================================================ */}
         {activeSubTab === 'splitter' && (
           <div className="space-y-5">
-            <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base sm:text-lg font-bold text-white">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#0B0D11]">
                     {isAr ? 'مقسّم الفيديو السريع للكمات' : 'Multi-Move Video Splitter'}
                   </h2>
-                  <p className="text-xs text-[#94A3B8] mt-1">
+                  <p className="text-xs sm:text-sm text-[#64748B] mt-1">
                     {isAr
                       ? 'ارفع فيديو تدريبياً واحداً طويلاً ثم حدد بداية ونهاية كل لكمة ليتم حفظها تلقائياً في حزمة ملاكمك بدون قص خارجي.'
                       : 'Upload one continuous training video, mark start/end timestamps for each punch or slip, and save all clips straight into your Fighter Pack.'}
@@ -920,7 +928,7 @@ export function ExtrasHubPanel({
                   <select
                     value={activePackId ?? ''}
                     onChange={(e) => onSelectPack(e.target.value)}
-                    className="min-h-[42px] bg-[#0C1018] border border-white/12 rounded-xl px-3 py-2 text-xs font-semibold text-white"
+                    className="min-h-[42px] bg-white border border-[#CBD5E1] rounded-xl px-3 py-2 text-xs font-bold text-[#0B0D11] focus:outline-none focus:border-[#0B0D11]"
                   >
                     {packs.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -932,8 +940,8 @@ export function ExtrasHubPanel({
               </div>
 
               {/* Upload Trigger */}
-              <label className="min-h-[52px] w-full flex items-center justify-center gap-2.5 px-4 py-3 rounded-xl border border-dashed border-white/20 hover:border-[#DC2626] bg-[#0C1018] hover:bg-[#141A27] text-xs sm:text-sm font-semibold text-white cursor-pointer transition-colors">
-                <Upload className="w-4 h-4 text-[#DC2626]" />
+              <label className="min-h-[54px] w-full flex items-center justify-center gap-2.5 px-4 py-3.5 rounded-2xl border-2 border-dashed border-[#CBD5E1] hover:border-[#EF1F1F] bg-white hover:bg-[#FEF2F2]/40 text-xs sm:text-sm font-bold text-[#0B0D11] cursor-pointer transition-colors">
+                <Upload className="w-4 h-4 text-[#EF1F1F]" />
                 <span>
                   {sourceFile
                     ? isAr
@@ -959,7 +967,7 @@ export function ExtrasHubPanel({
               {sourceUrl && (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2">
                   <div className="space-y-3">
-                    <div className="rounded-xl overflow-hidden bg-black border border-white/10 aspect-video flex items-center justify-center">
+                    <div className="rounded-2xl overflow-hidden bg-[#0B0D11] border border-[#E2E8F0] aspect-video flex items-center justify-center">
                       <video
                         ref={splitterVideoRef}
                         src={sourceUrl}
@@ -986,10 +994,10 @@ export function ExtrasHubPanel({
                         step={0.05}
                         value={Math.min(currentTime, videoDuration || 0)}
                         onChange={(e) => seekSplitVideo(Number(e.target.value))}
-                        className="w-full accent-[#DC2626] cursor-pointer"
+                        className="w-full accent-[#EF1F1F] cursor-pointer"
                       />
-                      <div className="flex items-center justify-between text-xs font-mono-tabular text-[#94A3B8]">
-                        <span>{currentTime.toFixed(2)}s</span>
+                      <div className="flex items-center justify-between text-xs font-mono-tabular font-bold text-[#64748B]">
+                        <span className="text-[#0B0D11]">{currentTime.toFixed(2)}s</span>
                         <span>
                           {isAr ? 'المدة الكلية' : 'Total'}: {videoDuration.toFixed(2)}s
                         </span>
@@ -1001,14 +1009,14 @@ export function ExtrasHubPanel({
                       <button
                         type="button"
                         onClick={() => seekSplitVideo(currentTime - 0.1)}
-                        className="min-h-[42px] px-3 py-2 rounded-xl bg-[#161D2C] border border-white/10 text-xs font-mono-tabular font-bold text-white cursor-pointer"
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-mono-tabular font-bold text-[#0B0D11] cursor-pointer"
                       >
                         -0.1s
                       </button>
                       <button
                         type="button"
                         onClick={togglePlaySplitVideo}
-                        className="min-h-[42px] flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#1E2638] hover:bg-[#27324A] border border-white/12 text-xs font-bold text-white cursor-pointer"
+                        className="min-h-[42px] flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-xs font-extrabold text-white cursor-pointer"
                       >
                         {isPlayingSplit ? (
                           <Pause className="w-4 h-4" />
@@ -1028,7 +1036,7 @@ export function ExtrasHubPanel({
                       <button
                         type="button"
                         onClick={() => seekSplitVideo(currentTime + 0.1)}
-                        className="min-h-[42px] px-3 py-2 rounded-xl bg-[#161D2C] border border-white/10 text-xs font-mono-tabular font-bold text-white cursor-pointer"
+                        className="min-h-[42px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-mono-tabular font-bold text-[#0B0D11] cursor-pointer"
                       >
                         +0.1s
                       </button>
@@ -1036,15 +1044,15 @@ export function ExtrasHubPanel({
                   </div>
 
                   {/* Segment Builder Controls */}
-                  <div className="space-y-4 bg-[#0C1018] border border-white/[0.06] rounded-xl p-4">
+                  <div className="space-y-4 bg-white border border-[#E2E8F0] rounded-2xl p-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-semibold text-[#CBD5E1] block">
+                      <label className="text-xs font-bold text-[#475569] block">
                         {isAr ? 'اختر الحركة / اللكمة لهذا المقطع' : 'Assign Move to This Clip'}
                       </label>
                       <select
                         value={selectedSplitMove}
                         onChange={(e) => setSelectedSplitMove(e.target.value as MoveId)}
-                        className="w-full min-h-[44px] bg-[#141A28] border border-white/12 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-white"
+                        className="w-full min-h-[44px] bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-[#0B0D11] focus:outline-none focus:border-[#0B0D11]"
                       >
                         {allSplittableMoves.map((mv) => (
                           <option key={mv.id} value={mv.id}>
@@ -1062,14 +1070,16 @@ export function ExtrasHubPanel({
                             const s = Number(currentTime.toFixed(2));
                             setMarkStart(s);
                             if (markEnd <= s + 0.1) {
-                              setMarkEnd(Math.min(videoDuration || s + 1, Number((s + 0.8).toFixed(2))));
+                              setMarkEnd(
+                                Math.min(videoDuration || s + 1, Number((s + 0.8).toFixed(2)))
+                              );
                             }
                           }}
-                          className="min-h-[42px] w-full px-3 py-2 rounded-xl bg-[#161D2C] hover:bg-[#1E283D] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                          className="min-h-[42px] w-full px-3 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] cursor-pointer"
                         >
                           {isAr ? 'تحديد البداية هنا' : 'Mark Start Here'}
                         </button>
-                        <p className="text-center text-xs font-mono-tabular text-[#38BDF8]">
+                        <p className="text-center text-xs font-mono-tabular font-bold text-[#0284C7]">
                           IN: {markStart.toFixed(2)}s
                         </p>
                       </div>
@@ -1080,27 +1090,27 @@ export function ExtrasHubPanel({
                           onClick={() =>
                             setMarkEnd(Math.max(markStart + 0.15, Number(currentTime.toFixed(2))))
                           }
-                          className="min-h-[42px] w-full px-3 py-2 rounded-xl bg-[#161D2C] hover:bg-[#1E283D] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                          className="min-h-[42px] w-full px-3 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] cursor-pointer"
                         >
                           {isAr ? 'تحديد النهاية هنا' : 'Mark End Here'}
                         </button>
-                        <p className="text-center text-xs font-mono-tabular text-[#F59E0B]">
+                        <p className="text-center text-xs font-mono-tabular font-bold text-[#D97706]">
                           OUT: {markEnd.toFixed(2)}s
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs text-[#94A3B8] font-mono-tabular">
+                    <div className="flex items-center justify-between text-xs text-[#64748B] font-mono-tabular">
                       <span>
                         {isAr ? 'طول المقطع المحدد' : 'Clip Length'}:{' '}
-                        <strong className="text-white">
+                        <strong className="text-[#0B0D11]">
                           {Math.max(0.15, markEnd - markStart).toFixed(2)}s
                         </strong>
                       </span>
                       <button
                         type="button"
                         onClick={() => previewSegment(markStart, markEnd)}
-                        className="text-[#38BDF8] hover:underline font-semibold cursor-pointer"
+                        className="text-[#0284C7] hover:underline font-bold cursor-pointer"
                       >
                         {isAr ? 'معاينة الجزء' : 'Preview Slice'}
                       </button>
@@ -1109,7 +1119,7 @@ export function ExtrasHubPanel({
                     <button
                       type="button"
                       onClick={handleAddSegment}
-                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs sm:text-sm font-bold cursor-pointer"
+                      className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-white text-xs sm:text-sm font-extrabold transition-colors cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
                       <span>{isAr ? 'إضافة المقطع لقائمة الحفظ' : 'Add Move Slice to Queue'}</span>
@@ -1120,9 +1130,9 @@ export function ExtrasHubPanel({
 
               {/* Queued Segments List */}
               {segments.length > 0 && (
-                <div className="space-y-3 pt-3 border-t border-white/[0.08]">
+                <div className="space-y-3 pt-4 border-t border-[#E2E8F0]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-white">
+                    <h3 className="text-sm font-extrabold text-[#0B0D11]">
                       {isAr
                         ? `المقاطع الجاهزة للحفظ (${segments.length})`
                         : `Ready to Save (${segments.length} clips)`}
@@ -1132,7 +1142,7 @@ export function ExtrasHubPanel({
                         type="button"
                         disabled={savingSplits}
                         onClick={() => handleSaveAllSegments(false)}
-                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#161D2C] hover:bg-[#1E273B] border border-white/12 text-xs font-bold text-white cursor-pointer disabled:opacity-50"
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] cursor-pointer disabled:opacity-50"
                       >
                         {savingSplits
                           ? isAr
@@ -1146,14 +1156,14 @@ export function ExtrasHubPanel({
                         type="button"
                         disabled={savingSplits}
                         onClick={() => handleSaveAllSegments(true)}
-                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[#10B981] hover:bg-[#059669] text-[#052E16] text-xs font-bold cursor-pointer disabled:opacity-50"
+                        className="min-h-[40px] px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
                       >
                         {isAr ? 'حفظ وتفعيل ملاكم الفيديو' : 'Save & Activate Video Fighter'}
                       </button>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {segments.map((seg) => {
                       const mvName =
                         seg.moveId === 'idle'
@@ -1166,11 +1176,13 @@ export function ExtrasHubPanel({
                       return (
                         <div
                           key={seg.id}
-                          className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[#0C1018] border border-white/[0.08]"
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-[#E2E8F0]"
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-white truncate">{mvName}</p>
-                            <p className="text-[11px] font-mono-tabular text-[#94A3B8]">
+                            <p className="text-xs font-extrabold text-[#0B0D11] truncate">
+                              {mvName}
+                            </p>
+                            <p className="text-[11px] font-mono-tabular text-[#64748B]">
                               {seg.startSec.toFixed(2)}s — {seg.endSec.toFixed(2)}s
                             </p>
                           </div>
@@ -1178,7 +1190,7 @@ export function ExtrasHubPanel({
                             <button
                               type="button"
                               onClick={() => previewSegment(seg.startSec, seg.endSec)}
-                              className="p-2 rounded-lg text-[#38BDF8] hover:bg-white/[0.06] cursor-pointer"
+                              className="p-2 rounded-lg text-[#0284C7] hover:bg-[#F1F5F9] cursor-pointer"
                               aria-label="Preview"
                             >
                               <Play className="w-3.5 h-3.5" />
@@ -1188,7 +1200,7 @@ export function ExtrasHubPanel({
                               onClick={() =>
                                 setSegments((prev) => prev.filter((item) => item.id !== seg.id))
                               }
-                              className="p-2 rounded-lg text-[#94A3B8] hover:text-[#EF4444] hover:bg-white/[0.06] cursor-pointer"
+                              className="p-2 rounded-lg text-[#64748B] hover:text-[#DC2626] hover:bg-[#FEF2F2] cursor-pointer"
                               aria-label="Delete"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1202,7 +1214,7 @@ export function ExtrasHubPanel({
               )}
 
               {splitStatus && (
-                <p className="text-xs font-semibold text-[#10B981] pt-1">{splitStatus}</p>
+                <p className="text-xs font-bold text-[#059669] pt-1">{splitStatus}</p>
               )}
             </div>
           </div>
@@ -1215,13 +1227,13 @@ export function ExtrasHubPanel({
           <div className="space-y-6">
             {/* Real Progress Charts */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-4 space-y-2">
-                <p className="text-xs font-semibold text-[#CBD5E1]">
+              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 space-y-2.5">
+                <p className="text-xs font-extrabold text-[#0B0D11]">
                   {isAr ? 'تطور سرعة رد الفعل (الأقل أفضل)' : 'Reaction Speed Trend (Lower is Better)'}
                 </p>
                 <MiniLineChart
                   values={reactionSeries}
-                  color="#38BDF8"
+                  color="#0284C7"
                   unit="ms"
                   invertBetter
                   emptyLabel={
@@ -1232,13 +1244,13 @@ export function ExtrasHubPanel({
                 />
               </div>
 
-              <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-4 space-y-2">
-                <p className="text-xs font-semibold text-[#CBD5E1]">
+              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 space-y-2.5">
+                <p className="text-xs font-extrabold text-[#0B0D11]">
                   {isAr ? 'دقة التفادي والدفاع (%)' : 'Defense & Evade Accuracy (%)'}
                 </p>
                 <MiniLineChart
                   values={accuracySeries}
-                  color="#10B981"
+                  color="#059669"
                   unit="%"
                   emptyLabel={
                     isAr
@@ -1248,13 +1260,13 @@ export function ExtrasHubPanel({
                 />
               </div>
 
-              <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-4 space-y-2">
-                <p className="text-xs font-semibold text-[#CBD5E1]">
+              <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 space-y-2.5">
+                <p className="text-xs font-extrabold text-[#0B0D11]">
                   {isAr ? 'معدل اللكمات في الدقيقة (SPM)' : 'Punch Output Pace (SPM)'}
                 </p>
                 <MiniLineChart
                   values={spmSeries}
-                  color="#F59E0B"
+                  color="#D97706"
                   unit="/m"
                   emptyLabel={
                     isAr
@@ -1266,58 +1278,60 @@ export function ExtrasHubPanel({
             </div>
 
             {/* 7-Day Balanced Weekly Plan */}
-            <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold text-white">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#0B0D11]">
                     {isAr ? 'الخطة الأسبوعية المتوازنة (7 أيام)' : 'Balanced 7-Day Boxing Plan'}
                   </h2>
-                  <p className="text-xs text-[#94A3B8] mt-0.5">
+                  <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
                     {isAr
                       ? 'توزيع ذكي بين السرعة، القوة، الدفاع، الاسبارنج، والاستشفاء النشط.'
                       : 'Structured balance across speed, power, defense, sparring, and active recovery.'}
                   </p>
                 </div>
-                <span className="text-xs font-mono-tabular font-bold text-[#10B981]">
+                <span className="px-3 py-1.5 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-mono-tabular font-extrabold text-[#047857]">
                   {completedWeekDays.length} / 7 {isAr ? 'مكتمل' : 'Done'}
                 </span>
               </div>
 
-              <div className="divide-y divide-white/[0.06]">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl divide-y divide-[#F1F5F9] px-4">
                 {WEEKLY_TRAINING_PLAN.map((day) => {
                   const done = completedWeekDays.includes(day.dayIndex);
                   return (
                     <div
                       key={day.dayIndex}
-                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div className="flex items-start gap-3">
                         <button
                           type="button"
                           onClick={() => onToggleWeekDay(day.dayIndex)}
                           aria-label={isAr ? 'تحديد كمكتمل' : 'Toggle completed'}
-                          className={`mt-0.5 w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
+                          className={`mt-0.5 w-7 h-7 rounded-lg border-2 flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
                             done
-                              ? 'bg-[#10B981] border-[#10B981] text-[#052E16]'
-                              : 'bg-[#0C1018] border-white/15 text-transparent hover:border-white/40'
+                              ? 'bg-[#059669] border-[#059669] text-white'
+                              : 'bg-white border-[#CBD5E1] text-transparent hover:border-[#0B0D11]'
                           }`}
                         >
                           <Check className="w-4 h-4" />
                         </button>
                         <div>
-                          <p className="text-xs text-[#94A3B8]">
-                            <strong className="text-white">{isAr ? day.dayAr : day.dayEn}</strong> ·{' '}
-                            {isAr ? day.durationLabelAr : day.durationLabelEn} ·{' '}
+                          <p className="text-xs text-[#64748B] font-medium">
+                            <strong className="text-[#0B0D11] font-extrabold">
+                              {isAr ? day.dayAr : day.dayEn}
+                            </strong>{' '}
+                            · {isAr ? day.durationLabelAr : day.durationLabelEn} ·{' '}
                             {day.recommendedRounds} {isAr ? 'جولات' : 'rds'}
                           </p>
                           <p
-                            className={`text-sm font-bold mt-0.5 ${
-                              done ? 'text-[#94A3B8] line-through' : 'text-white'
+                            className={`text-sm font-extrabold mt-0.5 ${
+                              done ? 'text-[#94A3B8] line-through' : 'text-[#0B0D11]'
                             }`}
                           >
                             {isAr ? day.focusAr : day.focusEn}
                           </p>
-                          <p className="text-xs text-[#94A3B8] mt-0.5">
+                          <p className="text-xs text-[#64748B] mt-0.5 leading-relaxed">
                             {isAr ? day.detailAr : day.detailEn}
                           </p>
                         </div>
@@ -1326,7 +1340,7 @@ export function ExtrasHubPanel({
                       <button
                         type="button"
                         onClick={() => onLaunchWeeklyDay(day)}
-                        className="min-h-[42px] px-4 py-2 rounded-xl bg-[#161E2E] hover:bg-[#DC2626] border border-white/10 hover:border-[#EF4444] text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        className="min-h-[42px] px-4 py-2 rounded-xl bg-[#0B0D11] hover:bg-[#EF1F1F] text-xs font-extrabold text-white whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                       >
                         {isAr ? 'ابدأ تمرين اليوم' : 'Start Day'}
                       </button>
@@ -1344,13 +1358,13 @@ export function ExtrasHubPanel({
         {activeSubTab === 'protimer' && (
           <div className="space-y-5">
             {/* Pro Round Presets */}
-            <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-white">
+                  <h2 className="text-base sm:text-lg font-extrabold text-[#0B0D11]">
                     {isAr ? 'قوالب الجولات الاحترافية وصوت الحلبة' : 'Pro Round Presets & Ring Audio'}
                   </h2>
-                  <p className="text-xs text-[#94A3B8] mt-0.5">
+                  <p className="text-xs sm:text-sm text-[#64748B] mt-0.5">
                     {isAr
                       ? 'اضبط توقيت الجولات بضغطة واحدة مع صوت الخشب التحذيري لآخر 10 ثوانٍ (Clapper).'
                       : 'Configure authentic fight round clocks with the official 10-second wooden clapper.'}
@@ -1364,9 +1378,9 @@ export function ExtrasHubPanel({
                       audioEngine.unlock();
                       audioEngine.playBell(1);
                     }}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161D2C] hover:bg-[#1E283D] border border-white/10 text-xs font-semibold text-white cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] cursor-pointer"
                   >
-                    <Bell className="w-3.5 h-3.5 text-[#F59E0B]" />
+                    <Bell className="w-3.5 h-3.5 text-[#D97706]" />
                     <span>{isAr ? 'تجربة الجرس' : 'Test Bell'}</span>
                   </button>
                   <button
@@ -1375,9 +1389,9 @@ export function ExtrasHubPanel({
                       audioEngine.unlock();
                       audioEngine.playClapper();
                     }}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161D2C] hover:bg-[#1E283D] border border-white/10 text-xs font-semibold text-white cursor-pointer"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] cursor-pointer"
                   >
-                    <Volume2 className="w-3.5 h-3.5 text-[#38BDF8]" />
+                    <Volume2 className="w-3.5 h-3.5 text-[#0284C7]" />
                     <span>{isAr ? 'تجربة خشب 10ث' : 'Test 10s Clapper'}</span>
                   </button>
                 </div>
@@ -1392,17 +1406,17 @@ export function ExtrasHubPanel({
                   return (
                     <div
                       key={preset.id}
-                      className={`rounded-xl p-4 border flex flex-col justify-between gap-3 ${
+                      className={`rounded-2xl p-4 border-2 flex flex-col justify-between gap-3 transition-colors ${
                         selected
-                          ? 'bg-[#DC2626]/12 border-[#DC2626]'
-                          : 'bg-[#0C1018] border-white/[0.07]'
+                          ? 'bg-white border-[#EF1F1F] shadow-sm'
+                          : 'bg-white border-[#E2E8F0]'
                       }`}
                     >
                       <div>
-                        <p className="text-sm font-bold text-white">
+                        <p className="text-sm font-extrabold text-[#0B0D11]">
                           {isAr ? preset.nameAr : preset.nameEn}
                         </p>
-                        <p className="text-xs font-mono-tabular text-[#94A3B8] mt-1">
+                        <p className="text-xs font-mono-tabular text-[#64748B] mt-1">
                           {isAr ? preset.descAr : preset.descEn}
                         </p>
                       </div>
@@ -1417,7 +1431,7 @@ export function ExtrasHubPanel({
                               false
                             )
                           }
-                          className="min-h-[40px] flex-1 px-3 py-2 rounded-lg bg-[#161D2C] hover:bg-[#1E273B] border border-white/10 text-xs font-bold text-white cursor-pointer"
+                          className="min-h-[40px] flex-1 px-3 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] cursor-pointer"
                         >
                           {isAr ? 'تطبيق الإعداد' : 'Apply'}
                         </button>
@@ -1431,7 +1445,7 @@ export function ExtrasHubPanel({
                               true
                             )
                           }
-                          className="min-h-[40px] flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-bold text-white cursor-pointer"
+                          className="min-h-[40px] flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs font-extrabold text-white cursor-pointer"
                         >
                           <Flame className="w-3.5 h-3.5" />
                           <span>{isAr ? 'تطبيق وابدأ' : 'Apply & Go'}</span>
@@ -1443,7 +1457,7 @@ export function ExtrasHubPanel({
               </div>
 
               {/* Clapper & Punch Exhale Global Toggles */}
-              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-white/[0.06]">
+              <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[#E2E8F0]">
                 <button
                   type="button"
                   onClick={() =>
@@ -1451,10 +1465,10 @@ export function ExtrasHubPanel({
                       tenSecondClapperEnabled: !settings.tenSecondClapperEnabled,
                     })
                   }
-                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                     settings.tenSecondClapperEnabled
-                      ? 'bg-[#DC2626]/20 border-[#DC2626] text-white'
-                      : 'bg-[#0C1018] border-white/10 text-[#94A3B8]'
+                      ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                      : 'bg-white border-[#CBD5E1] text-[#475569] hover:text-[#0B0D11]'
                   }`}
                 >
                   <Clock className="w-3.5 h-3.5 inline me-1.5" />
@@ -1473,10 +1487,10 @@ export function ExtrasHubPanel({
                   onClick={() =>
                     onUpdateSettings({ breathCueEnabled: !settings.breathCueEnabled })
                   }
-                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                  className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                     settings.breathCueEnabled
-                      ? 'bg-[#DC2626]/20 border-[#DC2626] text-white'
-                      : 'bg-[#0C1018] border-white/10 text-[#94A3B8]'
+                      ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                      : 'bg-white border-[#CBD5E1] text-[#475569] hover:text-[#0B0D11]'
                   }`}
                 >
                   <Wind className="w-3.5 h-3.5 inline me-1.5" />
@@ -1493,14 +1507,14 @@ export function ExtrasHubPanel({
             </div>
 
             {/* Interactive Breathing Pacer */}
-            <div className="bg-[#111622] border border-white/[0.08] rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-2 gap-6 items-center">
               <div className="space-y-4">
                 <div>
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    <Activity className="w-4 h-4 text-[#38BDF8]" />
+                  <h3 className="text-base font-extrabold text-[#0B0D11] flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-[#0284C7]" />
                     <span>{isAr ? 'مدرّب إيقاع التنفس والزفير' : 'Interactive Breathing Pacer'}</span>
                   </h3>
-                  <p className="text-xs text-[#94A3B8] mt-1">
+                  <p className="text-xs sm:text-sm text-[#64748B] mt-1">
                     {isAr
                       ? 'تمرّن على الزفير الحاد أثناء اللكم أو استرجاع النبض السريع بين الجولات بصوت وإيقاع بصري متزامن.'
                       : 'Train sharp punch exhalations or rapid between-round recovery with synchronized audio & visual cadence.'}
@@ -1518,16 +1532,20 @@ export function ExtrasHubPanel({
                           setBreathPatternId(pat.id);
                           setBreathRunning(false);
                         }}
-                        className={`w-full text-start p-3 rounded-xl border cursor-pointer transition-colors ${
+                        className={`w-full text-start p-3.5 rounded-2xl border-2 cursor-pointer transition-all ${
                           active
-                            ? 'bg-[#162033] border-[#38BDF8] text-white'
-                            : 'bg-[#0C1018] border-white/[0.06] text-[#CBD5E1] hover:bg-[#131926]'
+                            ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                            : 'bg-white border-[#E2E8F0] text-[#0B0D11] hover:border-[#0B0D11]/30'
                         }`}
                       >
-                        <p className="text-xs sm:text-sm font-bold">
+                        <p className="text-xs sm:text-sm font-extrabold">
                           {isAr ? pat.nameAr : pat.nameEn}
                         </p>
-                        <p className="text-[11px] text-[#94A3B8] mt-0.5">
+                        <p
+                          className={`text-[11px] mt-0.5 ${
+                            active ? 'text-white/75' : 'text-[#64748B]'
+                          }`}
+                        >
                           {isAr ? pat.descAr : pat.descEn}
                         </p>
                       </button>
@@ -1536,8 +1554,8 @@ export function ExtrasHubPanel({
                 </div>
               </div>
 
-              {/* Visual Breathing Ring */}
-              <div className="flex flex-col items-center justify-center gap-5 bg-[#0C1018] border border-white/[0.06] rounded-2xl py-8 px-4">
+              {/* Visual Breathing Ring — Jet-Black Studio Stage */}
+              <div className="flex flex-col items-center justify-center gap-5 bg-[#0B0D11] text-white rounded-2xl py-9 px-4 shadow-sm">
                 <div
                   className="w-40 h-40 rounded-full border-4 flex flex-col items-center justify-center transition-transform duration-700"
                   style={{
@@ -1545,8 +1563,8 @@ export function ExtrasHubPanel({
                       currentBreathPhase.kind === 'inhale'
                         ? '#38BDF8'
                         : currentBreathPhase.kind === 'exhale'
-                        ? '#DC2626'
-                        : '#F59E0B',
+                        ? '#EF1F1F'
+                        : '#FBBF24',
                     transform: !breathRunning
                       ? 'scale(1)'
                       : currentBreathPhase.kind === 'inhale'
@@ -1556,10 +1574,10 @@ export function ExtrasHubPanel({
                       : 'scale(1.04)',
                   }}
                 >
-                  <span className="text-3xl font-bold font-mono-tabular text-white">
+                  <span className="text-3xl font-extrabold font-mono-tabular text-white">
                     {breathSecLeft}s
                   </span>
-                  <span className="text-xs font-semibold text-[#CBD5E1] mt-1 text-center px-3">
+                  <span className="text-xs font-bold text-white/80 mt-1 text-center px-3">
                     {isAr ? currentBreathPhase.labelAr : currentBreathPhase.labelEn}
                   </span>
                 </div>
@@ -1571,10 +1589,10 @@ export function ExtrasHubPanel({
                       audioEngine.unlock();
                       setBreathRunning((r) => !r);
                     }}
-                    className={`min-h-[44px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs sm:text-sm font-bold cursor-pointer ${
+                    className={`min-h-[44px] inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
                       breathRunning
-                        ? 'bg-[#232938] text-white border border-white/15'
-                        : 'bg-[#DC2626] hover:bg-[#B91C1C] text-white'
+                        ? 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
+                        : 'bg-[#EF1F1F] hover:bg-[#DC2626] text-white'
                     }`}
                   >
                     {breathRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
@@ -1592,7 +1610,7 @@ export function ExtrasHubPanel({
                     <button
                       type="button"
                       onClick={() => setBreathRunning(false)}
-                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#161D2C] border border-white/10 text-[#94A3B8] hover:text-white cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white cursor-pointer"
                       aria-label="Reset"
                     >
                       <RotateCcw className="w-4 h-4" />

@@ -151,7 +151,9 @@ export function FighterStudioPanel({
   const handleSaveTrim = () => {
     if (!previewMove) return;
     const effectiveEnd =
-      previewDurationSec > 0 && trimEndDraft > trimStartDraft + 0.08 && trimEndDraft < previewDurationSec - 0.03
+      previewDurationSec > 0 &&
+      trimEndDraft > trimStartDraft + 0.08 &&
+      trimEndDraft < previewDurationSec - 0.03
         ? trimEndDraft
         : undefined;
     onUpdateClipTrim(previewMove, trimStartDraft, effectiveEnd);
@@ -169,16 +171,16 @@ export function FighterStudioPanel({
   };
 
   return (
-    <div className="space-y-6 pb-16">
+    <div className="space-y-6 pb-16 text-[#0B0D11]">
       {/* Step 1: Choose Active Fighter Source */}
-      <section className="bg-[#11151E] border border-white/[0.08] rounded-xl p-4 sm:p-5 space-y-4">
+      <section className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 space-y-4">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-white">
+          <h2 className="text-base sm:text-lg font-extrabold text-[#0B0D11]">
             {lang === 'ar'
               ? '01. اختر مصدر الملاكم في الحلبة والاسبارنج'
               : '01. Active Fighter Visual Source'}
           </h2>
-          <p className="text-xs text-[#94A3B8] mt-1">
+          <p className="text-xs sm:text-sm text-[#64748B] mt-1 leading-relaxed">
             {lang === 'ar'
               ? 'بدّل بضغطة واحدة بين حزمة فيديوهاتك الحقيقية، المجسم 3D المدمج، أو ملف FBX/GLB خارجي. تتكيف سرعة الفيديوهات وقصّها تلقائياً مع سرعة النطق.'
               : 'Switch instantly between your custom video fighter pack, built-in 3D boxer, or imported FBX/GLB model. Video speed & trim adapt automatically to speech.'}
@@ -189,20 +191,30 @@ export function FighterStudioPanel({
           <button
             type="button"
             onClick={() => onSelectFighterSource('video')}
-            className={`p-3.5 rounded-xl border text-start transition-colors cursor-pointer ${
+            className={`p-4 rounded-2xl border-2 text-start transition-all cursor-pointer ${
               fighterSource === 'video'
-                ? 'bg-[#DC2626]/15 border-[#DC2626] text-white'
-                : 'bg-[#161B26] border-white/[0.08] text-[#CBD5E1] hover:border-white/25'
+                ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                : 'bg-white border-[#E2E8F0] text-[#0B0D11] hover:border-[#0B0D11]/30'
             }`}
           >
             <div className="flex items-center justify-between">
-              <Film className="w-5 h-5 text-[#F59E0B]" />
-              {fighterSource === 'video' && <Check className="w-4 h-4 text-[#10B981]" />}
+              <Film
+                className={`w-5 h-5 ${fighterSource === 'video' ? 'text-[#FBBF24]' : 'text-[#D97706]'}`}
+              />
+              {fighterSource === 'video' && (
+                <span className="w-5 h-5 rounded-full bg-[#EF1F1F] text-white flex items-center justify-center">
+                  <Check className="w-3 h-3" />
+                </span>
+              )}
             </div>
-            <div className="text-sm font-bold mt-2">
+            <div className="text-sm font-extrabold mt-2.5">
               {lang === 'ar' ? 'ملاكم الفيديوهات المخصص' : 'Custom Video Fighter'}
             </div>
-            <div className="text-[11px] text-[#94A3B8] mt-0.5">
+            <div
+              className={`text-xs mt-1 ${
+                fighterSource === 'video' ? 'text-white/75' : 'text-[#64748B]'
+              }`}
+            >
               {lang === 'ar'
                 ? `${uploadedCount} / ${ALL_FIGHTER_SLOTS.length} حركة جاهزة`
                 : `${uploadedCount} / ${ALL_FIGHTER_SLOTS.length} clips ready`}
@@ -212,40 +224,64 @@ export function FighterStudioPanel({
           <button
             type="button"
             onClick={() => onSelectFighterSource('3d')}
-            className={`p-3.5 rounded-xl border text-start transition-colors cursor-pointer ${
+            className={`p-4 rounded-2xl border-2 text-start transition-all cursor-pointer ${
               fighterSource === '3d'
-                ? 'bg-[#DC2626]/15 border-[#DC2626] text-white'
-                : 'bg-[#161B26] border-white/[0.08] text-[#CBD5E1] hover:border-white/25'
+                ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                : 'bg-white border-[#E2E8F0] text-[#0B0D11] hover:border-[#0B0D11]/30'
             }`}
           >
             <div className="flex items-center justify-between">
-              <Box className="w-5 h-5 text-[#38BDF8]" />
-              {fighterSource === '3d' && <Check className="w-4 h-4 text-[#10B981]" />}
+              <Box
+                className={`w-5 h-5 ${fighterSource === '3d' ? 'text-[#38BDF8]' : 'text-[#0284C7]'}`}
+              />
+              {fighterSource === '3d' && (
+                <span className="w-5 h-5 rounded-full bg-[#EF1F1F] text-white flex items-center justify-center">
+                  <Check className="w-3 h-3" />
+                </span>
+              )}
             </div>
-            <div className="text-sm font-bold mt-2">
+            <div className="text-sm font-extrabold mt-2.5">
               {lang === 'ar' ? 'مجسم RingPulse 3D' : 'Built-In 3D Boxer'}
             </div>
-            <div className="text-[11px] text-[#94A3B8] mt-0.5">
+            <div
+              className={`text-xs mt-1 ${
+                fighterSource === '3d' ? 'text-white/75' : 'text-[#64748B]'
+              }`}
+            >
               {lang === 'ar' ? 'واقعي أو هولوجرام 360°' : 'Athletic or Holo 360°'}
             </div>
           </button>
 
           <div
-            className={`p-3.5 rounded-xl border text-start ${
+            className={`p-4 rounded-2xl border-2 text-start transition-all ${
               fighterSource === 'custom3d'
-                ? 'bg-[#DC2626]/15 border-[#DC2626] text-white'
-                : 'bg-[#161B26] border-white/[0.08] text-[#CBD5E1]'
+                ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                : 'bg-white border-[#E2E8F0] text-[#0B0D11]'
             }`}
           >
             <div className="flex items-center justify-between">
-              <Upload className="w-5 h-5 text-[#10B981]" />
-              {fighterSource === 'custom3d' && <Check className="w-4 h-4 text-[#10B981]" />}
+              <Upload
+                className={`w-5 h-5 ${
+                  fighterSource === 'custom3d' ? 'text-[#34D399]' : 'text-[#059669]'
+                }`}
+              />
+              {fighterSource === 'custom3d' && (
+                <span className="w-5 h-5 rounded-full bg-[#EF1F1F] text-white flex items-center justify-center">
+                  <Check className="w-3 h-3" />
+                </span>
+              )}
             </div>
-            <div className="text-sm font-bold mt-2">
+            <div className="text-sm font-extrabold mt-2.5">
               {lang === 'ar' ? 'مجسم 3D خارجي (FBX / GLB)' : 'Custom FBX / GLB 3D'}
             </div>
-            <div className="mt-2 flex items-center gap-2 flex-wrap">
-              <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] font-semibold text-white cursor-pointer">
+            <div className="mt-2.5 flex items-center gap-2 flex-wrap">
+              <label
+                className={`min-h-[34px] inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  fighterSource === 'custom3d'
+                    ? 'bg-white/15 hover:bg-white/25 text-white'
+                    : 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#0B0D11]'
+                }`}
+              >
                 <span>
                   {customModelName
                     ? lang === 'ar'
@@ -255,53 +291,68 @@ export function FighterStudioPanel({
                     ? 'رفع ملف'
                     : 'Upload'}
                 </span>
-                <input type="file" accept=".fbx,.glb,.gltf" onChange={handleModelFile} className="hidden" />
+                <input
+                  type="file"
+                  accept=".fbx,.glb,.gltf"
+                  onChange={handleModelFile}
+                  className="hidden"
+                />
               </label>
               {customModelName && (
                 <button
                   type="button"
                   onClick={onResetModel}
-                  className="text-[11px] text-[#FCA5A5] hover:underline cursor-pointer"
+                  className={`text-xs font-bold hover:underline cursor-pointer ${
+                    fighterSource === 'custom3d' ? 'text-[#FCA5A5]' : 'text-[#DC2626]'
+                  }`}
                 >
                   {lang === 'ar' ? 'حذف' : 'Remove'}
                 </button>
               )}
             </div>
-            {modelStatus && <div className="text-[11px] text-[#F59E0B] mt-1 truncate">{modelStatus}</div>}
+            {modelStatus && (
+              <div
+                className={`text-[11px] font-semibold mt-1.5 truncate ${
+                  fighterSource === 'custom3d' ? 'text-[#FBBF24]' : 'text-[#B45309]'
+                }`}
+              >
+                {modelStatus}
+              </div>
+            )}
           </div>
         </div>
       </section>
 
       {/* Step 2: Manage Multi-Fighter Video Packs + Precision Sync */}
-      <section className="bg-[#11151E] border border-white/[0.08] rounded-xl p-4 sm:p-5 space-y-4">
+      <section className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-white">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#0B0D11]">
               {lang === 'ar'
                 ? '02. حزم الملاكمين والتزامن الدقيق (محفوظة أوفلاين)'
                 : '02. Video Fighter Packs & Precision Sync'}
             </h2>
-            <p className="text-xs text-[#94A3B8] mt-0.5">
+            <p className="text-xs sm:text-sm text-[#64748B] mt-0.5 leading-relaxed">
               {lang === 'ar'
                 ? 'اضغط زر القصّ (المقص) على أي فيديو لإزالة الثانية الفارغة في البداية والنهاية، واضبط إزاحة الصوت ليطابق ذروة اللكمة بدقة.'
                 : 'Click Trim on any uploaded clip to remove idle lead-in/out frames, and fine-tune the speech sync offset to hit exact punch peak.'}
             </p>
           </div>
-          <div className="text-xs font-mono-tabular font-bold text-[#10B981]">
+          <div className="px-3 py-1.5 rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] text-xs font-mono-tabular font-extrabold text-[#047857]">
             {uploadedCount} / {ALL_FIGHTER_SLOTS.length}{' '}
             {lang === 'ar' ? 'حركة مرفوعة' : 'clips uploaded'}
           </div>
         </div>
 
         {/* Speech-to-Video Sync Offset Slider */}
-        <div className="bg-[#0D1118] border border-white/[0.08] rounded-xl px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="bg-white border border-[#E2E8F0] rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <SlidersHorizontal className="w-4 h-4 text-[#38BDF8] shrink-0 mt-0.5" />
+            <SlidersHorizontal className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" />
             <div>
-              <div className="text-xs font-bold text-white">
+              <div className="text-xs font-extrabold text-[#0B0D11]">
                 {lang === 'ar' ? 'مُعايرة تزامن الصوت مع الفيديو' : 'Speech-to-Video Sync Offset'}
               </div>
-              <div className="text-[11px] text-[#94A3B8]">
+              <div className="text-[11px] text-[#64748B] mt-0.5">
                 {lang === 'ar'
                   ? 'قيمة سالبة تبدأ النطق قبل الفيديو بقليل · قيمة موجبة تؤخر النطق ليوافق ذروة اللكمة'
                   : 'Negative fires voice slightly ahead · Positive delays voice to match punch peak'}
@@ -316,16 +367,16 @@ export function FighterStudioPanel({
               step={20}
               value={videoSyncOffsetMs}
               onChange={(e) => onChangeVideoSyncOffset(Number(e.target.value))}
-              className="w-32 sm:w-36 accent-[#38BDF8] cursor-pointer"
+              className="w-32 sm:w-36 accent-[#0284C7] cursor-pointer"
             />
-            <span className="text-xs font-mono-tabular font-bold text-[#38BDF8] w-14 text-center">
+            <span className="text-xs font-mono-tabular font-extrabold text-[#0284C7] w-14 text-center">
               {videoSyncOffsetMs > 0 ? `+${videoSyncOffsetMs}` : videoSyncOffsetMs}ms
             </span>
             {videoSyncOffsetMs !== 0 && (
               <button
                 type="button"
                 onClick={() => onChangeVideoSyncOffset(0)}
-                className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-[11px] text-white cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
               >
                 0ms
               </button>
@@ -338,7 +389,7 @@ export function FighterStudioPanel({
           <select
             value={activePack?.id ?? ''}
             onChange={(e) => onSelectPack(e.target.value)}
-            className="flex-1 min-w-[180px] bg-[#161B26] border border-white/12 rounded-lg px-3 py-2 text-xs font-bold text-white"
+            className="flex-1 min-w-[180px] min-h-[42px] bg-white border border-[#CBD5E1] rounded-xl px-3 py-2 text-xs font-bold text-[#0B0D11] focus:outline-none focus:border-[#0B0D11]"
           >
             {packs.map((p) => (
               <option key={p.id} value={p.id}>
@@ -352,7 +403,7 @@ export function FighterStudioPanel({
               type="button"
               onClick={() => onDeletePack(activePack.id)}
               title={lang === 'ar' ? 'حذف الحزمة' : 'Delete Pack'}
-              className="p-2 rounded-lg bg-[#7F1D1D]/40 hover:bg-[#7F1D1D]/70 border border-[#EF4444]/30 text-[#FCA5A5] cursor-pointer"
+              className="min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#DC2626] transition-colors cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -364,13 +415,13 @@ export function FighterStudioPanel({
               value={newPackName}
               onChange={(e) => setNewPackName(e.target.value)}
               placeholder={lang === 'ar' ? 'اسم حزمة ملاكم جديدة...' : 'New fighter pack name...'}
-              className="flex-1 bg-[#161B26] border border-white/12 rounded-lg px-3 py-2 text-xs text-white placeholder-[#64748B]"
+              className="flex-1 min-h-[42px] bg-white border border-[#CBD5E1] rounded-xl px-3 py-2 text-xs font-medium text-[#0B0D11] placeholder-[#94A3B8] focus:outline-none focus:border-[#0B0D11]"
             />
             <button
               type="button"
               onClick={handleAddPack}
               disabled={!newPackName.trim()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-xs font-bold text-white whitespace-nowrap cursor-pointer"
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] disabled:opacity-40 text-xs font-extrabold text-white whitespace-nowrap transition-colors cursor-pointer"
             >
               <FolderPlus className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'إضافة حزمة' : 'New Pack'}</span>
@@ -379,20 +430,20 @@ export function FighterStudioPanel({
         </div>
 
         {/* Export / Import Pack Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0D1118] border border-white/[0.06] rounded-xl px-3 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-[#E2E8F0] rounded-2xl px-3.5 py-2.5">
           <div className="flex items-center gap-2 flex-wrap">
             <button
               type="button"
               onClick={onExportPack}
               disabled={uploadedCount === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161B26] hover:bg-[#1E2534] disabled:opacity-40 border border-white/12 text-xs font-semibold text-white cursor-pointer"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] disabled:opacity-40 border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <Download className="w-3.5 h-3.5 text-[#0284C7]" />
               <span>{lang === 'ar' ? 'تصدير الحزمة (.rpbox)' : 'Export Pack (.rpbox)'}</span>
             </button>
 
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161B26] hover:bg-[#1E2534] border border-white/12 text-xs font-semibold text-white cursor-pointer">
-              <Upload className="w-3.5 h-3.5 text-[#10B981]" />
+            <label className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-[#059669]" />
               <span>{lang === 'ar' ? 'استيراد حزمة ملاكم' : 'Import Pack'}</span>
               <input
                 type="file"
@@ -407,14 +458,14 @@ export function FighterStudioPanel({
             </label>
           </div>
           {packTransferStatus && (
-            <span className="text-[11px] font-semibold text-[#F59E0B]">{packTransferStatus}</span>
+            <span className="text-xs font-bold text-[#B45309]">{packTransferStatus}</span>
           )}
         </div>
 
         {/* Completion Progress Bar */}
-        <div className="h-2 rounded-full bg-white/10 overflow-hidden">
+        <div className="h-2.5 rounded-full bg-[#E2E8F0] overflow-hidden">
           <div
-            className="h-full bg-[#10B981] transition-all duration-300"
+            className="h-full bg-[#059669] transition-all duration-300"
             style={{ width: `${Math.round((uploadedCount / ALL_FIGHTER_SLOTS.length) * 100)}%` }}
           />
         </div>
@@ -435,10 +486,10 @@ export function FighterStudioPanel({
               key={f.id}
               type="button"
               onClick={() => setFilterGroup(f.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer ${
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 filterGroup === f.id
-                  ? 'bg-[#DC2626] text-white'
-                  : 'bg-[#161B26] text-[#94A3B8] hover:text-white'
+                  ? 'bg-[#0B0D11] text-white shadow-sm'
+                  : 'bg-white border border-[#E2E8F0] text-[#475569] hover:text-[#0B0D11] hover:border-[#CBD5E1]'
               }`}
             >
               {lang === 'ar' ? f.ar : f.en}
@@ -448,12 +499,12 @@ export function FighterStudioPanel({
 
         {/* Live Video / GIF Preview & Non-Destructive Trim Drawer */}
         {previewMove && previewClip && (
-          <div className="bg-[#090B0E] border border-[#38BDF8]/40 rounded-xl p-3.5 flex flex-col md:flex-row items-stretch gap-4">
+          <div className="bg-white border-2 border-[#0B0D11]/15 rounded-2xl p-4 flex flex-col md:flex-row items-stretch gap-4 shadow-sm">
             {previewClip.isAnimatedImage ? (
               <img
                 src={previewClip.url}
                 alt={previewClip.fileName}
-                className="w-full md:w-60 aspect-video rounded-lg bg-black object-contain shrink-0"
+                className="w-full md:w-64 aspect-video rounded-xl bg-[#0B0D11] object-contain shrink-0"
               />
             ) : (
               <video
@@ -473,39 +524,39 @@ export function FighterStudioPanel({
                     );
                   }
                 }}
-                className="w-full md:w-60 aspect-video rounded-lg bg-black object-contain shrink-0"
+                className="w-full md:w-64 aspect-video rounded-xl bg-[#0B0D11] object-contain shrink-0"
               />
             )}
 
-            <div className="flex-1 text-start space-y-2.5 min-w-0">
+            <div className="flex-1 text-start space-y-3 min-w-0">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-sm font-bold text-white truncate">
+                  <div className="text-sm font-extrabold text-[#0B0D11] truncate">
                     {lang === 'ar'
                       ? ALL_FIGHTER_SLOTS.find((s) => s.id === previewMove)?.nameAr
                       : ALL_FIGHTER_SLOTS.find((s) => s.id === previewMove)?.nameEn}
                   </div>
-                  <div className="text-[11px] text-[#94A3B8] truncate">{previewClip.fileName}</div>
+                  <div className="text-xs text-[#64748B] truncate">{previewClip.fileName}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPreviewMove(null)}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white shrink-0 cursor-pointer"
+                  className="min-h-[36px] px-3 py-1 rounded-xl bg-[#F1F5F9] hover:bg-[#E2E8F0] text-xs font-bold text-[#0B0D11] shrink-0 cursor-pointer"
                 >
                   {lang === 'ar' ? 'إغلاق' : 'Close'}
                 </button>
               </div>
 
               {!previewClip.isAnimatedImage && previewDurationSec > 0.15 && (
-                <div className="bg-[#11151E] border border-white/[0.08] rounded-lg p-3 space-y-2.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-bold text-[#38BDF8] inline-flex items-center gap-1.5">
+                <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-[#0284C7] inline-flex items-center gap-1.5">
                       <Scissors className="w-3.5 h-3.5" />
                       {lang === 'ar' ? 'قصّ اللحظات الفارغة (غير مُتلِف)' : 'Non-Destructive Clip Trim'}
                     </span>
-                    <span className="font-mono-tabular text-[#CBD5E1]">
+                    <span className="font-mono-tabular text-[#475569]">
                       {lang === 'ar' ? 'المدة الفعّالة:' : 'Effective:'}{' '}
-                      <strong className="text-[#10B981]">
+                      <strong className="text-[#059669]">
                         {Math.max(0.08, trimEndDraft - trimStartDraft).toFixed(2)}s
                       </strong>{' '}
                       / {previewDurationSec.toFixed(2)}s
@@ -514,9 +565,9 @@ export function FighterStudioPanel({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                      <div className="flex items-center justify-between text-xs text-[#475569]">
                         <span>{lang === 'ar' ? 'بداية اللكمة (Start)' : 'Trim Start'}</span>
-                        <span className="font-mono-tabular text-white font-semibold">
+                        <span className="font-mono-tabular text-[#0B0D11] font-bold">
                           {trimStartDraft.toFixed(2)}s
                         </span>
                       </div>
@@ -533,14 +584,14 @@ export function FighterStudioPanel({
                             previewVideoRef.current.currentTime = val;
                           }
                         }}
-                        className="w-full accent-[#10B981] cursor-pointer"
+                        className="w-full accent-[#059669] cursor-pointer"
                       />
                     </label>
 
                     <label className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] text-[#94A3B8]">
+                      <div className="flex items-center justify-between text-xs text-[#475569]">
                         <span>{lang === 'ar' ? 'نهاية اللكمة (End)' : 'Trim End'}</span>
-                        <span className="font-mono-tabular text-white font-semibold">
+                        <span className="font-mono-tabular text-[#0B0D11] font-bold">
                           {trimEndDraft.toFixed(2)}s
                         </span>
                       </div>
@@ -551,7 +602,7 @@ export function FighterStudioPanel({
                         step={0.05}
                         value={trimEndDraft}
                         onChange={(e) => setTrimEndDraft(Number(e.target.value))}
-                        className="w-full accent-[#F59E0B] cursor-pointer"
+                        className="w-full accent-[#D97706] cursor-pointer"
                       />
                     </label>
                   </div>
@@ -560,19 +611,19 @@ export function FighterStudioPanel({
                     <button
                       type="button"
                       onClick={handleSaveTrim}
-                      className="px-3 py-1.5 rounded-lg bg-[#10B981] hover:bg-[#059669] text-[#051B11] text-xs font-bold cursor-pointer"
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-extrabold cursor-pointer"
                     >
                       {lang === 'ar' ? 'حفظ القصّ للحركة' : 'Save Trim'}
                     </button>
                     <button
                       type="button"
                       onClick={handleResetTrim}
-                      className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                      className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] cursor-pointer"
                     >
                       {lang === 'ar' ? 'إرجاع كامل الفيديو' : 'Reset Full Clip'}
                     </button>
                     {trimSavedFlash && (
-                      <span className="text-xs font-bold text-[#10B981]">
+                      <span className="text-xs font-extrabold text-[#059669]">
                         {lang === 'ar' ? 'تم الحفظ!' : 'Saved!'}
                       </span>
                     )}
@@ -594,23 +645,23 @@ export function FighterStudioPanel({
             return (
               <div
                 key={slot.id}
-                className={`rounded-xl border p-3 flex flex-col justify-between gap-3 ${
+                className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
                   clip
-                    ? 'bg-[#121A1F] border-[#10B981]/35'
-                    : 'bg-[#151A24] border-white/[0.08]'
+                    ? 'bg-[#ECFDF5]/60 border-[#059669]/35'
+                    : 'bg-white border-[#E2E8F0]'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-display text-sm font-bold text-[#F59E0B]">
+                      <span className="font-display text-sm font-extrabold text-[#EF1F1F]">
                         {slot.code}
                       </span>
-                      <span className="text-xs font-bold text-white">
+                      <span className="text-xs font-extrabold text-[#0B0D11] truncate">
                         {lang === 'ar' ? slot.nameAr : slot.nameEn}
                       </span>
                     </div>
-                    <div className="text-[11px] text-[#94A3B8] mt-0.5 truncate max-w-[190px]">
+                    <div className="text-[11px] text-[#64748B] mt-0.5 truncate max-w-[200px]">
                       {clip
                         ? clip.fileName
                         : lang === 'ar'
@@ -618,7 +669,7 @@ export function FighterStudioPanel({
                         : 'No clip yet (MP4 / WebM / GIF)'}
                     </div>
                     {isTrimmed && clip && (
-                      <div className="text-[10px] font-mono-tabular text-[#38BDF8] mt-0.5">
+                      <div className="text-[10px] font-mono-tabular font-bold text-[#0284C7] mt-0.5">
                         {lang === 'ar' ? 'قصّ:' : 'Trim:'}{' '}
                         {(clip.trimStartSec ?? 0).toFixed(2)}s
                         {clip.trimEndSec !== undefined ? ` → ${clip.trimEndSec.toFixed(2)}s` : ''}
@@ -626,15 +677,15 @@ export function FighterStudioPanel({
                     )}
                   </div>
                   {clip && (
-                    <span className="w-5 h-5 rounded-full bg-[#10B981]/20 text-[#10B981] flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5" />
+                    <span className="w-5 h-5 rounded-full bg-[#059669] text-white flex items-center justify-center shrink-0">
+                      <Check className="w-3 h-3" />
                     </span>
                   )}
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <label className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#1E2534] hover:bg-[#273145] text-xs font-semibold text-white cursor-pointer">
-                    <Upload className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <label className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-xs font-bold text-white transition-colors cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-[#FBBF24]" />
                     <span>
                       {clip
                         ? lang === 'ar'
@@ -658,7 +709,7 @@ export function FighterStudioPanel({
                         type="button"
                         onClick={() => setPreviewMove(slot.id)}
                         title={lang === 'ar' ? 'معاينة وقصّ الفيديو' : 'Preview & Trim'}
-                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#064E3B] hover:bg-[#065F46] text-white text-[11px] font-semibold cursor-pointer"
+                        className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-bold transition-colors cursor-pointer"
                       >
                         {clip.isAnimatedImage ? (
                           <Play className="w-3.5 h-3.5 fill-current" />
@@ -676,7 +727,7 @@ export function FighterStudioPanel({
                           onDeleteMoveClip(slot.id);
                         }}
                         title={lang === 'ar' ? 'حذف' : 'Delete'}
-                        className="p-1.5 rounded-lg bg-[#7F1D1D]/50 hover:bg-[#7F1D1D] text-[#FCA5A5] cursor-pointer"
+                        className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[#DC2626] transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

@@ -78,21 +78,21 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <CalendarDays className="w-4 h-4 text-[#F59E0B]" />
-          <h3 className="text-base font-bold text-white">
+          <CalendarDays className="w-4 h-4 text-[#EF1F1F]" />
+          <h3 className="text-base font-bold text-[#0B0D11]">
             {lang === 'ar'
               ? 'تقويم الالتزام وتحليلات التطور (آخر 28 يوماً)'
               : '28-Day Training Calendar & Progress Charts'}
           </h3>
         </div>
-        <div className="flex items-center gap-3 text-xs font-mono-tabular text-[#CBD5E1]">
+        <div className="flex items-center gap-3 text-xs font-mono-tabular text-[#475569]">
           <span>
             {lang === 'ar' ? `أيام التدريب: ${activeDaysCount}/28` : `Active Days: ${activeDaysCount}/28`}
           </span>
-          <span className="text-[#10B981]">
+          <span className="font-bold text-[#059669]">
             {totalMonthlyMinutes} {lang === 'ar' ? 'دقيقة' : 'min'}
           </span>
-          <span className="inline-flex items-center gap-1 text-[#F59E0B]">
+          <span className="inline-flex items-center gap-1 font-bold text-[#D97706]">
             <Flame className="w-3.5 h-3.5" />
             ~{totalKcal} kcal
           </span>
@@ -100,17 +100,17 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
       </div>
 
       {/* 28-Day Heatmap Grid */}
-      <div className="bg-[#11151E] border border-white/[0.08] rounded-xl p-4">
+      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4">
         <div className="grid grid-cols-7 sm:grid-cols-14 gap-1.5">
           {calendarDays.map((day) => {
             const bg =
               day.minutes >= 15
-                ? 'bg-[#10B981] text-[#052E16] border-[#34D399]'
+                ? 'bg-[#059669] text-white border-[#047857]'
                 : day.minutes >= 5
-                ? 'bg-[#059669]/75 text-white border-[#10B981]/60'
+                ? 'bg-[#10B981] text-white border-[#059669]'
                 : day.minutes > 0
-                ? 'bg-[#064E3B] text-[#D1FAE5] border-[#059669]/50'
-                : 'bg-[#171C27] text-[#64748B] border-white/[0.06]';
+                ? 'bg-[#D1FAE5] text-[#065F46] border-[#6EE7B7]'
+                : 'bg-white text-[#94A3B8] border-[#E2E8F0]';
             return (
               <div
                 key={day.key}
@@ -128,13 +128,13 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
       {/* Progress Trend Charts */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* SPM Trend */}
-        <div className="bg-[#11151E] border border-white/[0.08] rounded-xl p-3.5 space-y-2">
+        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-white inline-flex items-center gap-1.5">
-              <TrendingUp className="w-3.5 h-3.5 text-[#F59E0B]" />
+            <span className="font-bold text-[#0B0D11] inline-flex items-center gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-[#D97706]" />
               {lang === 'ar' ? 'معدل اللكمات (لكمة/د)' : 'Output Pace (SPM)'}
             </span>
-            <span className="font-mono-tabular font-bold text-[#F59E0B]">
+            <span className="font-mono-tabular font-bold text-[#D97706]">
               {spmSeries.length > 0 ? spmSeries[spmSeries.length - 1] : '--'}
             </span>
           </div>
@@ -142,7 +142,7 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
             <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-16">
               <polyline
                 fill="none"
-                stroke="#F59E0B"
+                stroke="#D97706"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -157,12 +157,12 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
         </div>
 
         {/* Reaction ms Trend */}
-        <div className="bg-[#11151E] border border-white/[0.08] rounded-xl p-3.5 space-y-2">
+        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-white">
+            <span className="font-bold text-[#0B0D11]">
               {lang === 'ar' ? 'تطور رد الفعل (ms)' : 'Reaction Speed (ms)'}
             </span>
-            <span className="font-mono-tabular font-bold text-[#38BDF8]">
+            <span className="font-mono-tabular font-bold text-[#0284C7]">
               {reactionSeries.length > 0 ? `${reactionSeries[reactionSeries.length - 1]}ms` : '--'}
             </span>
           </div>
@@ -170,7 +170,7 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
             <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-16">
               <polyline
                 fill="none"
-                stroke="#38BDF8"
+                stroke="#0284C7"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -185,12 +185,12 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
         </div>
 
         {/* Accuracy Trend */}
-        <div className="bg-[#11151E] border border-white/[0.08] rounded-xl p-3.5 space-y-2">
+        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-4 space-y-2">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-white">
+            <span className="font-bold text-[#0B0D11]">
               {lang === 'ar' ? 'دقة الدفاع والتفادي (%)' : 'Defense Accuracy (%)'}
             </span>
-            <span className="font-mono-tabular font-bold text-[#10B981]">
+            <span className="font-mono-tabular font-bold text-[#059669]">
               {accuracySeries.length > 0 ? `${accuracySeries[accuracySeries.length - 1]}%` : '--'}
             </span>
           </div>
@@ -198,7 +198,7 @@ export function ProgressAnalytics({ lang, history }: ProgressAnalyticsProps) {
             <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-16">
               <polyline
                 fill="none"
-                stroke="#10B981"
+                stroke="#059669"
                 strokeWidth="2.4"
                 strokeLinecap="round"
                 strokeLinejoin="round"

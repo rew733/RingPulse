@@ -13,6 +13,7 @@ import type {
   Stance,
   StickAttackType,
   TacticsSignalType,
+  TimingRopeSpeed,
   TrainingMode,
 } from '../types/boxing';
 import { BRAND_ASSETS } from '../data/boxingData';
@@ -25,6 +26,7 @@ import {
   SlipBag3D,
   SparringSticks3D,
   SpeedBag3D,
+  TimingRope3D,
 } from './TrainingProps';
 
 const CAMERA_PRESETS: Record<CameraPreset, { pos: [number, number, number]; target: [number, number, number] }> = {
@@ -74,6 +76,7 @@ export class BoxingSceneEngine {
   private speedBag: SpeedBag3D;
   private slipBag: SlipBag3D;
   private sparringSticks: SparringSticks3D;
+  private timingRope: TimingRope3D;
 
   private customModel: THREE.Group | null = null;
   private customMixer: THREE.AnimationMixer | null = null;
@@ -191,6 +194,9 @@ export class BoxingSceneEngine {
 
     this.sparringSticks = new SparringSticks3D();
     this.scene.add(this.sparringSticks.group);
+
+    this.timingRope = new TimingRope3D();
+    this.scene.add(this.timingRope.group);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -355,11 +361,12 @@ export class BoxingSceneEngine {
 
   public setTrainingMode(mode: TrainingMode, preferredPreset: CameraPreset = 'front') {
     const showMitts = mode === 'mitts' || mode === 'counter' || mode === 'tactics';
-    const showBag = mode === 'heavybag';
+    const showBag = mode === 'heavybag' || mode === 'timingrope';
     const showCobra = mode === 'cobra';
     const showSpeedBag = mode === 'speedbag';
     const showSlipBag = mode === 'slipbag';
-    const showSticks = mode === 'sticks' || mode === 'counter';
+    const showSticks = mode === 'sticks' || mode === 'counter' || mode === 'timingrope';
+    const showTimingRope = mode === 'timingrope';
 
     // CRITICAL: In all interactive POV modes, the USER is the boxer — hide the 3D boxer completely!
     this.isPovPropMode =
@@ -369,6 +376,7 @@ export class BoxingSceneEngine {
       showSpeedBag ||
       showSlipBag ||
       showSticks ||
+      showTimingRope ||
       mode === 'reaction' ||
       mode === 'conditioning';
 
@@ -378,6 +386,7 @@ export class BoxingSceneEngine {
     this.speedBag.group.visible = showSpeedBag;
     this.slipBag.group.visible = showSlipBag;
     this.sparringSticks.group.visible = showSticks;
+    this.timingRope.group.visible = showTimingRope;
 
     const isSparring = mode === 'sparring' || mode === 'fightiq';
     this.boxer.setSparringMode(isSparring);
@@ -462,6 +471,30 @@ export class BoxingSceneEngine {
 
   public setStickAttack(type: StickAttackType | null, progress: number) {
     this.sparringSticks.setAttack(type, progress);
+  }
+
+  public setTimingRopeSpeed(speed: TimingRopeSpeed) {
+    this.timingRope.setSpeed(speed);
+  }
+
+  public resetTimingRope() {
+    this.timingRope.reset();
+  }
+
+  public isTimingRopeBlocked(): boolean {
+    return this.timingRope.isFrontBlocked();
+  }
+
+  public getTimingRopeState(): 'open' | 'blocked' | 'broken' {
+    return this.timingRope.getWindowState();
+  }
+
+  public triggerTimingRopeBreak() {
+    this.timingRope.triggerBreak();
+  }
+
+  public triggerTimingRopeClean() {
+    this.timingRope.triggerCleanPass();
   }
 
   public async loadCustomModel(file: File): Promise<string> {
@@ -587,6 +620,7 @@ export class BoxingSceneEngine {
       this.speedBag.update(delta, elapsed);
       this.slipBag.update(delta, elapsed);
       this.sparringSticks.update(delta, elapsed);
+      this.timingRope.update(delta, elapsed);
 
       if (this.customModel && this.customModel.visible) {
         this.customMixer?.update(delta);
@@ -630,6 +664,7 @@ export class BoxingSceneEngine {
     this.speedBag.dispose();
     this.slipBag.dispose();
     this.sparringSticks.dispose();
+    this.timingRope.dispose();
     this.envTexture.dispose();
     this.controls.dispose();
     this.renderer.dispose();

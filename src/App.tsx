@@ -59,6 +59,7 @@ import type {
   StudioSubTab,
   TacticsHudState,
   TacticsSignalType,
+  TimingRopeHudState,
   TrainingMode,
   TrainingSettings,
   WarmupHudState,
@@ -174,6 +175,7 @@ const DEFAULT_SETTINGS: TrainingSettings = {
   stickSpeed: 'medium',
   stickAudioMode: 'dodge',
   stickComboMode: true,
+  timingRopeSpeed: 'medium',
   heavyBagSwitchSec: 30,
   drillEnabled: false,
   drillTargetReps: 10,
@@ -656,6 +658,19 @@ export function App() {
     swingSide: 'center',
   });
 
+  const [timingRopeHud, setTimingRopeHud] = useState<TimingRopeHudState>({
+    cleanHits: 0,
+    ropeBreaks: 0,
+    stickDodges: 0,
+    stickHits: 0,
+    goldenCounters: 0,
+    streak: 0,
+    score: 0,
+    ropeState: 'open',
+    counterReady: false,
+  });
+  const timingRopeCounterUntilRef = useRef<number>(0);
+
   const [reactionHud, setReactionHud] = useState<ReactionHudState>({
     phase: 'idle',
     tone: 'green',
@@ -926,6 +941,7 @@ export function App() {
     activeMode === 'speedbag' ||
     activeMode === 'slipbag' ||
     activeMode === 'sticks' ||
+    activeMode === 'timingrope' ||
     activeMode === 'counter' ||
     activeMode === 'tactics' ||
     activeMode === 'reaction' ||
@@ -1380,6 +1396,70 @@ export function App() {
         return;
       }
 
+      if (mode === 'timingrope') {
+        const blocked = sceneRef.current?.isTimingRopeBlocked() ?? false;
+        if (blocked) {
+          sceneRef.current?.triggerTimingRopeBreak();
+          audioEngine.playRopeSnap();
+          timingRopeCounterUntilRef.current = 0;
+          setLiveStats((prev) => ({ ...prev, hitsTaken: prev.hitsTaken + 1 }));
+          setTimingRopeHud((prev) => ({
+            ...prev,
+            ropeBreaks: prev.ropeBreaks + 1,
+            streak: 0,
+            score: Math.max(0, prev.score - 10),
+            ropeState: 'broken',
+            counterReady: false,
+          }));
+          showFlash(
+            s.lang === 'ar'
+              ? 'كسر دوران الحبل! انتظر ابتعاد الحبل عن الكيس'
+              : 'Rope Broken! Wait for the open window',
+            'danger'
+          );
+          if (s.voiceCoachEnabled) {
+            audioEngine.speak('كسرت الحبل! انتظر التوقيت', 'Rope broken! Watch timing!', s.voiceCoachLang, true);
+          }
+          return;
+        }
+
+        const power = move === 'cross' || move === 'rear_hook' || move === 'body_left' ? 1.25 : 0.95;
+        const lateral = side === 'left' ? 0.45 : -0.45;
+        sceneRef.current?.strikeHeavyBag(power, lateral);
+        sceneRef.current?.triggerTimingRopeClean();
+        audioEngine.playBagThud();
+
+        const isGoldenCounter = performance.now() <= timingRopeCounterUntilRef.current;
+        if (isGoldenCounter) {
+          timingRopeCounterUntilRef.current = 0;
+          audioEngine.playSuccessChime();
+          setTimingRopeHud((prev) => ({
+            ...prev,
+            cleanHits: prev.cleanHits + 1,
+            goldenCounters: prev.goldenCounters + 1,
+            streak: prev.streak + 1,
+            score: prev.score + 45,
+            counterReady: false,
+          }));
+          showFlash(
+            s.lang === 'ar' ? 'توقيت ذهبي! تفادي + لكمة نظيفة +45' : 'Golden Timing Counter! +45',
+            'success'
+          );
+        } else {
+          setTimingRopeHud((prev) => ({
+            ...prev,
+            cleanHits: prev.cleanHits + 1,
+            streak: prev.streak + 1,
+            score: prev.score + 20,
+          }));
+          showFlash(
+            s.lang === 'ar' ? 'لكمة نظيفة بين دوران الحبل! +20' : 'Clean Window Hit! +20',
+            'success'
+          );
+        }
+        return;
+      }
+
       if (mode === 'tactics') {
         const sig = tacticsSignalRef.current;
         if (!sig || tacticsResolvedRef.current) return;
@@ -1811,6 +1891,26 @@ export function App() {
             s.lang === 'ar' ? `تفادي (${reactionMs}ms) ← اضرب الكف!` : `Evaded (${reactionMs}ms) -> Counter!`,
             'success'
           );
+        } else if (mode === 'timingrope') {
+          timingRopeCounterUntilRef.current = performance.now() + 2400;
+          setTimingRopeHud((prev) => ({
+            ...prev,
+            stickDodges: prev.stickDodges + 1,
+            streak: prev.streak + 1,
+            score: prev.score + 25,
+            counterReady: true,
+          }));
+          setActiveCueTitle(
+            s.lang === 'ar'
+              ? 'تفادي ممتاز! اقتنص فتحة الحبل والكم الكيس!'
+              : 'Clean Evade! Time the rope and punch the bag!'
+          );
+          showFlash(
+            s.lang === 'ar'
+              ? `تفادي (${reactionMs}ms) ← الكم الكيس مع فتحة الحبل!`
+              : `Evaded (${reactionMs}ms) -> Hit the open window!`,
+            'success'
+          );
         } else {
           showFlash(
             s.lang === 'ar' ? `تفادي مثالي! (${reactionMs}ms)` : `Clean Dodge! (${reactionMs}ms)`,
@@ -1959,6 +2059,10 @@ export function App() {
   // Smart Heavy Bag Accelerometer (PunchLab-style phone motion impact sensor without camera)
   const { bagSensor, startBagSensor, stopBagSensor, resetBagSensorStats } = useBagAccelerometer({
     onBagImpact: (forceG) => {
+      if (activeModeRef.current === 'timingrope') {
+        handleStrikeAction('cross');
+        return;
+      }
       const s = settingsRef.current;
       const power = Math.min(1.65, 0.7 + forceG * 0.14);
       sceneRef.current?.strikeHeavyBag(power, Math.random() > 0.5 ? 0.45 : -0.45);
@@ -2012,6 +2116,7 @@ export function App() {
     engine.setStance(settings.stance);
     engine.setSkin(settings.skin);
     engine.setSpeed(settings.tempoSpeed);
+    engine.setTimingRopeSpeed(settings.timingRopeSpeed);
     engine.setMirrorView(settings.mirrorView);
     engine.setTrainingMode(activeMode, settings.cameraPreset);
 
@@ -2031,6 +2136,7 @@ export function App() {
     settings.stance,
     settings.skin,
     settings.tempoSpeed,
+    settings.timingRopeSpeed,
     settings.cameraPreset,
     settings.audioOnlyMode,
     settings.mirrorView,
@@ -2722,14 +2828,35 @@ export function App() {
     recordPunchMetric,
   ]);
 
-  // 3D Sparring Sticks & Counter Loop (5 real punch trajectories + multi-strike combo waves!)
+  // 3D Sparring Sticks, Counter & Timing Rope Loop (5 real punch trajectories + orbiting rope timing!)
   useEffect(() => {
     if (!sessionRunning || isRestPhase) return;
-    if (activeMode !== 'sticks' && activeMode !== 'counter') return;
+    if (activeMode !== 'sticks' && activeMode !== 'counter' && activeMode !== 'timingrope') return;
 
     let cancelled = false;
     let rafId = 0;
     let spawnTimer = 0;
+    let ropeStateTimer = 0;
+
+    if (activeMode === 'timingrope') {
+      sceneRef.current?.resetTimingRope();
+      sceneRef.current?.setTimingRopeSpeed(settingsRef.current.timingRopeSpeed);
+      setActiveCueTitle(
+        settingsRef.current.lang === 'ar'
+          ? 'راقب دوران الحبل والكم الكيس عند الفتحة — وتفادَ العصي!'
+          : 'Watch the orbiting rope, punch the open window & dodge sticks!'
+      );
+      ropeStateTimer = window.setInterval(() => {
+        if (cancelled) return;
+        const ropeState = sceneRef.current?.getTimingRopeState() ?? 'open';
+        const counterReady = performance.now() <= timingRopeCounterUntilRef.current;
+        setTimingRopeHud((prev) =>
+          prev.ropeState === ropeState && prev.counterReady === counterReady
+            ? prev
+            : { ...prev, ropeState, counterReady }
+        );
+      }, 110);
+    }
 
     const speedMult =
       settingsRef.current.stickSpeed === 'slow'
@@ -2764,6 +2891,10 @@ export function App() {
           ? s.lang === 'ar'
             ? 'تفادَ العصا أولاً ثم اضرب الكف المضاد!'
             : 'Evade stick first, then punch the counter mitt!'
+          : activeMode === 'timingrope'
+          ? s.lang === 'ar'
+            ? 'تفادَ العصا واقتنص فتحة الحبل للكم الكيس!'
+            : 'Evade stick & hit the bag through the rope gap!'
           : s.lang === 'ar'
           ? 'تفادَ بالكاميرا أو بالأزرار A / S / D / W'
           : 'Evade with Camera or A / S / D / W keys'
@@ -2792,10 +2923,18 @@ export function App() {
         } else {
           const camOn = cameraActiveRef.current;
           if (activeStickRef.current.resolved === 'pending') {
-            if (camOn) {
+            if (camOn || activeMode === 'timingrope') {
               activeStickRef.current.resolved = 'hit';
               audioEngine.playMissThud();
               setLiveStats((prev) => ({ ...prev, hitsTaken: prev.hitsTaken + 1 }));
+              if (activeMode === 'timingrope') {
+                setTimingRopeHud((prev) => ({
+                  ...prev,
+                  stickHits: prev.stickHits + 1,
+                  streak: 0,
+                  score: Math.max(0, prev.score - 10),
+                }));
+              }
               showFlash(
                 settingsRef.current.lang === 'ar' ? 'أصابتك العصا!' : 'Stick Hit!',
                 'danger'
@@ -2843,6 +2982,8 @@ export function App() {
           const nextDelay =
             activeMode === 'counter' && activeStickRef.current.counterWindowOpen
               ? 1450
+              : activeMode === 'timingrope'
+              ? Math.max(1150, Math.round(1850 / speedMult))
               : hasMoreInWave
               ? Math.max(360, Math.round(520 / speedMult))
               : Math.max(850, Math.round(1350 / speedMult));
@@ -2878,11 +3019,12 @@ export function App() {
       }
     };
 
-    spawnTimer = window.setTimeout(spawnWaveOrNext, 550);
+    spawnTimer = window.setTimeout(spawnWaveOrNext, activeMode === 'timingrope' ? 1100 : 550);
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
       clearTimeout(spawnTimer);
+      clearInterval(ropeStateTimer);
       stickQueueRef.current = [];
       activeStickRef.current = null;
       sceneRef.current?.setStickAttack(null, 0);
@@ -3639,6 +3781,11 @@ export function App() {
         setDockCollapsed((c) => !c);
         return;
       }
+      if (e.key === ' ' && activeModeRef.current === 'timingrope') {
+        e.preventDefault();
+        handleStrikeAction('cross');
+        return;
+      }
       if (e.key === '1') handleStrikeAction('jab');
       else if (e.key === '2') handleStrikeAction('cross');
       else if (e.key === '3') handleStrikeAction('lead_hook');
@@ -3837,6 +3984,18 @@ export function App() {
         });
         setMittsHud({ combosCompleted: 0, hits: 0, required: 0 });
         setHeavyBagHud({ switches: 0, strikes: 0, combosCompleted: 0 });
+        setTimingRopeHud({
+          cleanHits: 0,
+          ropeBreaks: 0,
+          stickDodges: 0,
+          stickHits: 0,
+          goldenCounters: 0,
+          streak: 0,
+          score: 0,
+          ropeState: 'open',
+          counterReady: false,
+        });
+        timingRopeCounterUntilRef.current = 0;
         setCobraHud({ hits: 0, slips: 0, streak: 0, phase: 'ready' });
         setReactionHud((prev) => ({
           ...prev,
@@ -3903,6 +4062,18 @@ export function App() {
     });
     setMittsHud({ combosCompleted: 0, hits: 0, required: 0 });
     setHeavyBagHud({ switches: 0, strikes: 0, combosCompleted: 0 });
+    setTimingRopeHud({
+      cleanHits: 0,
+      ropeBreaks: 0,
+      stickDodges: 0,
+      stickHits: 0,
+      goldenCounters: 0,
+      streak: 0,
+      score: 0,
+      ropeState: 'open',
+      counterReady: false,
+    });
+    timingRopeCounterUntilRef.current = 0;
     setCobraHud({ hits: 0, slips: 0, streak: 0, phase: 'ready' });
     setReactionHud({
       phase: 'idle',
@@ -4731,7 +4902,7 @@ export function App() {
   return (
     <div
       className={`h-[100dvh] w-screen overflow-hidden flex flex-col select-none ${
-        section === 'home' ? 'bg-white text-[#0B0D11]' : 'bg-[#090B0E] text-[#F8FAFC]'
+        tvMode || isImmersiveRound ? 'bg-black text-white' : 'bg-white text-[#0B0D11]'
       }`}
     >
       {!tvMode && !isImmersiveRound && (
@@ -4905,6 +5076,23 @@ export function App() {
                         <strong className="text-[#10B981] text-sm">{slipBagHud.counters}</strong>
                       </span>
                     </>
+                  ) : activeMode === 'timingrope' ? (
+                    <>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'نظيفة' : 'Clean'}{' '}
+                        <strong className="text-[#10B981] text-sm">{timingRopeHud.cleanHits}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'كسر حبل' : 'Breaks'}{' '}
+                        <strong className="text-[#EF4444] text-sm">{timingRopeHud.ropeBreaks}</strong>
+                      </span>
+                      <span className="text-white/20">·</span>
+                      <span className="whitespace-nowrap text-[#94A3B8]">
+                        {settings.lang === 'ar' ? 'تفادي' : 'Dodges'}{' '}
+                        <strong className="text-[#38BDF8] text-sm">{timingRopeHud.stickDodges}</strong>
+                      </span>
+                    </>
                   ) : activeMode === 'fightiq' ? (
                     <>
                       <span className="whitespace-nowrap text-[#94A3B8]">
@@ -5004,9 +5192,9 @@ export function App() {
             </div>
           )}
 
-          {/* Sleek Single-Row Mode Switcher Strip inside 3D Training Room (hidden during active round!) */}
+          {/* Sleek Editorial White Underline Tab Strip inside Workout Room (hidden during active round!) */}
           {!tvMode && isWorkoutRoom && !isImmersiveRound && (
-            <div className="shrink-0 bg-[#07090D] border-b border-white/[0.08] px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+            <div className="shrink-0 bg-white border-b border-[#E5E7EB] px-3 sm:px-5 flex items-center gap-1 sm:gap-2 overflow-x-auto">
               {workoutRoomTabs.map((tab) => {
                 const active = section === tab.id;
                 return (
@@ -5014,13 +5202,16 @@ export function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => setSection(tab.id)}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    className={`relative min-h-[42px] px-2.5 sm:px-3.5 py-2 text-xs sm:text-[13px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                       active
-                        ? 'bg-[#EF1F1F] text-white'
-                        : 'text-[#9CA3AF] hover:text-white hover:bg-white/[0.06]'
+                        ? 'text-[#0B0D11]'
+                        : 'text-[#64748B] hover:text-[#0B0D11]'
                     }`}
                   >
                     {settings.lang === 'ar' ? tab.labelAr : tab.labelEn}
+                    {active && (
+                      <span className="absolute bottom-0 inset-x-1.5 h-[2.5px] rounded-full bg-[#EF1F1F]" />
+                    )}
                   </button>
                 );
               })}
@@ -5059,6 +5250,7 @@ export function App() {
             cobraHud={cobraHud}
             speedBagHud={speedBagHud}
             slipBagHud={slipBagHud}
+            timingRopeHud={timingRopeHud}
             warmupHud={warmupHud}
             fightIqHud={fightIqHud}
             reactionHud={reactionHud}
@@ -5132,6 +5324,63 @@ export function App() {
             cornerCoachLoading={cornerCoachLoading}
             immersiveActiveRound={isImmersiveRound}
           />
+
+          {/* Unobtrusive Solid-Black Bottom Action Strip BELOW Viewport during Active Timing Rope Round (0% Canvas Overlap) */}
+          {!tvMode && isImmersiveRound && activeMode === 'timingrope' && (
+            <div className="shrink-0 bg-[#050608] border-t border-white/[0.1] px-2.5 py-2 grid grid-cols-5 gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleDodgeAction('slip_left')}
+                className="min-h-[44px] rounded-lg bg-[#141923] active:bg-[#1E293B] border border-white/10 text-xs font-bold text-[#38BDF8] cursor-pointer"
+              >
+                {settings.lang === 'ar' ? 'يسار' : 'Slip L'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDodgeAction('roll_left')}
+                className="min-h-[44px] rounded-lg bg-[#141923] active:bg-[#1E293B] border border-white/10 text-xs font-bold text-[#F59E0B] cursor-pointer"
+              >
+                {settings.lang === 'ar' ? 'دحرجة' : 'Roll'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStrikeAction('cross')}
+                className={`min-h-[44px] rounded-lg border text-xs font-black transition-colors cursor-pointer ${
+                  timingRopeHud.ropeState === 'open'
+                    ? timingRopeHud.counterReady
+                      ? 'bg-[#F59E0B] border-[#FDE68A] text-black'
+                      : 'bg-[#10B981] border-[#6EE7B7] text-black'
+                    : 'bg-[#7F1D1D]/80 border-[#EF4444] text-white'
+                }`}
+              >
+                {timingRopeHud.ropeState === 'open'
+                  ? timingRopeHud.counterReady
+                    ? settings.lang === 'ar'
+                      ? 'رد الآن!'
+                      : 'COUNTER!'
+                    : settings.lang === 'ar'
+                    ? 'الكم!'
+                    : 'PUNCH!'
+                  : settings.lang === 'ar'
+                  ? 'حبل!'
+                  : 'ROPE!'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDodgeAction('slip_right')}
+                className="min-h-[44px] rounded-lg bg-[#141923] active:bg-[#1E293B] border border-white/10 text-xs font-bold text-[#38BDF8] cursor-pointer"
+              >
+                {settings.lang === 'ar' ? 'يمين' : 'Slip R'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDodgeAction('pull_back')}
+                className="min-h-[44px] rounded-lg bg-[#141923] active:bg-[#1E293B] border border-white/10 text-xs font-bold text-[#10B981] cursor-pointer"
+              >
+                {settings.lang === 'ar' ? 'سحب' : 'Pull'}
+              </button>
+            </div>
+          )}
 
           {!tvMode && !isImmersiveRound && (
             <ControlDock
@@ -5213,75 +5462,77 @@ export function App() {
           )}
         </div>
 
-        {/* Studio & Settings Panel (WebGL paused automatically for instant speed!) */}
+        {/* Studio & Settings Panel — Crisp White Editorial Canvas matching HomeHubView */}
         {section === 'studio' && !tvMode && (
-          <div className="flex-1 overflow-y-auto bg-[#090B0E] px-4 md:px-10 py-5">
-            <div className="max-w-5xl mx-auto space-y-5">
-              {/* More / Studio Hub Switcher */}
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 p-1 bg-[#121722] border border-white/[0.08] rounded-xl">
+          <div className="flex-1 overflow-y-auto bg-white text-[#0B0D11] px-4 sm:px-6 md:px-10 py-6">
+            <div className="max-w-5xl mx-auto space-y-6">
+              {/* More / Studio Hub Header & Clean Segmented Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E5E7EB]">
+                <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] border border-[#E2E8F0] rounded-2xl">
                   <button
                     type="button"
                     onClick={() => setStudioSubTab('fighter')}
-                    className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                    className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all ${
                       studioSubTab === 'fighter'
-                        ? 'bg-[#EF1F1F] text-white'
-                        : 'text-[#94A3B8] hover:text-white'
+                        ? 'bg-[#0B0D11] text-white shadow-sm'
+                        : 'text-[#64748B] hover:text-[#0B0D11]'
                     }`}
                   >
-                    <Activity className="w-4 h-4" />
+                    <Activity className="w-4 h-4 text-[#EF1F1F]" />
                     <span>
-                      {settings.lang === 'ar' ? 'استوديو الملاكم (فيديو و3D)' : 'Fighter Video Studio'}
+                      {settings.lang === 'ar' ? 'استوديو الملاكم' : 'Fighter Studio'}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setStudioSubTab('settings')}
-                    className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
+                    className={`min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer transition-all ${
                       studioSubTab === 'settings'
-                        ? 'bg-[#EF1F1F] text-white'
-                        : 'text-[#94A3B8] hover:text-white'
+                        ? 'bg-[#0B0D11] text-white shadow-sm'
+                        : 'text-[#64748B] hover:text-[#0B0D11]'
                     }`}
                   >
-                    <Sliders className="w-4 h-4" />
+                    <Sliders className="w-4 h-4 text-[#EF1F1F]" />
                     <span>
-                      {settings.lang === 'ar' ? 'الإعدادات، الصوت، والسجل' : 'Settings, Audio & Log'}
+                      {settings.lang === 'ar' ? 'الإعدادات والسجل' : 'Settings & Log'}
                     </span>
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExtrasSubTab('splitter');
-                    setSection('extras');
-                  }}
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#121722] hover:bg-[#1A2233] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer"
-                >
-                  <Scissors className="w-3.5 h-3.5 text-[#EF4444]" />
-                  <span>{settings.lang === 'ar' ? 'مقسّم الفيديو' : 'Video Splitter'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExtrasSubTab('splitter');
+                      setSection('extras');
+                    }}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer"
+                  >
+                    <Scissors className="w-3.5 h-3.5 text-[#EF1F1F]" />
+                    <span>{settings.lang === 'ar' ? 'مقسّم الفيديو' : 'Video Splitter'}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setExtrasSubTab('protimer');
-                    setSection('extras');
-                  }}
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#121722] hover:bg-[#1A2233] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer"
-                >
-                  <Bell className="w-3.5 h-3.5 text-[#F59E0B]" />
-                  <span>{settings.lang === 'ar' ? 'الجرس والتنفس' : 'Pro Bell & Breath'}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExtrasSubTab('protimer');
+                      setSection('extras');
+                    }}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer"
+                  >
+                    <Bell className="w-3.5 h-3.5 text-[#D97706]" />
+                    <span>{settings.lang === 'ar' ? 'الجرس والتنفس' : 'Bell & Breath'}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setGuideOpen(true)}
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#121722] hover:bg-[#1A2233] border border-white/[0.08] text-xs font-semibold text-white cursor-pointer"
-                >
-                  <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" />
-                  <span>{settings.lang === 'ar' ? 'الدليل' : 'Guide'}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setGuideOpen(true)}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#0284C7]" />
+                    <span>{settings.lang === 'ar' ? 'الدليل' : 'Guide'}</span>
+                  </button>
+                </div>
               </div>
 
               {studioSubTab === 'fighter' ? (

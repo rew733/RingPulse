@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { MittColorTone, MoveId, StickAttackType, TacticsSignalType } from '../types/boxing';
+import type {
+  MittColorTone,
+  MoveId,
+  StickAttackType,
+  TacticsSignalType,
+  TimingRopeSpeed,
+} from '../types/boxing';
 import {
   createContactShadowTexture,
   createFocusMittTexture,
@@ -1231,6 +1237,250 @@ export class SlipBag3D {
       this.currentSwingSide === 'center' ? 0x10b981 : 0xf59e0b
     );
     this.guideRingMat.opacity = 0.35 + Math.abs(Math.sin(this.swingPhase)) * 0.45;
+  }
+
+  public dispose() {
+    this.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+        else m.material.dispose();
+      }
+    });
+  }
+}
+
+/** 3D Orbiting Timing Rope sweeping continuously around the Heavy Bag while the coach attacks with sparring sticks */
+export class TimingRope3D {
+  public readonly group = new THREE.Group();
+  private readonly orbitRig = new THREE.Group();
+  private readonly ropeBranch = new THREE.Group();
+  private readonly ropeMat: THREE.MeshPhysicalMaterial;
+  private readonly sleeveMat: THREE.MeshStandardMaterial;
+  private readonly trailMat: THREE.MeshBasicMaterial;
+  private readonly trackRingMat: THREE.MeshBasicMaterial;
+
+  private angle = Math.PI; // Start behind the bag (open window)
+  private currentOmega = 3.1;
+  private targetOmega = 3.1;
+  private breakTimer = 0;
+  private wobblePhase = 0;
+  private cleanFlash = 0;
+
+  private static readonly SPEED_RAD_PER_SEC: Record<TimingRopeSpeed, number> = {
+    slow: 2.05,
+    medium: 3.15,
+    fast: 4.45,
+    pro: 5.95,
+  };
+
+  constructor() {
+    // Centered on HeavyBag3D vertical axis (x = 0, z = 0.92)
+    this.orbitRig.position.set(0, 1.38, 0.92);
+    this.group.add(this.orbitRig);
+
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.25,
+      metalness: 0.88,
+    });
+
+    // Overhead swivel collar seated just beneath the heavy bag mount
+    const swivelCollar = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 10, 24), metalMat);
+    swivelCollar.rotation.x = Math.PI / 2;
+    swivelCollar.position.y = 1.48;
+    this.orbitRig.add(swivelCollar);
+
+    // Subtle circular timing orbit track around the heavy bag at punch height (radius 0.54 vs bag radius 0.26)
+    this.trackRingMat = new THREE.MeshBasicMaterial({
+      color: 0x10b981,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const trackRing = new THREE.Mesh(new THREE.RingGeometry(0.515, 0.555, 48), this.trackRingMat);
+    trackRing.rotation.x = -Math.PI / 2;
+    trackRing.position.y = 0;
+    this.orbitRig.add(trackRing);
+
+    // Rotating rope assembly: local +Z = angle 0 (directly in front of the heavy bag between player & bag!)
+    this.orbitRig.add(this.ropeBranch);
+
+    this.ropeMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf59e0b,
+      roughness: 0.45,
+      metalness: 0.06,
+      clearcoat: 0.2,
+    });
+    this.sleeveMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 0.48,
+      roughness: 0.32,
+      metalness: 0.1,
+    });
+
+    // Curved braided whip rope arcing from overhead swivel down around the heavy bag at r = 0.54
+    const ropeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.0, 1.48, 0.08),
+      new THREE.Vector3(-0.08, 0.92, 0.44),
+      new THREE.Vector3(-0.04, 0.28, 0.56),
+      new THREE.Vector3(0.0, 0.0, 0.54),
+      new THREE.Vector3(0.05, -0.44, 0.48),
+      new THREE.Vector3(0.09, -0.78, 0.32),
+    ]);
+    const ropeGeo = new THREE.TubeGeometry(ropeCurve, 32, 0.022, 12, false);
+    const ropeMesh = new THREE.Mesh(ropeGeo, this.ropeMat);
+    this.ropeBranch.add(ropeMesh);
+
+    // High-visibility weighted foam marker sleeve right at chest/chin punch level
+    const sleeveMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.26, 8, 14), this.sleeveMat);
+    sleeveMesh.position.set(0, 0.02, 0.54);
+    sleeveMesh.rotation.z = 0.08;
+    this.ropeBranch.add(sleeveMesh);
+
+    // Bright reflective depth rings on the sleeve so speed & arc read cleanly on mobile
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: 0xfacc15,
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+    });
+    [-0.08, 0.08].forEach((dy) => {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.007, 8, 18), bandMat);
+      band.rotation.x = Math.PI / 2;
+      band.position.set(0, 0.02 + dy, 0.54);
+      this.ropeBranch.add(band);
+    });
+
+    // Weighted rubber knot at bottom tip of rope
+    const endWeight = new THREE.Mesh(new THREE.SphereGeometry(0.038, 12, 12), metalMat);
+    endWeight.position.set(0.09, -0.78, 0.32);
+    this.ropeBranch.add(endWeight);
+
+    // Translucent motion-blur wake arc trailing behind the orbiting rope
+    this.trailMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const trailGeo = new THREE.TorusGeometry(0.54, 0.014, 8, 28, Math.PI * 0.48);
+    const trailMesh = new THREE.Mesh(trailGeo, this.trailMat);
+    trailMesh.rotation.x = Math.PI / 2;
+    trailMesh.rotation.z = Math.PI * 0.5 - Math.PI * 0.48;
+    trailMesh.position.y = 0.02;
+    this.ropeBranch.add(trailMesh);
+
+    this.group.visible = false;
+  }
+
+  public setSpeed(speed: TimingRopeSpeed) {
+    this.targetOmega = TimingRope3D.SPEED_RAD_PER_SEC[speed] ?? 3.15;
+  }
+
+  public reset() {
+    this.angle = Math.PI;
+    this.breakTimer = 0;
+    this.cleanFlash = 0;
+    this.currentOmega = this.targetOmega;
+    this.ropeBranch.rotation.set(0, this.angle, 0);
+  }
+
+  /** True when the orbiting rope is sweeping directly across the front punching lane of the heavy bag */
+  public isFrontBlocked(): boolean {
+    if (this.breakTimer > 0) return true;
+    return Math.cos(this.angle) > 0.36;
+  }
+
+  public getWindowState(): 'open' | 'blocked' | 'broken' {
+    if (this.breakTimer > 0) return 'broken';
+    return Math.cos(this.angle) > 0.36 ? 'blocked' : 'open';
+  }
+
+  /** Player punched while the rope was in front of the bag -> snag & break rotation briefly */
+  public triggerBreak() {
+    this.breakTimer = 0.68;
+    this.currentOmega = -this.targetOmega * 0.65;
+    this.wobblePhase = 0;
+  }
+
+  /** Player threaded a clean punch through the open window -> crisp emerald pulse */
+  public triggerCleanPass() {
+    this.cleanFlash = 1.0;
+  }
+
+  public update(delta: number, elapsed: number) {
+    if (!this.group.visible) return;
+    const dt = Math.min(delta, 0.05);
+
+    if (this.breakTimer > 0) {
+      this.breakTimer = Math.max(0, this.breakTimer - dt);
+      this.wobblePhase += dt * 34;
+      // Snag recoil then gradual recovery
+      this.currentOmega = THREE.MathUtils.damp(this.currentOmega, 0, 8, dt);
+      this.angle += this.currentOmega * dt;
+
+      const shake = Math.sin(this.wobblePhase) * 0.24 * (this.breakTimer / 0.68);
+      this.ropeBranch.rotation.y = this.angle;
+      this.ropeBranch.rotation.x = shake;
+      this.ropeBranch.rotation.z = shake * 1.15;
+
+      this.sleeveMat.color.setHex(0xff1e1e);
+      this.sleeveMat.emissive.setHex(0xff1e1e);
+      this.sleeveMat.emissiveIntensity = 1.25;
+      this.trackRingMat.color.setHex(0xef4444);
+      this.trackRingMat.opacity = 0.78;
+      this.trailMat.color.setHex(0xef4444);
+      this.trailMat.opacity = 0.22;
+      return;
+    }
+
+    // Smoothly ramp back up to target rotation speed
+    this.currentOmega = THREE.MathUtils.damp(this.currentOmega, this.targetOmega, 4.5, dt);
+    this.angle = (this.angle + this.currentOmega * dt) % (Math.PI * 2);
+
+    // Subtle natural vertical whip heave as the assistant spins the rope
+    const whipTilt = Math.sin(elapsed * 4.5) * 0.035;
+    this.ropeBranch.rotation.y = this.angle;
+    this.ropeBranch.rotation.x = THREE.MathUtils.damp(this.ropeBranch.rotation.x, whipTilt, 10, dt);
+    this.ropeBranch.rotation.z = THREE.MathUtils.damp(this.ropeBranch.rotation.z, 0, 10, dt);
+
+    const blocked = Math.cos(this.angle) > 0.36;
+    const approaching = !blocked && Math.cos(this.angle) > 0.04 && Math.sin(this.angle) < 0;
+
+    if (this.cleanFlash > 0.01) {
+      this.cleanFlash = THREE.MathUtils.damp(this.cleanFlash, 0, 8, dt);
+    }
+
+    if (blocked) {
+      this.sleeveMat.color.setHex(0xef4444);
+      this.sleeveMat.emissive.setHex(0xef4444);
+      this.sleeveMat.emissiveIntensity = 0.85;
+      this.trackRingMat.color.setHex(0xef4444);
+      this.trackRingMat.opacity = 0.56;
+      this.trailMat.color.setHex(0xef4444);
+      this.trailMat.opacity = 0.52;
+    } else if (approaching) {
+      this.sleeveMat.color.setHex(0xf59e0b);
+      this.sleeveMat.emissive.setHex(0xf59e0b);
+      this.sleeveMat.emissiveIntensity = 0.55;
+      this.trackRingMat.color.setHex(0xf59e0b);
+      this.trackRingMat.opacity = 0.42;
+      this.trailMat.color.setHex(0xf59e0b);
+      this.trailMat.opacity = 0.42;
+    } else {
+      this.sleeveMat.color.setHex(0xf97316);
+      this.sleeveMat.emissive.setHex(0xea580c);
+      this.sleeveMat.emissiveIntensity = 0.42;
+      this.trackRingMat.color.setHex(0x10b981);
+      this.trackRingMat.opacity = 0.34 + this.cleanFlash * 0.52;
+      this.trailMat.color.setHex(0xf59e0b);
+      this.trailMat.opacity = 0.36;
+    }
   }
 
   public dispose() {
