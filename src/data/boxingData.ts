@@ -1,4 +1,4 @@
-import logoImg from '../assets/images/ringpulse_brand_mark_1795936249386.jpg';
+import logoImg from '../assets/images/ringpulse_gloves_icon_1796242845188.jpg';
 import cameraGuideImg from '../assets/images/guide_camera_stance_1795936251613.jpg';
 import championshipImg from '../assets/images/arena_championship_ring_1795936247993.jpg';
 import darkGymImg from '../assets/images/arena_dark_gym_1795936250495.jpg';

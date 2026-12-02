@@ -1,4 +1,5 @@
 import { BookOpen, Play, RotateCcw, Square, Tv, Zap } from 'lucide-react';
+import { BRAND_ASSETS } from '../data/boxingData';
 import type { ExtrasSubTab, Lang, MainSection } from '../types/boxing';
 
 interface TopBarProps {
@@ -107,13 +108,21 @@ export function TopBar({
         <button
           type="button"
           onClick={onSelectHome}
-          className="mx-auto lg:mx-0 flex items-baseline gap-1 shrink-0 whitespace-nowrap focus-visible:outline-none cursor-pointer"
+          className="mx-auto lg:mx-0 flex items-center gap-2 shrink-0 whitespace-nowrap focus-visible:outline-none cursor-pointer"
         >
-          <span className="font-display italic text-2xl md:text-[26px] font-bold tracking-wide text-white leading-none">
-            RINGPULSE
-          </span>
-          <span className="font-display italic text-2xl md:text-[26px] font-bold tracking-wide text-[#EF1F1F] leading-none">
-            PRO
+          <img
+            src={BRAND_ASSETS.logo}
+            alt="RingPulse Pro"
+            referrerPolicy="no-referrer"
+            className="w-8 h-8 rounded-lg object-cover ring-1 ring-white/15 shrink-0"
+          />
+          <span className="flex items-baseline gap-1">
+            <span className="font-display italic text-2xl md:text-[26px] font-bold tracking-wide text-white leading-none">
+              RINGPULSE
+            </span>
+            <span className="font-display italic text-2xl md:text-[26px] font-bold tracking-wide text-[#EF1F1F] leading-none">
+              PRO
+            </span>
           </span>
         </button>
 
@@ -161,13 +170,21 @@ export function TopBar({
       <button
         type="button"
         onClick={onSelectHome}
-        className="flex items-baseline gap-0.5 shrink-0 whitespace-nowrap focus-visible:outline-none cursor-pointer"
+        className="flex items-center gap-2 shrink-0 whitespace-nowrap focus-visible:outline-none cursor-pointer"
       >
-        <span className="font-display italic text-xl md:text-2xl font-bold tracking-wide text-white leading-none">
-          RINGPULSE
-        </span>
-        <span className="font-display italic text-xl md:text-2xl font-bold tracking-wide text-[#EF1F1F] leading-none">
-          PRO
+        <img
+          src={BRAND_ASSETS.logo}
+          alt="RingPulse Pro"
+          referrerPolicy="no-referrer"
+          className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg object-cover ring-1 ring-white/15 shrink-0"
+        />
+        <span className="flex items-baseline gap-0.5">
+          <span className="font-display italic text-xl md:text-2xl font-bold tracking-wide text-white leading-none">
+            RINGPULSE
+          </span>
+          <span className="font-display italic text-xl md:text-2xl font-bold tracking-wide text-[#EF1F1F] leading-none">
+            PRO
+          </span>
         </span>
       </button>
 

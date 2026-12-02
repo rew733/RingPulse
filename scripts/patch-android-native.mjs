@@ -250,3 +250,43 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
 
 fs.writeFileSync(mainActPath, nativeMainActivity, 'utf8');
 console.log('Patched MainActivity.java with AndroidTTS bridge successfully.');
+
+// 3) Replace default Capacitor Android launcher icons with modern RingPulse boxing-gloves icons
+const androidResDir = 'android/app/src/main/res';
+const iconSrcDir = 'public/icons/android';
+const densities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
+
+if (fs.existsSync(androidResDir) && fs.existsSync(iconSrcDir)) {
+  for (const d of densities) {
+    const targetDir = path.join(androidResDir, `mipmap-${d}`);
+    fs.mkdirSync(targetDir, { recursive: true });
+
+    const mappings = [
+      [`ic_launcher_${d}.png`, 'ic_launcher.png'],
+      [`ic_launcher_round_${d}.png`, 'ic_launcher_round.png'],
+      [`ic_launcher_foreground_${d}.png`, 'ic_launcher_foreground.png'],
+    ];
+    for (const [srcName, dstName] of mappings) {
+      const srcFile = path.join(iconSrcDir, srcName);
+      if (fs.existsSync(srcFile)) {
+        fs.copyFileSync(srcFile, path.join(targetDir, dstName));
+      }
+    }
+  }
+
+  const valuesDir = path.join(androidResDir, 'values');
+  fs.mkdirSync(valuesDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(valuesDir, 'ic_launcher_background.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#03080C</color>\n</resources>\n`,
+    'utf8'
+  );
+
+  const anydpiDir = path.join(androidResDir, 'mipmap-anydpi-v26');
+  fs.mkdirSync(anydpiDir, { recursive: true });
+  const adaptiveIconXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n`;
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveIconXml, 'utf8');
+  fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveIconXml, 'utf8');
+  console.log('Patched Android launcher icons (standard, round, adaptive) with boxing gloves icon.');
+}
+
