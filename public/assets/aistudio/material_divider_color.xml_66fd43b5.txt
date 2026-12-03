@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<selector>
-  <item
-    android:color="0x7f0300f3"
-    android:alpha="0x3df5c28f">
-  </item>
-</selector>

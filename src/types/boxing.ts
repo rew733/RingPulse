@@ -17,6 +17,7 @@ export type InteractiveSubMode =
   | 'mitts'
   | 'heavybag'
   | 'cobra'
+  | 'doubleend'
   | 'speedbag'
   | 'slipbag'
   | 'sticks'
@@ -36,6 +37,7 @@ export type TrainingMode =
   | 'mitts'
   | 'heavybag'
   | 'cobra'
+  | 'doubleend'
   | 'speedbag'
   | 'slipbag'
   | 'sticks'
@@ -250,6 +252,17 @@ export interface SlipBagHudState {
   counters: number;
   streak: number;
   swingSide: 'left' | 'right' | 'center';
+}
+
+export type DoubleEndTension = 'loose' | 'standard' | 'tight';
+
+export interface DoubleEndBagHudState {
+  hits: number;
+  cleanSnaps: number;
+  slips: number;
+  streak: number;
+  bestStreak: number;
+  phase: 'ready' | 'rebound' | 'sweetspot';
 }
 
 export type WarmupRoutineId = 'prefight' | 'jumprope' | 'cooldown';
@@ -519,11 +532,15 @@ export interface TrainingSettings {
   stickAudioMode: StickAudioMode;
   stickComboMode: boolean;
   timingRopeSpeed: TimingRopeSpeed;
+  doubleEndTension: DoubleEndTension;
   heavyBagSwitchSec: 0 | 20 | 30 | 45 | 60;
   drillEnabled: boolean;
   drillTargetReps: number;
   metronomeEnabled: boolean;
   metronomeBpm: number;
+  metronomeBeatsPerBar: 2 | 3 | 4;
+  calloutFilterEnabled: boolean;
+  calloutAllowedMoves: Exclude<MoveId, 'idle'>[];
   breathCueEnabled: boolean;
   footworkCompassEnabled: boolean;
   weightKg: number;

@@ -7,6 +7,7 @@ import type {
   ArenaTheme,
   BoxerSkin,
   CameraPreset,
+  DoubleEndTension,
   MittColorTone,
   MoveId,
   SparringVisualAction,
@@ -21,6 +22,7 @@ import { BoxerRig } from './BoxerRig';
 import {
   BoxingRingStage,
   CobraBag3D,
+  DoubleEndBag3D,
   FocusMitts3D,
   HeavyBag3D,
   SlipBag3D,
@@ -44,7 +46,14 @@ const _raycaster = new THREE.Raycaster();
 
 export interface SceneCallbacks {
   onInteractiveHit?: (
-    tag: 'mitt_left' | 'mitt_right' | 'heavy_bag' | 'cobra_bag' | 'speed_bag' | 'slip_bag'
+    tag:
+      | 'mitt_left'
+      | 'mitt_right'
+      | 'heavy_bag'
+      | 'cobra_bag'
+      | 'double_end_bag'
+      | 'speed_bag'
+      | 'slip_bag'
   ) => void;
 }
 
@@ -73,6 +82,7 @@ export class BoxingSceneEngine {
   private focusMitts: FocusMitts3D;
   private heavyBag: HeavyBag3D;
   private cobraBag: CobraBag3D;
+  private doubleEndBag: DoubleEndBag3D;
   private speedBag: SpeedBag3D;
   private slipBag: SlipBag3D;
   private sparringSticks: SparringSticks3D;
@@ -186,6 +196,9 @@ export class BoxingSceneEngine {
     this.cobraBag = new CobraBag3D();
     this.scene.add(this.cobraBag.group);
 
+    this.doubleEndBag = new DoubleEndBag3D();
+    this.scene.add(this.doubleEndBag.group);
+
     this.speedBag = new SpeedBag3D();
     this.scene.add(this.speedBag.group);
 
@@ -223,6 +236,7 @@ export class BoxingSceneEngine {
     if (this.focusMitts.group.visible) targets.push(this.focusMitts.group);
     if (this.heavyBag.group.visible) targets.push(this.heavyBag.group);
     if (this.cobraBag.group.visible) targets.push(this.cobraBag.group);
+    if (this.doubleEndBag.group.visible) targets.push(this.doubleEndBag.group);
     if (this.speedBag.group.visible) targets.push(this.speedBag.group);
     if (this.slipBag.group.visible) targets.push(this.slipBag.group);
     if (targets.length === 0) return;
@@ -234,6 +248,7 @@ export class BoxingSceneEngine {
         | 'mitt_right'
         | 'heavy_bag'
         | 'cobra_bag'
+        | 'double_end_bag'
         | 'speed_bag'
         | 'slip_bag'
         | undefined;
@@ -363,6 +378,7 @@ export class BoxingSceneEngine {
     const showMitts = mode === 'mitts' || mode === 'counter' || mode === 'tactics';
     const showBag = mode === 'heavybag' || mode === 'timingrope';
     const showCobra = mode === 'cobra';
+    const showDoubleEnd = mode === 'doubleend';
     const showSpeedBag = mode === 'speedbag';
     const showSlipBag = mode === 'slipbag';
     const showSticks = mode === 'sticks' || mode === 'counter' || mode === 'timingrope';
@@ -373,6 +389,7 @@ export class BoxingSceneEngine {
       showMitts ||
       showBag ||
       showCobra ||
+      showDoubleEnd ||
       showSpeedBag ||
       showSlipBag ||
       showSticks ||
@@ -383,6 +400,7 @@ export class BoxingSceneEngine {
     this.focusMitts.group.visible = showMitts;
     this.heavyBag.group.visible = showBag;
     this.cobraBag.group.visible = showCobra;
+    this.doubleEndBag.group.visible = showDoubleEnd;
     this.speedBag.group.visible = showSpeedBag;
     this.slipBag.group.visible = showSlipBag;
     this.sparringSticks.group.visible = showSticks;
@@ -455,6 +473,22 @@ export class BoxingSceneEngine {
 
   public setCobraReboundWarning(active: boolean) {
     this.cobraBag.setReboundWarning(active);
+  }
+
+  public strikeDoubleEndBag(power = 1.0, lateralX = 0, verticalY = 0) {
+    this.doubleEndBag.strike(power, lateralX, verticalY);
+  }
+
+  public setDoubleEndTension(tension: DoubleEndTension) {
+    this.doubleEndBag.setTension(tension);
+  }
+
+  public setDoubleEndReboundCue(active: boolean) {
+    this.doubleEndBag.setReboundCue(active);
+  }
+
+  public isDoubleEndSweetSpot(): boolean {
+    return this.doubleEndBag.isInSweetSpot();
   }
 
   public strikeSpeedBag(side: 'left' | 'right' = 'right', power = 1.0) {
@@ -617,6 +651,7 @@ export class BoxingSceneEngine {
       this.focusMitts.update(delta, elapsed);
       this.heavyBag.update(delta);
       this.cobraBag.update(delta, elapsed);
+      this.doubleEndBag.update(delta, elapsed);
       this.speedBag.update(delta, elapsed);
       this.slipBag.update(delta, elapsed);
       this.sparringSticks.update(delta, elapsed);
@@ -661,6 +696,7 @@ export class BoxingSceneEngine {
     this.focusMitts.dispose();
     this.heavyBag.dispose();
     this.cobraBag.dispose();
+    this.doubleEndBag.dispose();
     this.speedBag.dispose();
     this.slipBag.dispose();
     this.sparringSticks.dispose();

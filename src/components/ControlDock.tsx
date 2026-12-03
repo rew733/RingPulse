@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CalloutMetronomeDrawer } from './CalloutMetronomeDrawer';
 import {
   Activity,
   CalendarDays,
@@ -195,6 +196,8 @@ export function ControlDock({
   onStartSession,
 }: ControlDockProps) {
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [calloutDrawerOpen, setCalloutDrawerOpen] = useState(false);
+  const [manualPadOpen, setManualPadOpen] = useState(false);
 
   if (section === 'home' || section === 'studio' || section === 'extras') return null;
 
@@ -259,6 +262,7 @@ export function ControlDock({
                   { id: 'mitts', ar: 'الكف', en: 'Mitts' },
                   { id: 'heavybag', ar: 'الكيس', en: 'Bag' },
                   { id: 'cobra', ar: 'كوبرا', en: 'Cobra' },
+                  { id: 'doubleend', ar: 'الكرة المزدوجة', en: 'Double-End' },
                   { id: 'speedbag', ar: 'كيس السرعة', en: 'Speed Bag' },
                   { id: 'slipbag', ar: 'الكيس المتأرجح', en: 'Slip Bag' },
                   { id: 'sticks', ar: 'العصا', en: 'Sticks' },
@@ -401,23 +405,106 @@ export function ControlDock({
 
             <button
               type="button"
-              onClick={() => setToolsOpen((o) => !o)}
-              className={`min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+              onClick={() => {
+                setCalloutDrawerOpen((v) => !v);
+                setToolsOpen(false);
+              }}
+              aria-expanded={calloutDrawerOpen}
+              className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                calloutDrawerOpen || settings.calloutFilterEnabled || settings.metronomeEnabled
+                  ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                  : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#0B0D11]'
+              }`}
+            >
+              <Music className={`w-3.5 h-3.5 ${calloutDrawerOpen || settings.calloutFilterEnabled || settings.metronomeEnabled ? 'text-[#EF1F1F]' : 'text-[#64748B]'}`} />
+              <span>
+                {settings.calloutFilterEnabled
+                  ? lang === 'ar'
+                    ? `نداء مخصص (${settings.calloutAllowedMoves?.length ?? 6})`
+                    : `Filter (${settings.calloutAllowedMoves?.length ?? 6})`
+                  : settings.metronomeEnabled
+                  ? `${settings.metronomeBpm} BPM`
+                  : lang === 'ar'
+                  ? 'نداء و BPM'
+                  : 'Callouts & BPM'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setToolsOpen((o) => !o);
+                setCalloutDrawerOpen(false);
+              }}
+              aria-expanded={toolsOpen}
+              className={`min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
                 toolsOpen
                   ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
                   : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#0B0D11]'
               }`}
             >
-              <SlidersHorizontal className={`w-3.5 h-3.5 ${toolsOpen ? 'text-[#FACC15]' : 'text-[#D97706]'}`} />
-              <span>{lang === 'ar' ? 'خيارات' : 'Tools'}</span>
+              <SlidersHorizontal className={`w-3.5 h-3.5 ${toolsOpen ? 'text-[#EF1F1F]' : 'text-[#D97706]'}`} />
+              <span>{lang === 'ar' ? 'خيارات متقدمة' : 'Advanced'}</span>
             </button>
           </div>
         </div>
 
-        {/* Collapsible Secondary Tools Drawer (Keeps Main Console Uncluttered!) */}
+        {/* Collapsible Custom Callout Filter & Pro Metronome BPM Studio */}
+        {calloutDrawerOpen && (
+          <CalloutMetronomeDrawer
+            lang={lang}
+            settings={settings}
+            onUpdateSettings={onUpdateSettings}
+          />
+        )}
+
+        {/* Collapsible Structured Advanced Options Drawer (Keeps Main Console Calm & One-Handed!) */}
         {toolsOpen && (
-          <div className="py-2.5 border-b border-[#E5E7EB] flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] -mx-3 md:-mx-4 px-3 md:px-4">
-            <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="py-3 border-b border-[#E5E7EB] space-y-2.5 bg-[#F8FAFC] -mx-3 md:-mx-4 px-3 md:px-4">
+            {/* Group 1: Round & Rest Quick Presets + Stance + Mirror */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-white border border-[#E2E8F0] rounded-lg p-0.5">
+                <span className="px-2 text-[11px] font-semibold text-[#64748B]">
+                  {lang === 'ar' ? 'الجولة' : 'Round'}
+                </span>
+                {[60, 120, 180].map((sec) => {
+                  const active = settings.roundSeconds === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => onUpdateSettings({ roundSeconds: sec })}
+                      className={`px-2 py-1 rounded-md text-[11px] font-mono-tabular font-bold cursor-pointer transition-colors ${
+                        active ? 'bg-[#0B0D11] text-white' : 'text-[#475569] hover:text-[#0B0D11]'
+                      }`}
+                    >
+                      {sec / 60}m
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1 bg-white border border-[#E2E8F0] rounded-lg p-0.5">
+                <span className="px-2 text-[11px] font-semibold text-[#64748B]">
+                  {lang === 'ar' ? 'الراحة' : 'Rest'}
+                </span>
+                {[30, 45, 60].map((sec) => {
+                  const active = settings.restSeconds === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => onUpdateSettings({ restSeconds: sec })}
+                      className={`px-2 py-1 rounded-md text-[11px] font-mono-tabular font-bold cursor-pointer transition-colors ${
+                        active ? 'bg-[#0B0D11] text-white' : 'text-[#475569] hover:text-[#0B0D11]'
+                      }`}
+                    >
+                      {sec}s
+                    </button>
+                  );
+                })}
+              </div>
+
               <button
                 type="button"
                 onClick={() =>
@@ -427,7 +514,25 @@ export function ControlDock({
                 }
                 className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
               >
-                {settings.stance === 'orthodox' ? 'Orthodox' : 'Southpaw'}
+                {settings.stance === 'orthodox'
+                  ? lang === 'ar'
+                    ? 'أرثوذكس'
+                    : 'Orthodox'
+                  : lang === 'ar'
+                  ? 'ساوثبو'
+                  : 'Southpaw'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ mirrorView: !settings.mirrorView })}
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                  settings.mirrorView
+                    ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                    : 'bg-white hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]'
+                }`}
+              >
+                {lang === 'ar' ? 'عكس العرض' : 'Mirror'}
               </button>
 
               {section !== 'interactive' && settings.fighterSource === '3d' && (
@@ -444,134 +549,139 @@ export function ControlDock({
                   <span>{settings.skin === 'athletic' ? (lang === 'ar' ? 'مجسم 3D' : '3D') : 'Holo'}</span>
                 </button>
               )}
-
-              {settings.voiceCoachEnabled && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const order: VoiceCoachLang[] = ['en', 'ar', 'both'];
-                      const next = order[(order.indexOf(settings.voiceCoachLang) + 1) % order.length];
-                      onUpdateSettings({ voiceCoachLang: next });
-                    }}
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#D97706] uppercase cursor-pointer"
-                  >
-                    {settings.voiceCoachLang === 'both' ? 'EN+AR' : settings.voiceCoachLang.toUpperCase()}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateSettings({
-                        voiceCalloutFormat:
-                          settings.voiceCalloutFormat === 'numbers' ? 'names' : 'numbers',
-                      })
-                    }
-                    className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono-tabular font-bold cursor-pointer ${
-                      settings.voiceCalloutFormat === 'numbers'
-                        ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
-                        : 'bg-white border-[#E2E8F0] text-[#475569]'
-                    }`}
-                  >
-                    {settings.voiceCalloutFormat === 'numbers' ? '1-2-3' : 'ABC'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateSettings({
-                        shadowVoiceStyle:
-                          settings.shadowVoiceStyle === 'each_move' ? 'combo_first' : 'each_move',
-                      })
-                    }
-                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0284C7] cursor-pointer"
-                  >
-                    {settings.shadowVoiceStyle === 'each_move'
-                      ? lang === 'ar'
-                        ? 'نطق: كل حركة'
-                        : 'Each Move'
-                      : lang === 'ar'
-                      ? 'نطق: الكومبو'
-                      : 'Full Combo'}
-                  </button>
-                </>
-              )}
-
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdateSettings({ metronomeEnabled: !settings.metronomeEnabled })
-                }
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                  settings.metronomeEnabled
-                    ? 'bg-[#FFFBEB] border-[#F59E0B] text-[#B45309]'
-                    : 'bg-white border-[#E2E8F0] text-[#475569]'
-                }`}
-              >
-                <Music className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'الميترونوم' : 'BPM'}</span>
-              </button>
-
-              {settings.metronomeEnabled && (
-                <select
-                  value={settings.metronomeBpm}
-                  onChange={(e) => onUpdateSettings({ metronomeBpm: Number(e.target.value) })}
-                  className="bg-white border border-[#F59E0B] rounded-lg px-2 py-1.5 text-[11px] font-mono-tabular font-bold text-[#0B0D11]"
-                >
-                  {[60, 75, 88, 96, 108, 120, 136].map((bpm) => (
-                    <option key={bpm} value={bpm}>
-                      {bpm} BPM
-                    </option>
-                  ))}
-                </select>
-              )}
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => {
-                  setToolsOpen(false);
-                  onOpenWorkoutBuilder();
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0284C7] cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{lang === 'ar' ? 'مولّد الحصة' : 'Builder'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setToolsOpen(false);
-                  onOpenChallenges();
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#B45309] cursor-pointer"
-              >
-                <Zap className="w-3.5 h-3.5 text-[#D97706]" />
-                <span>{lang === 'ar' ? 'التحديات' : 'Challenges'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setToolsOpen(false);
-                  onOpenCamps();
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-              >
-                <Flame className="w-3.5 h-3.5 text-[#EF1F1F]" />
-                <span>{lang === 'ar' ? 'المعسكرات' : 'Camps'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setToolsOpen(false);
-                  onOpenFighterCard();
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-              >
-                <Trophy className="w-3.5 h-3.5 text-[#D97706]" />
-                <span>{lang === 'ar' ? 'بطاقتي' : 'Card'}</span>
-              </button>
+            {/* Group 2: Voice, Metronome & Quick Launchers */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#E2E8F0]">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {settings.voiceCoachEnabled && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const order: VoiceCoachLang[] = ['en', 'ar', 'both'];
+                        const next = order[(order.indexOf(settings.voiceCoachLang) + 1) % order.length];
+                        onUpdateSettings({ voiceCoachLang: next });
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#D97706] uppercase cursor-pointer"
+                    >
+                      {settings.voiceCoachLang === 'both' ? 'EN+AR' : settings.voiceCoachLang.toUpperCase()}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          voiceCalloutFormat:
+                            settings.voiceCalloutFormat === 'numbers' ? 'names' : 'numbers',
+                        })
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono-tabular font-bold cursor-pointer ${
+                        settings.voiceCalloutFormat === 'numbers'
+                          ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                          : 'bg-white border-[#E2E8F0] text-[#475569]'
+                      }`}
+                    >
+                      {settings.voiceCalloutFormat === 'numbers' ? '1-2-3' : 'ABC'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateSettings({
+                          shadowVoiceStyle:
+                            settings.shadowVoiceStyle === 'each_move' ? 'combo_first' : 'each_move',
+                        })
+                      }
+                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0284C7] cursor-pointer"
+                    >
+                      {settings.shadowVoiceStyle === 'each_move'
+                        ? lang === 'ar'
+                          ? 'نطق: كل حركة'
+                          : 'Each Move'
+                        : lang === 'ar'
+                        ? 'نطق: الكومبو'
+                        : 'Full Combo'}
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({ metronomeEnabled: !settings.metronomeEnabled })
+                  }
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                    settings.metronomeEnabled
+                      ? 'bg-[#FFFBEB] border-[#F59E0B] text-[#B45309]'
+                      : 'bg-white border-[#E2E8F0] text-[#475569]'
+                  }`}
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'الميترونوم' : 'BPM'}</span>
+                </button>
+
+                {settings.metronomeEnabled && (
+                  <select
+                    value={settings.metronomeBpm}
+                    onChange={(e) => onUpdateSettings({ metronomeBpm: Number(e.target.value) })}
+                    className="bg-white border border-[#F59E0B] rounded-lg px-2 py-1.5 text-[11px] font-mono-tabular font-bold text-[#0B0D11]"
+                  >
+                    {[60, 75, 88, 96, 108, 120, 136].map((bpm) => (
+                      <option key={bpm} value={bpm}>
+                        {bpm} BPM
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenWorkoutBuilder();
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0284C7] cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{lang === 'ar' ? 'مولّد الحصة' : 'Builder'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenChallenges();
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#B45309] cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5 text-[#D97706]" />
+                  <span>{lang === 'ar' ? 'التحديات' : 'Challenges'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenCamps();
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
+                >
+                  <Flame className="w-3.5 h-3.5 text-[#EF1F1F]" />
+                  <span>{lang === 'ar' ? 'المعسكرات' : 'Camps'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToolsOpen(false);
+                    onOpenFighterCard();
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-[#D97706]" />
+                  <span>{lang === 'ar' ? 'بطاقتي' : 'Card'}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -694,41 +804,63 @@ export function ControlDock({
                     </select>
                   </div>
 
-                  <div className="flex items-center gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-1.5 text-xs text-[#64748B]">
-                    <span className="font-semibold">{lang === 'ar' ? 'الإيقاع' : 'Pace'}</span>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={1.5}
-                      step={0.05}
-                      value={settings.tempoSpeed}
-                      onChange={(e) => onUpdateSettings({ tempoSpeed: parseFloat(e.target.value) })}
-                      className="w-20 accent-[#EF1F1F] cursor-pointer"
-                    />
-                    <span className="font-mono-tabular font-bold text-[#0B0D11] w-9 text-end">
-                      {settings.tempoSpeed.toFixed(2)}x
-                    </span>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-1.5 text-xs text-[#64748B]">
+                      <span className="font-semibold">{lang === 'ar' ? 'الإيقاع' : 'Pace'}</span>
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={1.5}
+                        step={0.05}
+                        value={settings.tempoSpeed}
+                        onChange={(e) => onUpdateSettings({ tempoSpeed: parseFloat(e.target.value) })}
+                        className="w-20 accent-[#EF1F1F] cursor-pointer"
+                      />
+                      <span className="font-mono-tabular font-bold text-[#0B0D11] w-9 text-end">
+                        {settings.tempoSpeed.toFixed(2)}x
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setManualPadOpen((v) => !v)}
+                      aria-expanded={manualPadOpen}
+                      className={`min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                        manualPadOpen
+                          ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                          : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]'
+                      }`}
+                    >
+                      <span>{lang === 'ar' ? 'لكمات يدوية' : 'Touch Pad'}</span>
+                      {manualPadOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  {quickStrikes.map((mvId) => {
-                    const mv = BOXING_MOVES[mvId];
-                    return (
-                      <button
-                        key={mvId}
-                        type="button"
-                        onClick={() => onTriggerManualStrike(mvId)}
-                        className="min-h-[42px] flex items-center justify-between px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] active:scale-[0.98] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer transition-all"
-                      >
-                        <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                        <span className="font-display text-sm font-bold text-[#EF1F1F] ms-1">
-                          {mv.code}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {manualPadOpen && (
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {quickStrikes.map((mvId) => {
+                      const mv = BOXING_MOVES[mvId];
+                      return (
+                        <button
+                          key={mvId}
+                          type="button"
+                          onClick={() => onTriggerManualStrike(mvId)}
+                          className="min-h-[42px] flex items-center justify-between px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] active:scale-[0.98] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer transition-all"
+                        >
+                          <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
+                          <span className="font-display text-sm font-bold text-[#EF1F1F] ms-1">
+                            {mv.code}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -1395,6 +1527,69 @@ export function ControlDock({
               </div>
             )}
 
+            {/* 3D DOUBLE-END BAG (DUAL ELASTIC CORD TIMING) */}
+            {interactiveSubMode === 'doubleend' && (
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2">
+                  <span className="text-[11px] font-bold text-[#475569]">
+                    {lang === 'ar' ? 'شدّ الحبال المطاطية' : 'Elastic Cord Tension'}
+                  </span>
+                  <div className="flex items-center gap-1 p-0.5 bg-white border border-[#E2E8F0] rounded-lg">
+                    {(
+                      [
+                        { id: 'loose', ar: 'مرن', en: 'Loose' },
+                        { id: 'standard', ar: 'قياسي', en: 'Standard' },
+                        { id: 'tight', ar: 'مشدود', en: 'Tight' },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ doubleEndTension: t.id })}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                          settings.doubleEndTension === t.id
+                            ? 'bg-[#EF1F1F] text-white'
+                            : 'text-[#475569] hover:text-[#0B0D11]'
+                        }`}
+                      >
+                        {lang === 'ar' ? t.ar : t.en}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualStrike('jab')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-xs font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'جاب (1)' : 'Jab (1)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualStrike('cross')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'كروس (2)' : 'Cross (2)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualStrike('lead_hook')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#1E293B] hover:bg-[#334155] text-xs font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'هوك (3)' : 'Hook (3)'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualDodge('slip_right')}
+                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] active:scale-[0.98] transition-transform cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'تفادي' : 'Slip'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* 3D SPEED BAG RHYTHM */}
             {interactiveSubMode === 'speedbag' && (
               <div className="flex flex-col gap-2">
@@ -1723,65 +1918,86 @@ export function ControlDock({
                     {settings.tempoSpeed.toFixed(2)}x
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setManualPadOpen((v) => !v)}
+                  aria-expanded={manualPadOpen}
+                  className={`min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    manualPadOpen
+                      ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                      : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]'
+                  }`}
+                >
+                  <span>{lang === 'ar' ? 'تحكم يدوي' : 'Manual Pad'}</span>
+                  {manualPadOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
               </div>
             </div>
 
-            {/* Defense Strip: Slips + Roll + High-Guard Block + Pull Back */}
-            <div className="grid grid-cols-5 gap-1.5">
-              <button
-                type="button"
-                onClick={() => onTriggerManualDodge('slip_left')}
-                className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-              >
-                {lang === 'ar' ? 'يسار' : 'Slip L'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onTriggerManualDodge('roll_left')}
-                className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-              >
-                {lang === 'ar' ? 'دحرجة' : 'Roll'}
-              </button>
-              <button
-                type="button"
-                onClick={onTriggerSparringBlock}
-                className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-[11px] font-bold text-white cursor-pointer"
-              >
-                {lang === 'ar' ? 'صدّ عالية' : 'Block'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onTriggerManualDodge('slip_right')}
-                className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-              >
-                {lang === 'ar' ? 'يمين' : 'Slip R'}
-              </button>
-              <button
-                type="button"
-                onClick={() => onTriggerManualDodge('pull_back')}
-                className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-              >
-                {lang === 'ar' ? 'سحب' : 'Pull'}
-              </button>
-            </div>
-
-            {/* Free-Initiative Offensive Strikes (Attack anytime!) */}
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-              {sparringCounters.map((mvId) => {
-                const mv = BOXING_MOVES[mvId];
-                return (
+            {manualPadOpen && (
+              <>
+                {/* Defense Strip: Slips + Roll + High-Guard Block + Pull Back */}
+                <div className="grid grid-cols-5 gap-1.5">
                   <button
-                    key={mvId}
                     type="button"
-                    onClick={() => onTriggerManualStrike(mvId)}
-                    className="min-h-[40px] py-1.5 px-2.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[11px] font-bold text-[#991B1B] flex items-center justify-between gap-1 cursor-pointer transition-colors"
+                    onClick={() => onTriggerManualDodge('slip_left')}
+                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
                   >
-                    <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                    <span className="font-display font-bold text-[#EF1F1F]">{mv.code}</span>
+                    {lang === 'ar' ? 'يسار' : 'Slip L'}
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualDodge('roll_left')}
+                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'دحرجة' : 'Roll'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onTriggerSparringBlock}
+                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-[11px] font-bold text-white cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'صدّ عالية' : 'Block'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualDodge('slip_right')}
+                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'يمين' : 'Slip R'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onTriggerManualDodge('pull_back')}
+                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
+                  >
+                    {lang === 'ar' ? 'سحب' : 'Pull'}
+                  </button>
+                </div>
+
+                {/* Free-Initiative Offensive Strikes (Attack anytime!) */}
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {sparringCounters.map((mvId) => {
+                    const mv = BOXING_MOVES[mvId];
+                    return (
+                      <button
+                        key={mvId}
+                        type="button"
+                        onClick={() => onTriggerManualStrike(mvId)}
+                        className="min-h-[40px] py-1.5 px-2.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[11px] font-bold text-[#991B1B] flex items-center justify-between gap-1 cursor-pointer transition-colors"
+                      >
+                        <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
+                        <span className="font-display font-bold text-[#EF1F1F]">{mv.code}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         )}
 

@@ -76,6 +76,7 @@ import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -94,6 +95,7 @@ public class MainActivity extends BridgeActivity implements TextToSpeech.OnInitL
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         tts = new TextToSpeech(this, this);
         attachNativeAudioBridge();
@@ -287,6 +289,30 @@ if (fs.existsSync(androidResDir) && fs.existsSync(iconSrcDir)) {
   const adaptiveIconXml = `<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/ic_launcher_background"/>\n    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n</adaptive-icon>\n`;
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveIconXml, 'utf8');
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveIconXml, 'utf8');
-  console.log('Patched Android launcher icons (standard, round, adaptive) with boxing gloves icon.');
+
+  // 4) Configure jet-black launch splash background with centered boxing gloves icon
+  const drawableDir = path.join(androidResDir, 'drawable');
+  fs.mkdirSync(drawableDir, { recursive: true });
+  const splashPngSrc = path.join(iconSrcDir, 'ic_launcher_xxxhdpi.png');
+  if (fs.existsSync(splashPngSrc)) {
+    fs.copyFileSync(splashPngSrc, path.join(drawableDir, 'ringpulse_splash_logo.png'));
+  }
+  const splashDrawableXml = `<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n    <item android:drawable="@color/ic_launcher_background" />\n    <item android:width="144dp" android:height="144dp" android:gravity="center">\n        <bitmap android:src="@drawable/ringpulse_splash_logo" android:gravity="fill" />\n    </item>\n</layer-list>\n`;
+  fs.writeFileSync(path.join(drawableDir, 'splash.xml'), splashDrawableXml, 'utf8');
+
+  const stylesPath = path.join(valuesDir, 'styles.xml');
+  if (fs.existsSync(stylesPath)) {
+    let stylesXml = fs.readFileSync(stylesPath, 'utf8');
+    if (stylesXml.includes('@drawable/splash')) {
+      // Already points to @drawable/splash which we just replaced cleanly
+    } else if (stylesXml.includes('AppTheme.NoActionBarLaunch')) {
+      stylesXml = stylesXml.replace(
+        /<item name="android:background">[^<]*<\/item>/,
+        '<item name="android:background">@drawable/splash</item>'
+      );
+      fs.writeFileSync(stylesPath, stylesXml, 'utf8');
+    }
+  }
+  console.log('Patched Android launcher icons, wake lock, and dark splash screen successfully.');
 }
 

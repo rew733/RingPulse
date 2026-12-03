@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<GridView
-  android:gravity="1"
-  android:id="@0x7f0800f9"
-  android:layout_width="-1"
-  android:layout_height="@0x7f060276"
-  android:horizontalSpacing="@0x7f060283">
-</GridView>

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  DoubleEndTension,
   MittColorTone,
   MoveId,
   StickAttackType,
@@ -1494,5 +1495,330 @@ export class TimingRope3D {
     });
   }
 }
+
+// Pre-allocated vectors/quaternions for zero per-frame GC pressure in DoubleEndBag3D
+const _debUp = new THREE.Vector3(0, 1, 0);
+const _debStart = new THREE.Vector3();
+const _debEnd = new THREE.Vector3();
+const _debMid = new THREE.Vector3();
+const _debDir = new THREE.Vector3();
+const _debQuat = new THREE.Quaternion();
+
+/**
+ * Interactive 3D Double-End Bag suspended between ceiling and floor elastic bungee cords.
+ * Uses multi-axis nonlinear spring-damper physics so every punch whips the ball back and laterally
+ * for authentic hand-eye accuracy, rapid 1-2 snaps, and slip-the-rebound rhythm.
+ */
+export class DoubleEndBag3D {
+  public readonly group = new THREE.Group();
+  private readonly ballGroup = new THREE.Group();
+  private readonly ballMesh: THREE.Mesh;
+  private readonly upperCordMesh: THREE.Mesh;
+  private readonly lowerCordMesh: THREE.Mesh;
+  private readonly haloMat: THREE.MeshBasicMaterial;
+  private readonly equatorMat: THREE.MeshStandardMaterial;
+
+  private readonly baseY = 1.48;
+  private readonly baseZ = 0.96;
+  private readonly ceilingY = 2.66;
+  private readonly floorY = 0.06;
+  private readonly strapOffset = 0.165;
+
+  private posX = 0;
+  private posY = 0;
+  private posZ = 0;
+  private velX = 0;
+  private velY = 0;
+  private velZ = 0;
+  private squash = 0;
+  private snapGlow = 0;
+  private reboundCue = false;
+  private tension: DoubleEndTension = 'standard';
+
+  private static readonly TENSION_PHYSICS: Record<
+    DoubleEndTension,
+    { stiffness: number; damping: number; idleAmp: number }
+  > = {
+    loose: { stiffness: 36, damping: 2.5, idleAmp: 0.022 },
+    standard: { stiffness: 62, damping: 3.15, idleAmp: 0.015 },
+    tight: { stiffness: 96, damping: 3.85, idleAmp: 0.01 },
+  };
+
+  constructor() {
+    const steelMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      roughness: 0.24,
+      metalness: 0.88,
+    });
+    const darkAnchorMat = new THREE.MeshStandardMaterial({
+      color: 0x111827,
+      roughness: 0.62,
+      metalness: 0.35,
+    });
+    const cordMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.78,
+      metalness: 0.06,
+    });
+    const leatherMat = new THREE.MeshPhysicalMaterial({
+      color: 0xb91c1c,
+      roughness: 0.34,
+      metalness: 0.08,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.28,
+    });
+    const strapMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.56,
+      metalness: 0.12,
+    });
+    this.equatorMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      emissive: 0x10b981,
+      emissiveIntensity: 0.0,
+      roughness: 0.3,
+      metalness: 0.12,
+    });
+
+    // 1. Ceiling mount plate + swivel carabiner ring
+    const ceilingPlate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.115, 0.032, 20),
+      darkAnchorMat
+    );
+    ceilingPlate.position.set(0, this.ceilingY + 0.04, this.baseZ);
+    this.group.add(ceilingPlate);
+
+    const ceilingRing = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.007, 10, 18), steelMat);
+    ceilingRing.position.set(0, this.ceilingY, this.baseZ);
+    this.group.add(ceilingRing);
+
+    // 2. Weighted floor anchor puck + chrome anchor eye
+    const floorWeight = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19, 0.22, 0.065, 24),
+      darkAnchorMat
+    );
+    floorWeight.position.set(0, 0.032, this.baseZ);
+    this.group.add(floorWeight);
+
+    const floorRim = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.012, 8, 24), steelMat);
+    floorRim.rotation.x = Math.PI / 2;
+    floorRim.position.set(0, 0.062, this.baseZ);
+    this.group.add(floorRim);
+
+    const floorRing = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.007, 10, 18), steelMat);
+    floorRing.position.set(0, this.floorY + 0.02, this.baseZ);
+    this.group.add(floorRing);
+
+    // 3. Upper & lower elastic bungee cords (unit-height cylinders stretched each frame)
+    const cordGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 1.0, 10);
+    this.upperCordMesh = new THREE.Mesh(cordGeo, cordMat);
+    this.lowerCordMesh = new THREE.Mesh(cordGeo.clone(), cordMat);
+    this.group.add(this.upperCordMesh);
+    this.group.add(this.lowerCordMesh);
+
+    // 4. Composite leather double-end ball assembly
+    this.ballGroup.position.set(0, this.baseY, this.baseZ);
+    this.group.add(this.ballGroup);
+
+    const ballGeo = new THREE.SphereGeometry(0.128, 28, 22);
+    ballGeo.scale(1.0, 1.08, 1.0);
+    this.ballMesh = new THREE.Mesh(ballGeo, leatherMat);
+    this.ballMesh.userData.interactiveTag = 'double_end_bag';
+    this.ballGroup.add(this.ballMesh);
+
+    // Contrasting white/emerald equator seam & center sweet-spot stripe
+    const equatorBand = new THREE.Mesh(
+      new THREE.TorusGeometry(0.127, 0.011, 10, 28),
+      this.equatorMat
+    );
+    equatorBand.rotation.x = Math.PI / 2;
+    equatorBand.userData.interactiveTag = 'double_end_bag';
+    this.ballGroup.add(equatorBand);
+
+    // Side seam ribs for realistic 8-panel stitched leather depth
+    const seamRingA = new THREE.Mesh(new THREE.TorusGeometry(0.129, 0.0045, 8, 28), strapMat);
+    seamRingA.scale.set(1.0, 1.08, 1.0);
+    this.ballGroup.add(seamRingA);
+
+    const seamRingB = new THREE.Mesh(new THREE.TorusGeometry(0.129, 0.0045, 8, 28), strapMat);
+    seamRingB.rotation.y = Math.PI / 2;
+    seamRingB.scale.set(1.0, 1.08, 1.0);
+    this.ballGroup.add(seamRingB);
+
+    // Top & bottom leather straps + chrome D-rings
+    const topStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.042, 0.045, 14), strapMat);
+    topStrap.position.y = 0.145;
+    this.ballGroup.add(topStrap);
+
+    const topDRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0055, 8, 16), steelMat);
+    topDRing.position.y = this.strapOffset;
+    this.ballGroup.add(topDRing);
+
+    const botStrap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.022, 0.045, 14), strapMat);
+    botStrap.position.y = -0.145;
+    this.ballGroup.add(botStrap);
+
+    const botDRing = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0055, 8, 16), steelMat);
+    botDRing.position.y = -this.strapOffset;
+    this.ballGroup.add(botDRing);
+
+    // Sweet-spot / rebound halo facing the boxer
+    this.haloMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const haloRing = new THREE.Mesh(new THREE.RingGeometry(0.155, 0.178, 32), this.haloMat);
+    haloRing.position.set(0, 0, 0.14);
+    haloRing.userData.interactiveTag = 'double_end_bag';
+    this.ballGroup.add(haloRing);
+
+    this.syncCords();
+    this.group.visible = false;
+  }
+
+  public setTension(tension: DoubleEndTension) {
+    this.tension = tension;
+  }
+
+  public setReboundCue(active: boolean) {
+    this.reboundCue = active;
+  }
+
+  public isInSweetSpot(): boolean {
+    return Math.abs(this.posX) < 0.18 && this.posZ > -0.2 && this.posZ < 0.26;
+  }
+
+  public strike(power = 1.0, lateralX = 0, verticalY = 0) {
+    const p = THREE.MathUtils.clamp(power, 0.6, 1.5);
+    // Drive ball away along -Z and whip laterally so user tracks a genuinely moving target
+    this.velZ -= 6.4 * p;
+    this.velX += lateralX * 3.9 * p;
+    this.velY += verticalY * 1.4 * p;
+    this.squash = 1.0;
+    this.snapGlow = 1.0;
+  }
+
+  private alignCord(mesh: THREE.Mesh, start: THREE.Vector3, end: THREE.Vector3) {
+    _debMid.addVectors(start, end).multiplyScalar(0.5);
+    _debDir.subVectors(end, start);
+    const len = Math.max(0.05, _debDir.length());
+    _debDir.divideScalar(len);
+    _debQuat.setFromUnitVectors(_debUp, _debDir);
+    mesh.position.copy(_debMid);
+    mesh.quaternion.copy(_debQuat);
+    // Slight elastic thinning as the cord stretches
+    const stretchRatio = THREE.MathUtils.clamp(1.04 / len, 0.72, 1.08);
+    mesh.scale.set(stretchRatio, len, stretchRatio);
+  }
+
+  private syncCords() {
+    const bx = this.ballGroup.position.x;
+    const by = this.ballGroup.position.y;
+    const bz = this.ballGroup.position.z;
+
+    // Upper cord: ceiling carabiner -> ball top D-ring
+    _debStart.set(0, this.ceilingY, this.baseZ);
+    _debEnd.set(bx, by + this.strapOffset, bz);
+    this.alignCord(this.upperCordMesh, _debStart, _debEnd);
+
+    // Lower cord: floor weight ring -> ball bottom D-ring
+    _debStart.set(0, this.floorY + 0.02, this.baseZ);
+    _debEnd.set(bx, by - this.strapOffset, bz);
+    this.alignCord(this.lowerCordMesh, _debStart, _debEnd);
+  }
+
+  public update(delta: number, elapsed: number) {
+    if (!this.group.visible) return;
+    const dt = Math.min(delta, 0.05);
+    const cfg = DoubleEndBag3D.TENSION_PHYSICS[this.tension];
+
+    // Nonlinear bungee restoring stiffness increases quadratically with horizontal stretch
+    const rSq = this.posX * this.posX + this.posZ * this.posZ;
+    const effStiffness = cfg.stiffness * (1 + 2.35 * rSq);
+
+    const accX = -effStiffness * this.posX - cfg.damping * this.velX;
+    const accZ = -effStiffness * this.posZ - cfg.damping * this.velZ;
+    const accY = -(cfg.stiffness * 1.35) * this.posY - (cfg.damping * 1.45) * this.velY;
+
+    this.velX += accX * dt;
+    this.velZ += accZ * dt;
+    this.velY += accY * dt;
+
+    this.posX += this.velX * dt;
+    this.posZ += this.velZ * dt;
+    this.posY += this.velY * dt;
+
+    // Safety bounds: keep ball strictly well in front of POV camera (z = 2.42)
+    // Max world Z = baseZ (0.96) + 0.56 + radius (0.13) = 1.65 << 2.42
+    if (this.posZ > 0.56) {
+      this.posZ = 0.56;
+      this.velZ = -Math.abs(this.velZ) * 0.72;
+    } else if (this.posZ < -0.58) {
+      this.posZ = -0.58;
+      this.velZ = Math.abs(this.velZ) * 0.72;
+    }
+    this.posX = THREE.MathUtils.clamp(this.posX, -0.54, 0.54);
+    this.posY = THREE.MathUtils.clamp(this.posY, -0.14, 0.14);
+
+    // Subtle organic idle micro-sway so the suspended ball always feels alive
+    const idleX = Math.sin(elapsed * 2.4) * cfg.idleAmp;
+    const idleZ = Math.cos(elapsed * 1.9) * (cfg.idleAmp * 0.6);
+
+    this.ballGroup.position.set(
+      this.posX + idleX,
+      this.baseY + this.posY,
+      this.baseZ + this.posZ + idleZ
+    );
+
+    // Realistic cord-pull tilt toward anchor vector
+    this.ballGroup.rotation.z = THREE.MathUtils.clamp(-this.posX * 0.75, -0.42, 0.42);
+    this.ballGroup.rotation.x = THREE.MathUtils.clamp(this.posZ * 0.75, -0.42, 0.42);
+
+    // Snappy leather squash-and-stretch on impact
+    this.squash = THREE.MathUtils.damp(this.squash, 0, 14, dt);
+    this.snapGlow = THREE.MathUtils.damp(this.snapGlow, 0, 7, dt);
+    this.ballMesh.scale.set(
+      1 + this.squash * 0.16,
+      1 + this.squash * 0.08,
+      1 - this.squash * 0.22
+    );
+
+    this.syncCords();
+
+    // Dynamic visual target cue: crimson on rebound warning, emerald on clean snap / sweet spot
+    const sweet = this.isInSweetSpot();
+    if (this.reboundCue) {
+      const pulse = 0.52 + Math.sin(elapsed * 22) * 0.34;
+      this.haloMat.color.setHex(0xef4444);
+      this.haloMat.opacity = pulse;
+      this.equatorMat.emissive.setHex(0xef4444);
+      this.equatorMat.emissiveIntensity = 0.45;
+    } else if (this.snapGlow > 0.22 || sweet) {
+      this.haloMat.color.setHex(0x10b981);
+      this.haloMat.opacity = 0.36 + this.snapGlow * 0.55;
+      this.equatorMat.emissive.setHex(0x10b981);
+      this.equatorMat.emissiveIntensity = this.snapGlow * 0.65;
+    } else {
+      this.haloMat.color.setHex(0x38bdf8);
+      this.haloMat.opacity = 0.32;
+      this.equatorMat.emissiveIntensity = 0.0;
+    }
+  }
+
+  public dispose() {
+    this.group.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        m.geometry.dispose();
+        if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+        else m.material.dispose();
+      }
+    });
+  }
+}
+
 
 

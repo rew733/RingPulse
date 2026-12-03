@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.timepicker.ChipTextInputComboView
-  android:layout_width="-2"
-  android:layout_height="-2">
-</com.google.android.material.timepicker.ChipTextInputComboView>

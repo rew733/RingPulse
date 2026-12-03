@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.internal.CheckableImageButton
-  android:id="@0x7f080108"
-  android:layout_width="@0x7f0602bc"
-  android:layout_height="@0x7f0602bc"
-  android:layout_marginTop="@0x7f060280"
-  android:layout_marginBottom="@0x7f06027f"
-  style="0x7f0302bb">
-</com.google.android.material.internal.CheckableImageButton>

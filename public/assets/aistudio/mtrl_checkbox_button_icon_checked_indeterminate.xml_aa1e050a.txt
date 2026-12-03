@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<animated-vector
-  android:drawable="@0x7f0700bd">
-  <target
-    android:name="@0x7f0e0060"
-    android:animation="@0x7f07000f">
-  </target>
-</animated-vector>

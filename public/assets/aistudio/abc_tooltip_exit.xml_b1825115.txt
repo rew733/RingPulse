@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<alpha
-  android:interpolator="@0x10c0000"
-  android:duration="@0x7f090005"
-  android:fromAlpha="0x3f800000"
-  android:toAlpha="0x0">
-</alpha>

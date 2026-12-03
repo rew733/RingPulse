@@ -20,6 +20,13 @@ import heavyBagImg from '../assets/images/card_heavy_bag_1796104176004.jpg';
 import sparringImg from '../assets/images/card_sparring_ring_1796104171868.jpg';
 import handWrapsImg from '../assets/images/card_hand_wraps_1796104172593.jpg';
 import learnBoxingImg from '../assets/images/card_learn_boxing_1796104175347.jpg';
+import type {
+  DailyRecommendedWorkout,
+  FighterLevel,
+  OnboardingPreferences,
+  TrainingGoal,
+} from '../utils/onboardingPlan';
+import { DailyFocusCard } from './DailyFocusCard';
 
 interface HomeHubViewProps {
   lang: Lang;
@@ -27,6 +34,13 @@ interface HomeHubViewProps {
   profile: FighterProfile;
   career: FightNightCareerRecord;
   completedWeekDaysCount: number;
+  onboardingPrefs: OnboardingPreferences;
+  onSaveOnboarding: (next: {
+    stance: TrainingSettings['stance'];
+    level: FighterLevel;
+    goal: TrainingGoal;
+  }) => void;
+  onStartDailyWorkout: (workout: DailyRecommendedWorkout) => void;
   onStartHeavyBag: () => void;
   onStartSparring: () => void;
   onStartShadowboxing: () => void;
@@ -53,6 +67,9 @@ export function HomeHubView({
   profile,
   career,
   completedWeekDaysCount,
+  onboardingPrefs,
+  onSaveOnboarding,
+  onStartDailyWorkout,
   onStartHeavyBag,
   onStartSparring,
   onStartShadowboxing,
@@ -111,6 +128,17 @@ export function HomeHubView({
   return (
     <div className="flex-1 overflow-y-auto bg-white text-[#0B0D11]">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 md:px-8 pt-5 pb-10 space-y-7">
+        {/* ============================================================ */}
+        {/* 0. QUICK 3-STEP ONBOARDING OR TODAY'S RECOMMENDED WORKOUT    */}
+        {/* ============================================================ */}
+        <DailyFocusCard
+          lang={lang}
+          stance={settings.stance}
+          prefs={onboardingPrefs}
+          onSaveOnboarding={onSaveOnboarding}
+          onStartDailyWorkout={onStartDailyWorkout}
+        />
+
         {/* ============================================================ */}
         {/* 1. POPULAR WORKOUTS CAROUSEL                                 */}
         {/* ============================================================ */}

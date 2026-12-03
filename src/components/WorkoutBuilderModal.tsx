@@ -33,6 +33,7 @@ const MODE_LABELS: Record<TrainingMode, { ar: string; en: string }> = {
   mitts: { ar: 'الكف (Mitts)', en: 'Focus Mitts' },
   heavybag: { ar: 'الكيس الثقيل', en: 'Heavy Bag' },
   cobra: { ar: 'كيس الكوبرا المرتد', en: 'Cobra Reflex Bag' },
+  doubleend: { ar: 'الكرة المزدوجة 3D', en: 'Double-End Bag 3D' },
   sticks: { ar: 'العصي التفاعلية', en: 'Sparring Sticks' },
   timingrope: { ar: 'حبل التوقيت (كيس + حبل + عصا)', en: 'Timing Rope Drill' },
   counter: { ar: 'كاونتر (عصا + كف)', en: 'Counter Drill' },

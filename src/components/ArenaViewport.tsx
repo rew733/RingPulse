@@ -22,6 +22,7 @@ import type {
   CameraTrackerState,
   CobraHudState,
   ConditioningHudState,
+  DoubleEndBagHudState,
   FightIqHudState,
   HeadFootHudState,
   HeavyBagHudState,
@@ -73,6 +74,7 @@ interface ArenaViewportProps {
   mittsHud: MittsHudState;
   heavyBagHud: HeavyBagHudState;
   cobraHud: CobraHudState;
+  doubleEndHud: DoubleEndBagHudState;
   speedBagHud: SpeedBagHudState;
   slipBagHud: SlipBagHudState;
   timingRopeHud: TimingRopeHudState;
@@ -149,6 +151,7 @@ export function ArenaViewport({
   mittsHud,
   heavyBagHud,
   cobraHud,
+  doubleEndHud,
   speedBagHud,
   slipBagHud,
   timingRopeHud,
@@ -205,6 +208,7 @@ export function ArenaViewport({
     mode === 'mitts' ||
     mode === 'heavybag' ||
     mode === 'cobra' ||
+    mode === 'doubleend' ||
     mode === 'speedbag' ||
     mode === 'slipbag' ||
     mode === 'sticks' ||
@@ -650,6 +654,29 @@ export function ArenaViewport({
                     <div>{lang === 'ar' ? 'سلسلة' : 'Streak'}</div>
                     <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
                       {cobraHud.streak}
+                    </div>
+                  </div>
+                </div>
+              ) : mode === 'doubleend' ? (
+                <div className="flex items-center gap-2.5 text-[11px] text-[#94A3B8]">
+                  <div>
+                    <div>{lang === 'ar' ? 'إصابات' : 'Snaps'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#10B981]">
+                      {doubleEndHud.hits}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'تفادي' : 'Slips'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#38BDF8]">
+                      {doubleEndHud.slips}
+                    </div>
+                  </div>
+                  <div className="h-6 w-px bg-white/10" />
+                  <div>
+                    <div>{lang === 'ar' ? 'سلسلة' : 'Streak'}</div>
+                    <div className="font-mono-tabular text-base font-bold text-[#F59E0B]">
+                      {doubleEndHud.streak}
                     </div>
                   </div>
                 </div>

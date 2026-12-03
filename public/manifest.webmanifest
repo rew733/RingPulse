@@ -1,8 +1,10 @@
 {
+  "id": "/",
   "name": "RingPulse Pro — مدرب الملاكمة ثلاثي الأبعاد",
   "short_name": "RingPulse",
   "description": "تطبيق تدريب ملاكمة ثلاثي الأبعاد تفاعلي مع مجسم ملاكم احترافي، كفوف تدريب 3D، كيس ثقيل بفيزياء واقعية، عصي تفادي، ومختبر كومبوهات.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
   "dir": "rtl",

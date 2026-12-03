@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<pathInterpolator
-  android:controlX1="@0x7f06020c"
-  android:controlY1="@0x7f06020e"
-  android:controlX2="@0x7f06020d"
-  android:controlY2="@0x7f06020f">
-</pathInterpolator>

@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ripple
-  android:color="@0x7f050004"
-  android:radius="0x1401">
-</ripple>

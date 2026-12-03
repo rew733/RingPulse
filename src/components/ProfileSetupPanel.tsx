@@ -1,14 +1,20 @@
+import { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BatteryCharging,
   Bell,
   Camera,
   Check,
+  CheckCircle2,
   Compass,
+  Download,
   Flame,
   Globe,
+  HardDriveDownload,
   Music,
   ShieldAlert,
   Trophy,
+  Upload,
   Volume2,
   Wind,
 } from 'lucide-react';
@@ -22,7 +28,14 @@ import type {
 } from '../types/boxing';
 import { BRAND_ASSETS } from '../data/boxingData';
 import { getTierMeta } from '../utils/fighterProfile';
+import {
+  applyAppBackup,
+  downloadAppBackupFile,
+  parseAndValidateBackupText,
+  type BackupSummary,
+} from '../utils/appBackup';
 import { ProgressAnalytics } from './ProgressAnalytics';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface ProfileSetupPanelProps {
   settings: TrainingSettings;
@@ -36,6 +49,7 @@ interface ProfileSetupPanelProps {
   cameraError: string | null;
   onToggleCamera: () => void;
   onTestAudio: () => void;
+  onBackupRestored: () => void;
 }
 
 export function ProfileSetupPanel({
@@ -50,9 +64,81 @@ export function ProfileSetupPanel({
   cameraError,
   onToggleCamera,
   onTestAudio,
+  onBackupRestored,
 }: ProfileSetupPanelProps) {
   const { lang } = settings;
   const tierMeta = getTierMeta(profile.tier);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<BackupSummary | null>(null);
+  const [backupFeedback, setBackupFeedback] = useState<{
+    tone: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const handleExportBackup = () => {
+    try {
+      const { fileName, summary } = downloadAppBackupFile();
+      setPendingBackup(null);
+      setBackupFeedback({
+        tone: 'success',
+        text:
+          lang === 'ar'
+            ? `تم تنزيل النسخة الاحتياطية (${fileName}) — تشمل ${summary.sessionsCount} جلسة و${summary.xp} XP.`
+            : `Backup downloaded (${fileName}) — includes ${summary.sessionsCount} sessions and ${summary.xp} XP.`,
+      });
+    } catch {
+      setBackupFeedback({
+        tone: 'error',
+        text:
+          lang === 'ar'
+            ? 'تعذّر إنشاء ملف النسخة الاحتياطية. حاول مرة أخرى.'
+            : 'Could not generate backup file. Please try again.',
+      });
+    }
+  };
+
+  const handleSelectBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const result = parseAndValidateBackupText(text);
+      if (!result.ok) {
+        setPendingBackup(null);
+        setBackupFeedback({
+          tone: 'error',
+          text: lang === 'ar' ? result.errorAr : result.errorEn,
+        });
+        return;
+      }
+      setBackupFeedback(null);
+      setPendingBackup(result.summary);
+    } catch {
+      setPendingBackup(null);
+      setBackupFeedback({
+        tone: 'error',
+        text:
+          lang === 'ar'
+            ? 'تعذّر قراءة الملف المحدد.'
+            : 'Failed to read the selected file.',
+      });
+    }
+  };
+
+  const handleConfirmRestore = () => {
+    if (!pendingBackup) return;
+    const restoredCount = applyAppBackup(pendingBackup.sanitizedData);
+    onBackupRestored();
+    setPendingBackup(null);
+    setBackupFeedback({
+      tone: 'success',
+      text:
+        lang === 'ar'
+          ? `تمت استعادة ${restoredCount} أقسام من بياناتك بنجاح وتحديث التطبيق فوراً.`
+          : `Restored ${restoredCount} data sections successfully and refreshed your profile.`,
+    });
+  };
 
   const totalStrikes = history.reduce((acc, r) => acc + r.strikes, 0);
   const totalSessions = history.length;
@@ -102,6 +188,8 @@ export function ProfileSetupPanel({
               <Globe className="w-4 h-4 text-[#EF1F1F]" />
               <span>{lang === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}</span>
             </button>
+
+            <PWAInstallButton lang={lang} />
           </div>
         </div>
 
@@ -611,6 +699,121 @@ export function ProfileSetupPanel({
             </table>
           </div>
         )}
+      </section>
+
+      {/* 05. Data Backup & Restore (JSON) */}
+      <section className="space-y-3">
+        <h3 className="text-base font-extrabold text-[#0B0D11]">
+          {lang === 'ar' ? '05. النسخ الاحتياطي والاستعادة' : '05. Backup & Restore'}
+        </h3>
+        <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-5 space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#0B0D11] text-white flex items-center justify-center shrink-0">
+              <HardDriveDownload className="w-5 h-5 text-[#EF1F1F]" />
+            </div>
+            <div className="space-y-1 min-w-0">
+              <div className="text-sm font-extrabold text-[#0B0D11]">
+                {lang === 'ar'
+                  ? 'احفظ تقدمك وانقله لأي جهاز بملف واحد'
+                  : 'Save & Transfer Your Training Data'}
+              </div>
+              <p className="text-xs text-[#64748B] leading-relaxed">
+                {lang === 'ar'
+                  ? 'يشمل ملف النسخة الاحتياطية (JSON): إعدادات التدريب، نقاط الخبرة والشارات، سجل الجلسات، الكومبوهات والتمارين المخصصة، أرقام التحديات، مسيرة ليلة النزال، وخطة الأسبوع. (حزم الفيديو المخصصة تُصدَّر بشكل مستقل من استوديو الملاكم).'
+                  : 'Includes training settings, XP & badges, session history, custom combos & circuits, challenge PRs, Fight Night career, and weekly schedule. (Custom fighter video packs export separately from Fighter Studio).'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleExportBackup}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-4 h-4 text-[#EF1F1F]" />
+              <span>{lang === 'ar' ? 'تصدير نسخة احتياطية (JSON)' : 'Export Backup (JSON)'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => backupFileInputRef.current?.click()}
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4 text-[#0B0D11]" />
+              <span>{lang === 'ar' ? 'استعادة من ملف (JSON)' : 'Restore from File (JSON)'}</span>
+            </button>
+
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleSelectBackupFile(e)}
+              className="hidden"
+            />
+          </div>
+
+          {/* Inline Restore Preview & Confirmation */}
+          {pendingBackup && (
+            <div className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+                <div className="space-y-1 text-xs">
+                  <div className="font-extrabold text-[#0B0D11]">
+                    {lang === 'ar'
+                      ? 'تأكيد استعادة النسخة الاحتياطية'
+                      : 'Confirm Backup Restore'}
+                  </div>
+                  <div className="text-[#475569] font-mono-tabular">
+                    {lang === 'ar'
+                      ? `تاريخ النسخة: ${new Date(pendingBackup.exportedAt).toLocaleDateString('ar-SA')} · ${pendingBackup.sessionsCount} جلسة · ${pendingBackup.xp} XP · ${pendingBackup.customCombosCount} كومبو · ${pendingBackup.customCircuitsCount} دائرة مخصصة`
+                      : `Exported: ${new Date(pendingBackup.exportedAt).toLocaleDateString('en-US')} · ${pendingBackup.sessionsCount} sessions · ${pendingBackup.xp} XP · ${pendingBackup.customCombosCount} combos · ${pendingBackup.customCircuitsCount} circuits`}
+                  </div>
+                  <p className="text-[#64748B]">
+                    {lang === 'ar'
+                      ? 'سيتم استبدال الإعدادات والسجلات الحالية بمحتوى هذا الملف.'
+                      : 'Current settings and logs will be replaced with this backup.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleConfirmRestore}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs font-bold text-white transition-colors cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{lang === 'ar' ? 'تأكيد الاستعادة الآن' : 'Confirm Restore'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingBackup(null)}
+                  className="min-h-[40px] inline-flex items-center px-4 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#475569] transition-colors cursor-pointer"
+                >
+                  {lang === 'ar' ? 'إلغاء' : 'Cancel'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Status Feedback */}
+          {backupFeedback && (
+            <div
+              role="status"
+              className={`flex items-center gap-2 text-xs font-bold ${
+                backupFeedback.tone === 'success' ? 'text-[#059669]' : 'text-[#DC2626]'
+              }`}
+            >
+              {backupFeedback.tone === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{backupFeedback.text}</span>
+            </div>
+          )}
+        </div>
       </section>
     </div>
   );

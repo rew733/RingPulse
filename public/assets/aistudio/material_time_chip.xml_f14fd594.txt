@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.chip.Chip
-  android:layout_width="@0x7f06021e"
-  android:layout_height="@0x7f06021c"
-  style="0x7f0300bf">
-</com.google.android.material.chip.Chip>

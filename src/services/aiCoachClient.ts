@@ -215,17 +215,20 @@ function buildOfflineGeneratedWorkout(
   const wantsDefense = /دفاع|هوك|تفادي|راس|رأس|defense|hook|slip|head|guard/.test(lower);
   const wantsSparring = /اسبارنج|خصم|منافس|قتال|sparring|fight|counter|كاونتر/.test(lower);
   const wantsBurn = /حرق|لياقة|دهون|تعب|نفس|burn|cardio|fat|stamina|hiit/.test(lower);
+  const wantsTiming = /توقيت|حبل|سرعة|بندول|إيقاع|ايقاع|timing|rope|speed|rhythm/.test(lower);
 
   const roundCount = Math.max(3, Math.min(6, Math.round(minutes / 3.5)));
   const roundSec = minutes <= 12 ? 120 : 180;
 
-  const modes: CampRoundSpec['mode'][] = wantsDefense
-    ? ['conditioning', 'headfoot', 'sticks', 'counter', 'tactics', 'sparring']
+  const modes: CampRoundSpec['mode'][] = wantsTiming
+    ? ['conditioning', 'doubleend', 'speedbag', 'slipbag', 'timingrope', 'sparring']
+    : wantsDefense
+    ? ['conditioning', 'headfoot', 'slipbag', 'sticks', 'counter', 'sparring']
     : wantsSparring
     ? ['conditioning', 'mitts', 'tactics', 'counter', 'sparring', 'sparring']
     : wantsBurn
-    ? ['conditioning', 'shadow', 'mitts', 'reaction', 'conditioning', 'sparring']
-    : ['conditioning', 'shadow', 'mitts', 'counter', 'sparring', 'conditioning'];
+    ? ['conditioning', 'shadow', 'heavybag', 'speedbag', 'reaction', 'sparring']
+    : ['conditioning', 'shadow', 'mitts', 'timingrope', 'sparring', 'conditioning'];
 
   const labels: Record<CampRoundSpec['mode'], { ar: string; en: string }> = {
     conditioning: { ar: 'إحماء نط الحبل وحركة القدمين', en: 'Jump Rope & Footwork Warm-up' },
@@ -233,6 +236,7 @@ function buildOfflineGeneratedWorkout(
     mitts: { ar: 'كومبوهات الكف الدقيقة', en: 'Precision Focus Mitts' },
     heavybag: { ar: 'قوة الكيس الثقيل', en: 'Heavy Bag Power' },
     cobra: { ar: 'ارتداد كيس الكوبرا', en: 'Cobra Reflex Bag' },
+    doubleend: { ar: 'الكرة المزدوجة (توقيت ودقة)', en: 'Double-End Bag Timing' },
     sticks: { ar: 'تفادي العصي السريعة', en: 'Sparring Sticks Evade' },
     timingrope: { ar: 'حبل التوقيت (كيس + حبل + عصا)', en: 'Timing Rope (Bag + Rope + Sticks)' },
     counter: { ar: 'التفادي والكاونتر الفوري', en: 'Slip & Counter Flow' },
