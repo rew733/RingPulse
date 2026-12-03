@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Film,
   Flame,
   LineChart,
   Pause,
@@ -14,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  Shield,
   ShieldAlert,
   Swords,
   Trash2,
@@ -45,6 +47,7 @@ import {
   type WeeklyPlanDay,
 } from '../data/extrasData';
 import { audioEngine } from '../utils/audioEngine';
+import { FightCampToolsPanel } from './FightCampToolsPanel';
 
 interface VideoSplitSegment {
   id: string;
@@ -95,6 +98,11 @@ interface ExtrasHubPanelProps {
     startNow: boolean
   ) => void;
   onQuickJumpMode?: (mode: TrainingMode) => void;
+  // 6. Slow-Mo Self-Review & Fight Camp Tools
+  hasReplayClip: boolean;
+  onOpenReplayModal: () => void;
+  onOpenCustomSlowMoFile: (file: File) => void;
+  campRefreshNonce?: number;
 }
 
 function MiniLineChart({
@@ -217,6 +225,10 @@ export function ExtrasHubPanel({
   onToggleWeekDay,
   onLaunchWeeklyDay,
   onApplyTimerPresetAndStart,
+  hasReplayClip,
+  onOpenReplayModal,
+  onOpenCustomSlowMoFile,
+  campRefreshNonce = 0,
 }: ExtrasHubPanelProps) {
   const isAr = lang === 'ar';
 
@@ -438,6 +450,7 @@ export function ExtrasHubPanel({
     { id: 'fightnight', labelAr: 'بطولة النزالات', labelEn: 'Fight Night', Icon: Trophy },
     { id: 'splitter', labelAr: 'مقسّم الفيديو', labelEn: 'Video Splitter', Icon: Scissors },
     { id: 'analytics', labelAr: 'خطة الأسبوع والتحليلات', labelEn: 'Plan & Analytics', Icon: LineChart },
+    { id: 'fightcamp', labelAr: 'أدوات المعسكر', labelEn: 'Fight Camp', Icon: Shield },
     { id: 'protimer', labelAr: 'الجرس والتنفس', labelEn: 'Pro Bell & Breath', Icon: Bell },
   ];
 
@@ -615,6 +628,53 @@ export function ExtrasHubPanel({
                         ? `${Math.min(100, Math.round((liveDodges / Math.max(1, liveStrikes)) * 100))}%`
                         : '—'}
                     </p>
+                  </div>
+                </div>
+
+                {/* Slow-Mo Self-Review Studio (0.25x / 0.5x) */}
+                <div className="bg-white border border-[#E2E8F0] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#0B0D11]">
+                      <Film className="w-4 h-4 text-[#EF1F1F] shrink-0" />
+                      <span>
+                        {isAr
+                          ? 'المراجعة البطيئة لأدائك (0.25x / 0.5x + إطار بإطار)'
+                          : 'Slow-Mo Self-Review (0.25x / 0.5x + Frame Step)'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#64748B] mt-0.5">
+                      {isAr
+                        ? 'راجع تسجيل الكاميرا أو ارفع أي مقطع تدريب لتحليل الحراسة وحركة الرأس بالتكرار A–B.'
+                        : 'Review your recorded camera clip or upload any drill video with A–B looping & form checklist.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasReplayClip && (
+                      <button
+                        type="button"
+                        onClick={onOpenReplayModal}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs font-extrabold text-white cursor-pointer"
+                      >
+                        <Film className="w-3.5 h-3.5" />
+                        <span>{isAr ? 'مراجعة تسجيل الكاميرا' : 'Review Camera Clip'}</span>
+                      </button>
+                    )}
+                    <label className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-xs font-extrabold text-white cursor-pointer">
+                      <Upload className="w-3.5 h-3.5 text-[#38BDF8]" />
+                      <span>{isAr ? 'تحليل مقطع من جهازك' : 'Analyze Video File'}</span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            onOpenCustomSlowMoFile(file);
+                          }
+                          e.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
                   </div>
                 </div>
 
@@ -1620,6 +1680,17 @@ export function ExtrasHubPanel({
               </div>
             </div>
           </div>
+        )}
+        {/* ============================================================ */}
+        {/* 6. FIGHT CAMP TOOLS (HAND-WRAP GUIDE + WEIGHT & RECOVERY)    */}
+        {/* ============================================================ */}
+        {activeSubTab === 'fightcamp' && (
+          <FightCampToolsPanel
+            lang={lang}
+            currentWeightKg={settings.weightKg}
+            onSyncWeightKg={(kg) => onUpdateSettings({ weightKg: kg })}
+            refreshNonce={campRefreshNonce}
+          />
         )}
       </div>
     </div>

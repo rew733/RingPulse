@@ -54,7 +54,8 @@ export function TopBar({
     section === 'extras' && (extrasSubTab === 'fightnight' || extrasSubTab === 'formcheck');
   const isMoreActive =
     section === 'studio' ||
-    (section === 'extras' && (extrasSubTab === 'splitter' || extrasSubTab === 'protimer'));
+    (section === 'extras' &&
+      (extrasSubTab === 'splitter' || extrasSubTab === 'protimer' || extrasSubTab === 'fightcamp'));
 
   const desktopNav: {
     id: string;

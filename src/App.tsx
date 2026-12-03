@@ -8,6 +8,7 @@ import {
   Home,
   Menu,
   Scissors,
+  Shield,
   Sliders,
   Square,
   User,
@@ -592,6 +593,8 @@ export function App() {
   const [prepCountdown, setPrepCountdown] = useState<number | null>(null);
   const [activeCamp, setActiveCamp] = useState<StructuredCamp | null>(null);
   const [replayModalOpen, setReplayModalOpen] = useState(false);
+  const [customSlowMoUrl, setCustomSlowMoUrl] = useState<string | null>(null);
+  const [campRefreshNonce, setCampRefreshNonce] = useState(0);
   const [guardAlertActive, setGuardAlertActive] = useState(false);
   const [shadowPaceDelta, setShadowPaceDelta] = useState<number | null>(null);
   const [packTransferStatus, setPackTransferStatus] = useState<string | null>(null);
@@ -5214,7 +5217,10 @@ export function App() {
       Icon: Menu,
       active:
         section === 'studio' ||
-        (section === 'extras' && (extrasSubTab === 'splitter' || extrasSubTab === 'protimer')),
+        (section === 'extras' &&
+          (extrasSubTab === 'splitter' ||
+            extrasSubTab === 'protimer' ||
+            extrasSubTab === 'fightcamp')),
       onClick: handleSelectMore,
     },
   ];
@@ -5953,6 +5959,18 @@ export function App() {
 
                   <button
                     type="button"
+                    onClick={() => {
+                      setExtrasSubTab('fightcamp');
+                      setSection('extras');
+                    }}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer"
+                  >
+                    <Shield className="w-3.5 h-3.5 text-[#059669]" />
+                    <span>{settings.lang === 'ar' ? 'أدوات المعسكر' : 'Fight Camp'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setGuideOpen(true)}
                     className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] transition-colors cursor-pointer"
                   >
@@ -6021,6 +6039,7 @@ export function App() {
                     setCareer(loadFightNightCareer());
                     setCompletedWeekDays(loadWeeklyPlanDone());
                     setOnboardingPrefs(loadOnboardingPrefs());
+                    setCampRefreshNonce((n) => n + 1);
                     setSecondsLeft(nextSettings.roundSeconds);
                   }}
                 />
@@ -6060,6 +6079,23 @@ export function App() {
             onToggleWeekDay={handleToggleWeekDay}
             onLaunchWeeklyDay={handleLaunchWeeklyDay}
             onApplyTimerPresetAndStart={handleApplyTimerPresetAndStart}
+            hasReplayClip={cameraState.hasReplayClip}
+            onOpenReplayModal={() => {
+              if (customSlowMoUrl) {
+                URL.revokeObjectURL(customSlowMoUrl);
+                setCustomSlowMoUrl(null);
+              }
+              setReplayModalOpen(true);
+            }}
+            onOpenCustomSlowMoFile={(file) => {
+              if (customSlowMoUrl) {
+                URL.revokeObjectURL(customSlowMoUrl);
+              }
+              const url = URL.createObjectURL(file);
+              setCustomSlowMoUrl(url);
+              setReplayModalOpen(true);
+            }}
+            campRefreshNonce={campRefreshNonce}
           />
         )}
       </main>
@@ -6148,9 +6184,22 @@ export function App() {
       <ReplayModal
         open={replayModalOpen}
         lang={settings.lang}
-        replayUrl={replayUrl}
-        onClose={() => setReplayModalOpen(false)}
-        onDelete={clearReplayClip}
+        replayUrl={customSlowMoUrl ?? replayUrl}
+        onClose={() => {
+          setReplayModalOpen(false);
+          if (customSlowMoUrl) {
+            URL.revokeObjectURL(customSlowMoUrl);
+            setCustomSlowMoUrl(null);
+          }
+        }}
+        onDelete={
+          customSlowMoUrl
+            ? () => {
+                URL.revokeObjectURL(customSlowMoUrl);
+                setCustomSlowMoUrl(null);
+              }
+            : clearReplayClip
+        }
       />
       <OfflineBanner lang={settings.lang} hidden={tvMode || isImmersiveRound} />
     </div>

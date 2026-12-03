@@ -28,7 +28,7 @@ export type InteractiveSubMode =
 
 export type DrillsSubTab = 'warmup' | 'fightiq' | 'academy';
 
-export type ExtrasSubTab = 'formcheck' | 'fightnight' | 'splitter' | 'analytics' | 'protimer';
+export type ExtrasSubTab = 'formcheck' | 'fightnight' | 'splitter' | 'analytics' | 'protimer' | 'fightcamp';
 
 export type StudioSubTab = 'fighter' | 'settings';
 

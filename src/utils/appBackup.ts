@@ -13,6 +13,7 @@ export const RINGPULSE_BACKUP_KEYS = {
   fightNightCareer: 'ringpulse_fight_night_career_v1',
   weeklyPlanDone: 'ringpulse_weekly_plan_done_v1',
   onboarding: 'ringpulse_onboarding_v1',
+  fightCamp: 'ringpulse_fight_camp_v1',
 } as const;
 
 export type BackupKeyName = keyof typeof RINGPULSE_BACKUP_KEYS;
@@ -29,6 +30,7 @@ const EXPECTED_TYPES: Record<BackupStorageKey, 'object' | 'array'> = {
   ringpulse_fight_night_career_v1: 'object',
   ringpulse_weekly_plan_done_v1: 'array',
   ringpulse_onboarding_v1: 'object',
+  ringpulse_fight_camp_v1: 'object',
 };
 
 const ALLOWED_KEYS = new Set<string>(Object.values(RINGPULSE_BACKUP_KEYS));
