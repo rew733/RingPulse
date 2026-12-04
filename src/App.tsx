@@ -10,9 +10,7 @@ import {
   Scissors,
   Shield,
   Sliders,
-  Square,
   User,
-  X,
 } from 'lucide-react';
 import type {
   ActiveProgramRun,
@@ -31,7 +29,6 @@ import type {
   FightNightBoutResult,
   FightNightCareerRecord,
   FightNightOpponent,
-  FighterPack,
   FighterProfile,
   FighterRadarMetrics,
   FighterSource,
@@ -44,11 +41,9 @@ import type {
   MainSection,
   MittsHudState,
   MoveId,
-  MoveVideoClipInfo,
   ProgramProgressMap,
   PunchBreakdown,
   PunchClass,
-  ReactionCueTone,
   ReactionHudState,
   SessionRecord,
   SlipBagHudState,
@@ -82,17 +77,23 @@ import { FIGHT_IQ_SCENARIOS, WARMUP_ROUTINES } from './data/newDrillsData';
 import { BoxingSceneEngine } from './three/BoxingSceneEngine';
 import { audioEngine } from './utils/audioEngine';
 import {
-  createFighterPack,
-  deleteFighterPack,
-  deleteMoveVideoClip,
-  exportFighterPackBundle,
-  importFighterPackBundle,
-  listFighterPacks,
-  loadPackVideoClips,
-  revokePackClipUrls,
-  saveMoveVideoClip,
-  updateMoveClipTrim,
-} from './utils/fighterVideoDb';
+  BAG_PHASE_ORDER,
+  buildCustomFilteredMoves,
+  CHALLENGE_RECORDS_KEY,
+  CONDITIONING_PROGRAMS,
+  CUSTOM_COMBOS_KEY,
+  DEFAULT_CHALLENGE_RECORDS,
+  DEFAULT_SETTINGS,
+  getMoveMittSide,
+  HISTORY_KEY,
+  loadArray,
+  loadJson,
+  makeInitialSparringHud,
+  PYRAMID_LADDER,
+  SETTINGS_KEY,
+  STICK_TYPES,
+  TACTICS_SIGNAL_TYPES,
+} from './data/appConfig';
 import {
   applySessionToProfile,
   computeSessionRadar,
@@ -107,6 +108,10 @@ import {
 } from './utils/onboardingPlan';
 import { useCameraTracker } from './hooks/useCameraTracker';
 import { useBagAccelerometer } from './hooks/useBagAccelerometer';
+import { useWakeLockAndAudioSync } from './hooks/useWakeLockAndAudioSync';
+import { useVideoFighterPacks } from './hooks/useVideoFighterPacks';
+import { useDrillEngines } from './hooks/useDrillEngines';
+import { ActiveRoundHeader } from './components/ActiveRoundHeader';
 import { TopBar } from './components/TopBar';
 import { HomeHubView } from './components/HomeHubView';
 import { ArenaViewport } from './components/ArenaViewport';
@@ -153,319 +158,6 @@ import {
   type SparringMemory,
 } from './engine/sparringAI';
 import { requestCornerCoachAdvice } from './services/aiCoachClient';
-
-const SETTINGS_KEY = 'ringpulse_settings_v7';
-const CUSTOM_COMBOS_KEY = 'ringpulse_custom_combos_v1';
-const HISTORY_KEY = 'ringpulse_session_history_v1';
-const CHALLENGE_RECORDS_KEY = 'ringpulse_challenge_records_v1';
-
-const DEFAULT_SETTINGS: TrainingSettings = {
-  lang: 'ar',
-  stance: 'orthodox',
-  skin: 'athletic',
-  fighterSource: '3d',
-  activeVideoPackId: null,
-  arena: 'championship',
-  cameraPreset: 'front',
-  roundSeconds: 180,
-  restSeconds: 45,
-  totalRounds: 3,
-  tempoSpeed: 0.95,
-  soundEnabled: true,
-  voiceCoachEnabled: true,
-  voiceCoachLang: 'en',
-  voiceCalloutFormat: 'names',
-  shadowVoiceStyle: 'each_move',
-  fighterStyle: 'balanced',
-  beatShadowEnabled: true,
-  guardAlertEnabled: true,
-  audioOnlyMode: false,
-  mirrorView: false,
-  mittRepeatMode: 'varied',
-  stickSpeed: 'medium',
-  stickAudioMode: 'dodge',
-  stickComboMode: true,
-  timingRopeSpeed: 'medium',
-  doubleEndTension: 'standard',
-  heavyBagSwitchSec: 30,
-  drillEnabled: false,
-  drillTargetReps: 10,
-  metronomeEnabled: false,
-  metronomeBpm: 96,
-  metronomeBeatsPerBar: 4,
-  calloutFilterEnabled: false,
-  calloutAllowedMoves: ['jab', 'cross', 'lead_hook', 'rear_hook', 'slip_left', 'slip_right'],
-  breathCueEnabled: false,
-  footworkCompassEnabled: true,
-  weightKg: 75,
-  sparringArchetype: 'outboxer',
-  sparringPace: 'realistic',
-  sparringVoiceHint: false,
-  videoSyncOffsetMs: 0,
-  tenSecondClapperEnabled: true,
-  formCheckAlertsEnabled: true,
-};
-
-function buildCustomFilteredMoves(
-  allowedMoves: Exclude<MoveId, 'idle'>[] | undefined,
-  punchesOnly: boolean
-): Exclude<MoveId, 'idle'>[] {
-  const basePool: Exclude<MoveId, 'idle'>[] =
-    Array.isArray(allowedMoves) && allowedMoves.length > 0
-      ? allowedMoves
-      : ['jab', 'cross', 'lead_hook', 'rear_hook'];
-  const filteredPool = punchesOnly
-    ? basePool.filter(
-        (m) => BOXING_MOVES[m]?.category === 'punch' || BOXING_MOVES[m]?.category === 'body'
-      )
-    : basePool;
-  const pool: Exclude<MoveId, 'idle'>[] =
-    filteredPool.length > 0 ? filteredPool : ['jab', 'cross'];
-
-  const targetLen = pool.length === 1 ? 2 : 2 + Math.floor(Math.random() * 3); // 2 to 4 moves
-  const result: Exclude<MoveId, 'idle'>[] = [];
-  for (let i = 0; i < targetLen; i += 1) {
-    let pick = pool[Math.floor(Math.random() * pool.length)];
-    // Avoid 3 identical consecutive moves when pool has variety
-    if (
-      pool.length > 1 &&
-      i >= 2 &&
-      result[i - 1] === pick &&
-      result[i - 2] === pick
-    ) {
-      const alternatives = pool.filter((m) => m !== pick);
-      pick = alternatives[Math.floor(Math.random() * alternatives.length)];
-    }
-    result.push(pick);
-  }
-  return result;
-}
-
-function makeInitialSparringHud(
-  archetype: SparringArchetype,
-  live = false
-): SparringHudState {
-  const prof = SPARRING_ARCHETYPES[archetype];
-  return {
-    playerHp: 100,
-    opponentHp: 100,
-    score: 0,
-    playerHits: 0,
-    oppHits: 0,
-    playerBlocks: 0,
-    oppBlocks: 0,
-    comboChain: 0,
-    playerRoundScore: 10,
-    oppRoundScore: 10,
-    archetype,
-    range: prof.preferredRange,
-    phase: live ? 'guard' : 'idle',
-    adaptNoteAr: live ? `${prof.nameAr}: ${prof.tagAr}` : 'اختر أسلوب الخصم واضغط ابدأ',
-    adaptNoteEn: live ? `${prof.nameEn}: ${prof.tagEn}` : 'Pick opponent style and press Start',
-    statusAr: live
-      ? 'جولة حية — بادر بالهجوم أو اقرأ حركة الخصم!'
-      : 'اضغط ابدأ لبدء اسبارنج تكيّفي قريب',
-    statusEn: live
-      ? 'Round live — take initiative or read the opponent!'
-      : 'Press Start to begin Close-Up AI Sparring',
-  };
-}
-
-const DEFAULT_CHALLENGE_RECORDS: ChallengeRecords = {
-  pyramidBestStep: 0,
-  burnout60BestStrikes: 0,
-  ironGuardBestSec: 0,
-};
-
-const PYRAMID_LADDER: Exclude<MoveId, 'idle'>[][] = [
-  ['jab'],
-  ['jab', 'cross'],
-  ['jab', 'cross', 'lead_hook'],
-  ['jab', 'cross', 'lead_hook', 'cross'],
-  ['jab', 'cross', 'lead_hook', 'cross', 'lead_uppercut'],
-  ['jab', 'cross', 'lead_hook', 'cross', 'lead_uppercut', 'rear_hook'],
-  ['jab', 'cross', 'lead_hook', 'cross', 'lead_uppercut'],
-  ['jab', 'cross', 'lead_hook', 'cross'],
-  ['jab', 'cross', 'lead_hook'],
-  ['jab', 'cross'],
-  ['jab'],
-];
-
-interface ConditioningStep {
-  exerciseAr: string;
-  exerciseEn: string;
-  subCueAr: string;
-  subCueEn: string;
-  isWork: boolean;
-  durationSec: number;
-  kcalPerMin: number;
-}
-
-const CONDITIONING_PROGRAMS: Record<ConditioningPreset, ConditioningStep[]> = {
-  jumprope: [
-    {
-      exerciseAr: 'وثب أساسي خفيف',
-      exerciseEn: 'Basic Boxer Bounce',
-      subCueAr: 'حافظ على خفة الكاحلين ومرفقيك قريبين من الجذع',
-      subCueEn: 'Stay light on balls of feet, elbows tucked tight',
-      isWork: true,
-      durationSec: 30,
-      kcalPerMin: 11,
-    },
-    {
-      exerciseAr: 'تبديل القدمين (Boxer Shuffle)',
-      exerciseEn: 'Boxer Foot Shuffle',
-      subCueAr: 'انقل وزنك بسلاسة بين القدم اليمنى واليسرى',
-      subCueEn: 'Shift weight smoothly foot to foot in fighting rhythm',
-      isWork: true,
-      durationSec: 30,
-      kcalPerMin: 12,
-    },
-    {
-      exerciseAr: 'رفع الركبتين العالي',
-      exerciseEn: 'High Knees Rope Sprint',
-      subCueAr: 'ارفع ركبتيك بسرعة مع تنفس منتظم',
-      subCueEn: 'Drive knees high with crisp rhythmic breathing',
-      isWork: true,
-      durationSec: 30,
-      kcalPerMin: 14,
-    },
-    {
-      exerciseAr: 'حركة جانبية (يمين / يسار)',
-      exerciseEn: 'Side-to-Side Lateral Hops',
-      subCueAr: 'احمِ توازنك وخطواتك الجانبية داخل الحلبة',
-      subCueEn: 'Build lateral ring balance with crisp side hops',
-      isWork: true,
-      durationSec: 30,
-      kcalPerMin: 12,
-    },
-    {
-      exerciseAr: 'قفز مزدوج / سرعة قصوى',
-      exerciseEn: 'Double-Under / Max Speed Sprint',
-      subCueAr: 'انفجار سرعة كامل لمدة 30 ثانية!',
-      subCueEn: 'Full speed explosion for 30 seconds!',
-      isWork: true,
-      durationSec: 30,
-      kcalPerMin: 15.5,
-    },
-    {
-      exerciseAr: 'تهدئة حبل خفيفة',
-      exerciseEn: 'Light Recovery Skip',
-      subCueAr: 'خفف الإيقاع وتنفس بعمق للاستعداد للجولة',
-      subCueEn: 'Smooth cadence and deep inhales to prime for rounds',
-      isWork: true,
-      durationSec: 30,
-      kcalPerMin: 9.5,
-    },
-  ],
-  tabata: [
-    { exerciseAr: 'بيربيز قتالي (Burpees)', exerciseEn: 'Combat Burpees', subCueAr: 'انزل بحدة واقفز بوضع القتال', subCueEn: 'Explosive drop and snap up into guard', isWork: true, durationSec: 20, kcalPerMin: 15 },
-    { exerciseAr: 'استراحة قصيرة', exerciseEn: 'Quick Rest', subCueAr: 'تنفس بعمق — التمرين التالي: تسلق الجبل', subCueEn: 'Deep breath — Next: Mountain Climbers', isWork: false, durationSec: 10, kcalPerMin: 3 },
-    { exerciseAr: 'تسلق الجبل السريع', exerciseEn: 'Fast Mountain Climbers', subCueAr: 'شد البطن وحرّك الركبتين بأقصى سرعة', subCueEn: 'Tight core, drive knees straight through', isWork: true, durationSec: 20, kcalPerMin: 13.5 },
-    { exerciseAr: 'استراحة قصيرة', exerciseEn: 'Quick Rest', subCueAr: 'استعد لسرعة اللكمات المستقيمة 1-2', subCueEn: 'Get ready for 1-2 Straight Flurry', isWork: false, durationSec: 10, kcalPerMin: 3 },
-    { exerciseAr: 'عاصفة لكمات 1-2 بأقصى سرعة', exerciseEn: 'Max-Speed 1-2 Flurry', subCueAr: 'لكمات مستقيمة متواصلة بدون توقف!', subCueEn: 'Nonstop rapid straight punches!', isWork: true, durationSec: 20, kcalPerMin: 13 },
-    { exerciseAr: 'استراحة قصيرة', exerciseEn: 'Quick Rest', subCueAr: 'استعد لقفز القرفصاء الانفجاري', subCueEn: 'Next: Jump Squats', isWork: false, durationSec: 10, kcalPerMin: 3 },
-    { exerciseAr: 'سكوات قفز انفجاري', exerciseEn: 'Explosive Jump Squats', subCueAr: 'قوة الساقين والورك لتوليد اللكمات القاضية', subCueEn: 'Build leg drive for knockout torque', isWork: true, durationSec: 20, kcalPerMin: 14 },
-    { exerciseAr: 'استراحة قصيرة', exerciseEn: 'Quick Rest', subCueAr: 'استعد لضغط الملاكمة السريع', subCueEn: 'Next: Boxer Push-ups', isWork: false, durationSec: 10, kcalPerMin: 3 },
-    { exerciseAr: 'ضغط انفجاري (Push-ups)', exerciseEn: 'Explosive Push-ups', subCueAr: 'ادفع بقوة وحافظ على استقامة الجذع', subCueEn: 'Crisp lockout, solid core', isWork: true, durationSec: 20, kcalPerMin: 12.5 },
-    { exerciseAr: 'استراحة قصيرة', exerciseEn: 'Quick Rest', subCueAr: 'استعد لرفع الركبتين مع لكمات صاعدة', subCueEn: 'Next: High Knees + Uppercuts', isWork: false, durationSec: 10, kcalPerMin: 3 },
-    { exerciseAr: 'ركبتان عاليتان + أبركت سريع', exerciseEn: 'High Knees + Fast Uppercuts', subCueAr: 'اقلب الكتفين مع كل أبركت!', subCueEn: 'Roll shoulders with rapid shoeshine uppercuts!', isWork: true, durationSec: 20, kcalPerMin: 14.5 },
-    { exerciseAr: 'استراحة قصيرة', exerciseEn: 'Quick Rest', subCueAr: 'استعد لبلانك لمس الكتفين', subCueEn: 'Next: Plank Shoulder Taps', isWork: false, durationSec: 10, kcalPerMin: 3 },
-    { exerciseAr: 'بلانك لمس الكتفين', exerciseEn: 'Plank Shoulder Taps', subCueAr: 'ثبات كامل للورك والجذع دون تمايل', subCueEn: 'Keep hips locked square without rocking', isWork: true, durationSec: 20, kcalPerMin: 10.5 },
-    { exerciseAr: 'استراحة قصيرة', exerciseEn: 'Quick Rest', subCueAr: 'الجولة الأخيرة: عاصفة شاملة!', subCueEn: 'Final blitz coming up!', isWork: false, durationSec: 10, kcalPerMin: 3 },
-    { exerciseAr: 'عاصفة شاملة أخيرة (All-Out)', exerciseEn: 'Final All-Out Blitz', subCueAr: 'أعطِ كل طاقتك حتى جرس النهاية!', subCueEn: 'Empty the gas tank until the final bell!', isWork: true, durationSec: 20, kcalPerMin: 15.5 },
-    { exerciseAr: 'نهاية التاباتا — تنفس!', exerciseEn: 'Tabata Done — Breathe!', subCueAr: 'ارفع ذراعيك وخذ شهيقاً عميقاً', subCueEn: 'Hands overhead, slow recovery breath', isWork: false, durationSec: 10, kcalPerMin: 3 },
-  ],
-  cooldown: [
-    { exerciseAr: 'تمدد الأكتاف والذراعين', exerciseEn: 'Cross-Body Shoulder Stretch', subCueAr: 'بدّل بين الذراع اليمنى واليسرى بلطف', subCueEn: 'Hold 15s per arm to release deltoid tension', isWork: false, durationSec: 30, kcalPerMin: 3.5 },
-    { exerciseAr: 'فتح الصدر والظهر العلوي', exerciseEn: 'Chest & Upper Back Opener', subCueAr: 'اشبك يديك خلف ظهرك وافتح القفص الصدري', subCueEn: 'Clasp hands behind back and open chest wide', isWork: false, durationSec: 30, kcalPerMin: 3.5 },
-    { exerciseAr: 'إرخاء الرقبة والكتفين', exerciseEn: 'Neck & Trap Release', subCueAr: 'حركات بطيئة جداً يميناً ويساراً بدون شد', subCueEn: 'Gentle side tilts to ease guard tension', isWork: false, durationSec: 30, kcalPerMin: 3 },
-    { exerciseAr: 'تمدد الورك والفخذين', exerciseEn: 'Deep Hip Flexor Lunge', subCueAr: 'افتح الورك لاستعادة مرونة حركة القدمين', subCueEn: 'Open hips for crisp pivoting & footwork', isWork: false, durationSec: 30, kcalPerMin: 4 },
-    { exerciseAr: 'تمدد أوتار الركبة وأسفل الظهر', exerciseEn: 'Hamstring & Lower Back Fold', subCueAr: 'ازفر ببطء مع النزول نحو أطراف الأصابع', subCueEn: 'Exhale slowly into a relaxed forward fold', isWork: false, durationSec: 30, kcalPerMin: 3.5 },
-    { exerciseAr: 'تنفس الملاكم (4-4-4)', exerciseEn: 'Boxer Recovery Breathing (4-4-4)', subCueAr: 'شهيق 4ث — حبس 4ث — زفير بطيء 4ث', subCueEn: 'Inhale 4s — Hold 4s — Slow exhale 4s', isWork: false, durationSec: 30, kcalPerMin: 2.5 },
-  ],
-};
-
-const REACTION_CUES: {
-  tone: ReactionCueTone;
-  actionType: 'strike' | 'dodge';
-  promptAr: string;
-  promptEn: string;
-  speakAr: string;
-  speakEn: string;
-}[] = [
-  {
-    tone: 'green',
-    actionType: 'strike',
-    promptAr: 'اضرب 1-2 الآن!',
-    promptEn: 'STRIKE 1-2 NOW!',
-    speakAr: 'اضرب جاب كروس!',
-    speakEn: 'Strike one two!',
-  },
-  {
-    tone: 'amber',
-    actionType: 'strike',
-    promptAr: 'هوك سريع الآن!',
-    promptEn: 'FAST HOOK NOW!',
-    speakAr: 'هوك سريع!',
-    speakEn: 'Fast hook!',
-  },
-  {
-    tone: 'red',
-    actionType: 'dodge',
-    promptAr: 'انزلق وتفادَ!',
-    promptEn: 'SLIP & EVADE!',
-    speakAr: 'انزلق الآن!',
-    speakEn: 'Slip now!',
-  },
-  {
-    tone: 'blue',
-    actionType: 'dodge',
-    promptAr: 'انخفض بسرعة!',
-    promptEn: 'DUCK LOW NOW!',
-    speakAr: 'انخفض الآن!',
-    speakEn: 'Duck low!',
-  },
-];
-
-const STICK_TYPES: StickAttackType[] = ['jab', 'cross', 'lead_hook', 'rear_hook', 'uppercut'];
-const BAG_PHASE_ORDER: HeavyBagPhase[] = ['power', 'speed', 'volume', 'burnout'];
-const TACTICS_SIGNAL_TYPES: TacticsSignalType[] = [
-  'green_left',
-  'green_right',
-  'red_evade',
-  'yellow_back',
-];
-
-function loadJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return { ...fallback, ...JSON.parse(raw) };
-  } catch {
-    return fallback;
-  }
-}
-
-function loadArray<T>(key: string): T[] {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function getMoveMittSide(move: Exclude<MoveId, 'idle'>, stance: 'orthodox' | 'southpaw'): 'left' | 'right' {
-  const lead = stance === 'orthodox' ? 'left' : 'right';
-  const rear = stance === 'orthodox' ? 'right' : 'left';
-  if (move === 'jab' || move === 'lead_hook' || move === 'lead_uppercut' || move === 'body_left') {
-    return lead;
-  }
-  return rear;
-}
 
 export function App() {
   const [settings, setSettings] = useState<TrainingSettings>(() =>
@@ -537,9 +229,7 @@ export function App() {
   // Drill Repeat Mode counter
   const [drillRepsDone, setDrillRepsDone] = useState(0);
 
-  // Custom Video Fighter Packs (IndexedDB)
-  const [fighterPacks, setFighterPacks] = useState<FighterPack[]>([]);
-  const [packClips, setPackClips] = useState<Partial<Record<MoveId, MoveVideoClipInfo>>>({});
+  // Video fighter playback cue state (packs/clips managed by useVideoFighterPacks)
   const [videoActiveMove, setVideoActiveMove] = useState<MoveId>('idle');
   const [videoMoveNonce, setVideoMoveNonce] = useState(0);
   const [videoMoveDurationMs, setVideoMoveDurationMs] = useState(760);
@@ -597,7 +287,6 @@ export function App() {
   const [campRefreshNonce, setCampRefreshNonce] = useState(0);
   const [guardAlertActive, setGuardAlertActive] = useState(false);
   const [shadowPaceDelta, setShadowPaceDelta] = useState<number | null>(null);
-  const [packTransferStatus, setPackTransferStatus] = useState<string | null>(null);
 
   const [mittsHud, setMittsHud] = useState<MittsHudState>({
     combosCompleted: 0,
@@ -915,23 +604,8 @@ export function App() {
     roundStrikesRef.current[rIdx] += 1;
   }, []);
 
-  // Keep mobile screen awake during active workouts (Wake Lock API)
-  useEffect(() => {
-    if (!sessionRunning) return;
-    let wakeLock: { release: () => Promise<void> } | null = null;
-    const nav = navigator as Navigator & {
-      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
-    };
-    nav.wakeLock
-      ?.request('screen')
-      .then((sentinel) => {
-        wakeLock = sentinel;
-      })
-      .catch(() => {});
-    return () => {
-      wakeLock?.release().catch(() => {});
-    };
-  }, [sessionRunning]);
+  // Keep screen awake, sync HTML dir/lang, sync WebAudio/TTS & unlock audio on first tap
+  useWakeLockAndAudioSync(sessionRunning, settings);
 
   const cancelPrepCountdown = useCallback(() => {
     clearInterval(prepTimerRef.current);
@@ -1031,11 +705,6 @@ export function App() {
     });
   }, []);
 
-  const activePack = useMemo(
-    () => fighterPacks.find((p) => p.id === settings.activeVideoPackId) ?? fighterPacks[0] ?? null,
-    [fighterPacks, settings.activeVideoPackId]
-  );
-
   // Keep latest values in refs for callbacks
   const activeModeRef = useRef(activeMode);
   activeModeRef.current = activeMode;
@@ -1058,61 +727,33 @@ export function App() {
     });
   }, []);
 
-  // Load IndexedDB fighter packs on mount
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        let packs = await listFighterPacks();
-        if (packs.length === 0) {
-          const defPack = await createFighterPack('الملاكم الأساسي / Pro Boxer');
-          packs = [defPack];
-        }
-        if (!alive) return;
-        setFighterPacks(packs);
-        if (!settingsRef.current.activeVideoPackId || !packs.some((p) => p.id === settingsRef.current.activeVideoPackId)) {
-          updateSettings({ activeVideoPackId: packs[0].id });
-        }
-      } catch {
-        // IndexedDB blocked in private mode
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [updateSettings]);
-
-  // Load video clip URLs whenever active pack changes
-  const activePackId = activePack?.id ?? null;
-  useEffect(() => {
-    if (!activePackId) return;
-    let alive = true;
-    let loadedClips: Partial<Record<MoveId, MoveVideoClipInfo>> = {};
-    loadPackVideoClips(activePackId)
-      .then((clips) => {
-        if (!alive) {
-          revokePackClipUrls(clips);
-          return;
-        }
-        loadedClips = clips;
-        setPackClips((prev) => {
-          revokePackClipUrls(prev);
-          return clips;
-        });
-      })
-      .catch(() => {});
-
-    return () => {
-      alive = false;
-      revokePackClipUrls(loadedClips);
-    };
-  }, [activePackId]);
-
   const showFlash = useCallback((text: string, tone: 'success' | 'danger' | 'neutral') => {
     setFeedbackFlash({ text, tone });
     clearTimeout(flashTimerRef.current);
     flashTimerRef.current = window.setTimeout(() => setFeedbackFlash(null), 1100);
   }, []);
+
+  // Custom Video Fighter Packs (IndexedDB CRUD, clip URL lifecycle, .rpbox import/export, splitter save)
+  const {
+    fighterPacks,
+    activePack,
+    packClips,
+    packTransferStatus,
+    handleCreatePack,
+    handleDeletePack,
+    handleUploadMoveClip,
+    handleDeleteMoveClip,
+    handleUpdateMoveClipTrim,
+    handleExportPack,
+    handleImportPack,
+    handleSaveSplitSegments,
+  } = useVideoFighterPacks({
+    settings,
+    settingsRef,
+    updateSettings,
+    showFlash,
+    onActivateArenaSection: setSection,
+  });
 
   /** Unified trigger: animates 3D Boxer OR plays uploaded Video Fighter clip synced to exact callout window */
   const triggerFighterMove = useCallback((move: MoveId, windowMs?: number) => {
@@ -1122,40 +763,6 @@ export function App() {
     setVideoMoveDurationMs(resolvedWindow);
     setVideoActiveMove(move);
     setVideoMoveNonce((n) => n + 1);
-  }, []);
-
-  // Sync HTML dir/lang
-  useEffect(() => {
-    document.documentElement.dir = settings.lang === 'ar' ? 'rtl' : 'ltr';
-    document.documentElement.lang = settings.lang;
-  }, [settings.lang]);
-
-  // Sync audio flags, callout format (names vs 1-2-3 numbers) & native Android TTS speech rate
-  useEffect(() => {
-    audioEngine.setEnabled(settings.soundEnabled);
-    audioEngine.setVoiceEnabled(settings.voiceCoachEnabled);
-    audioEngine.setCalloutFormat(settings.voiceCalloutFormat);
-    audioEngine.setRate(settings.tempoSpeed);
-  }, [
-    settings.soundEnabled,
-    settings.voiceCoachEnabled,
-    settings.voiceCalloutFormat,
-    settings.tempoSpeed,
-  ]);
-
-  // Unlock Android WebView & WebAudio on very first tap anywhere
-  useEffect(() => {
-    const unlockOnce = () => {
-      audioEngine.unlock();
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('touchstart', unlockOnce);
-    };
-    window.addEventListener('pointerdown', unlockOnce, { passive: true });
-    window.addEventListener('touchstart', unlockOnce, { passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlockOnce);
-      window.removeEventListener('touchstart', unlockOnce);
-    };
   }, []);
 
   // Advance focus mitt prompt inside a combo
@@ -3903,181 +3510,30 @@ export function App() {
     };
   }, [sessionRunning, isRestPhase, activeMode, showFlash]);
 
-  // BlazePod Reaction Burst Loop (Unpredictable Wait -> Sudden Color + Beep Burst -> Real ms Measurement)
-  useEffect(() => {
-    if (!sessionRunning || isRestPhase || activeMode !== 'reaction') return;
-
-    let cancelled = false;
-    let timerId = 0;
-
-    const enterStandby = () => {
-      if (cancelled) return;
-      reactionStateRef.current.phase = 'waiting';
-      reactionStateRef.current.resolved = false;
-      setReactionHud((prev) => ({ ...prev, phase: 'waiting' }));
-      setActiveCueTitle(
-        settingsRef.current.lang === 'ar' ? 'استعد... انتظر الإشارة!' : 'Standby... Wait for Signal!'
-      );
-
-      // Unpredictable wait between 1.4s and 4.0s
-      const waitMs = Math.round(1400 + Math.random() * 2600);
-      timerId = window.setTimeout(() => {
-        if (cancelled) return;
-        const cue = REACTION_CUES[Math.floor(Math.random() * REACTION_CUES.length)];
-        const s = settingsRef.current;
-
-        reactionStateRef.current.phase = 'burst';
-        reactionStateRef.current.actionType = cue.actionType;
-        reactionStateRef.current.burstAt = performance.now();
-        reactionStateRef.current.resolved = false;
-
-        setReactionHud((prev) => ({
-          ...prev,
-          phase: 'burst',
-          tone: cue.tone,
-          promptAr: cue.promptAr,
-          promptEn: cue.promptEn,
-          actionType: cue.actionType,
-        }));
-        setActiveCueTitle(s.lang === 'ar' ? cue.promptAr : cue.promptEn);
-
-        audioEngine.playReactionBeep();
-        if (s.voiceCoachEnabled) {
-          audioEngine.speak(cue.speakAr, cue.speakEn, s.voiceCoachLang, true);
-        }
-
-        const burstWindowMs = Math.max(1100, Math.round(1600 / s.tempoSpeed));
-        timerId = window.setTimeout(() => {
-          if (cancelled) return;
-          if (!reactionStateRef.current.resolved) {
-            if (!cameraActiveRef.current) {
-              // Hands-free count when camera is off
-              setReactionHud((prev) => ({ ...prev, burstsDone: prev.burstsDone + 1 }));
-            } else {
-              audioEngine.playMissThud();
-              showFlash(
-                settingsRef.current.lang === 'ar' ? 'فاتت الإشارة!' : 'Missed Burst!',
-                'danger'
-              );
-            }
-          }
-          enterStandby();
-        }, burstWindowMs);
-      }, waitMs);
-    };
-
-    enterStandby();
-    return () => {
-      cancelled = true;
-      clearTimeout(timerId);
-      reactionStateRef.current.phase = 'idle';
-      setReactionHud((prev) => ({ ...prev, phase: 'idle' }));
-    };
-  }, [sessionRunning, isRestPhase, activeMode, showFlash]);
-
-  // Jump Rope Warm-up, Tabata HIIT & Cooldown Conditioning Loop
-  useEffect(() => {
-    const steps = CONDITIONING_PROGRAMS[conditioningPreset];
-    const first = steps[0];
-    setConditioningHud((prev) => ({
-      preset: conditioningPreset,
-      exerciseAr: first.exerciseAr,
-      exerciseEn: first.exerciseEn,
-      subCueAr: first.subCueAr,
-      subCueEn: first.subCueEn,
-      isWork: first.isWork,
-      intervalLeft: first.durationSec,
-      intervalTotal: first.durationSec,
-      stepIndex: 0,
-      totalSteps: steps.length,
-      caloriesKcal: sessionRunning ? prev.caloriesKcal : 0,
-    }));
-
-    if (!sessionRunning || isRestPhase || activeMode !== 'conditioning') return;
-
-    let stepIdx = 0;
-    let left = first.durationSec;
-    let totalKcal = 0;
-
-    if (settingsRef.current.voiceCoachEnabled) {
-      audioEngine.speak(first.exerciseAr, first.exerciseEn, settingsRef.current.voiceCoachLang, true);
-    }
-
-    const id = window.setInterval(() => {
-      const curStep = steps[stepIdx];
-      totalKcal += curStep.kcalPerMin / 60;
-      left -= 1;
-
-      if (left === 3) {
-        audioEngine.playClapper();
-      }
-
-      if (left <= 0) {
-        stepIdx = (stepIdx + 1) % steps.length;
-        const nextStep = steps[stepIdx];
-        left = nextStep.durationSec;
-
-        if (nextStep.isWork) {
-          audioEngine.playBell(1);
-        } else {
-          audioEngine.playReactionBeep();
-        }
-        if (settingsRef.current.voiceCoachEnabled) {
-          audioEngine.speak(
-            nextStep.exerciseAr,
-            nextStep.exerciseEn,
-            settingsRef.current.voiceCoachLang,
-            true
-          );
-        }
-      }
-
-      const activeStep = steps[stepIdx];
-      setActiveCueTitle(
-        settingsRef.current.lang === 'ar' ? activeStep.exerciseAr : activeStep.exerciseEn
-      );
-      setConditioningHud({
-        preset: conditioningPreset,
-        exerciseAr: activeStep.exerciseAr,
-        exerciseEn: activeStep.exerciseEn,
-        subCueAr: activeStep.subCueAr,
-        subCueEn: activeStep.subCueEn,
-        isWork: activeStep.isWork,
-        intervalLeft: left,
-        intervalTotal: activeStep.durationSec,
-        stepIndex: stepIdx,
-        totalSteps: steps.length,
-        caloriesKcal: totalKcal,
-      });
-    }, 1000);
-
-    return () => window.clearInterval(id);
-  }, [sessionRunning, isRestPhase, activeMode, conditioningPreset]);
-
-  // Boxing BPM Rhythm Metronome Loop (60-160 BPM with customizable 2/4, 3/4, or 4/4 accent)
-  useEffect(() => {
-    if (!sessionRunning || isRestPhase || !settings.metronomeEnabled) return;
-    let beat = 0;
-    const beatsPerBar =
-      settings.metronomeBeatsPerBar === 2 || settings.metronomeBeatsPerBar === 3
-        ? settings.metronomeBeatsPerBar
-        : 4;
-    const intervalMs = Math.max(
-      340,
-      Math.round(60000 / Math.max(60, Math.min(160, settings.metronomeBpm)))
-    );
-    const id = window.setInterval(() => {
-      audioEngine.playMetronomeTick(beat % beatsPerBar === 0);
-      beat += 1;
-    }, intervalMs);
-    return () => window.clearInterval(id);
-  }, [
+  // Standalone Timed Drill Engines (Reaction Burst, Conditioning HIIT/Rope, BPM Metronome, Warmup & Fight IQ)
+  useDrillEngines({
     sessionRunning,
     isRestPhase,
-    settings.metronomeEnabled,
-    settings.metronomeBpm,
-    settings.metronomeBeatsPerBar,
-  ]);
+    activeMode,
+    settings,
+    settingsRef,
+    cameraActiveRef,
+    sceneRef,
+    conditioningPreset,
+    warmupRoutineId,
+    fightIqScenarioId,
+    reactionStateRef,
+    fightIqActiveCueRef,
+    setActiveCueTitle,
+    setActiveCueSub,
+    setReactionHud,
+    setConditioningHud,
+    setWarmupHud,
+    setFightIqHud,
+    setLiveStats,
+    showFlash,
+    triggerFighterMove,
+  });
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -4440,56 +3896,6 @@ export function App() {
     cancelPrepCountdown,
   ]);
 
-  const handleExportPack = useCallback(async () => {
-    if (!activePack) return;
-    setPackTransferStatus(
-      settings.lang === 'ar' ? 'جارٍ تجهيز ملف الحزمة...' : 'Exporting fighter pack...'
-    );
-    try {
-      const { blob, clipCount } = await exportFighterPackBundle(activePack);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${activePack.name.replace(/[^\w\u0600-\u06FF-]+/g, '_')}.rpbox`;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-      setPackTransferStatus(
-        settings.lang === 'ar'
-          ? `تم تصدير ${clipCount} فيديو بنجاح!`
-          : `Exported ${clipCount} clips!`
-      );
-    } catch {
-      setPackTransferStatus(
-        settings.lang === 'ar' ? 'تعذر تصدير الحزمة' : 'Export failed'
-      );
-    }
-  }, [activePack, settings.lang]);
-
-  const handleImportPack = useCallback(
-    async (file: File) => {
-      setPackTransferStatus(
-        settings.lang === 'ar' ? 'جارٍ استيراد الحزمة...' : 'Importing fighter pack...'
-      );
-      try {
-        const { pack, clipCount } = await importFighterPackBundle(file);
-        setFighterPacks((prev) => [...prev, pack]);
-        updateSettings({ activeVideoPackId: pack.id, fighterSource: 'video' });
-        setPackTransferStatus(
-          settings.lang === 'ar'
-            ? `تم استيراد "${pack.name}" (${clipCount} فيديو)!`
-            : `Imported "${pack.name}" (${clipCount} clips)!`
-        );
-      } catch {
-        setPackTransferStatus(
-          settings.lang === 'ar'
-            ? 'ملف حزمة غير صالح (.rpbox)'
-            : 'Invalid fighter pack file (.rpbox)'
-        );
-      }
-    },
-    [settings.lang, updateSettings]
-  );
-
   const handleOpenFighterCard = useCallback(() => {
     const radar =
       fighterProfile.lastRadar ??
@@ -4568,280 +3974,6 @@ export function App() {
     setLabName('');
     showFlash(settings.lang === 'ar' ? 'تم حفظ الكومبو بنجاح!' : 'Combo Saved!', 'success');
   }, [labSequence, labName, settings.lang, showFlash]);
-
-  // Video Fighter Pack CRUD
-  const handleCreatePack = useCallback(
-    async (name: string) => {
-      const created = await createFighterPack(name);
-      setFighterPacks((prev) => [...prev, created]);
-      updateSettings({ activeVideoPackId: created.id, fighterSource: 'video' });
-      showFlash(settings.lang === 'ar' ? `تم إنشاء الحزمة: ${name}` : `Created: ${name}`, 'success');
-    },
-    [settings.lang, showFlash, updateSettings]
-  );
-
-  const handleDeletePack = useCallback(
-    async (packId: string) => {
-      await deleteFighterPack(packId);
-      setFighterPacks((prev) => {
-        const next = prev.filter((p) => p.id !== packId);
-        if (settings.activeVideoPackId === packId && next.length > 0) {
-          updateSettings({ activeVideoPackId: next[0].id });
-        }
-        return next;
-      });
-    },
-    [settings.activeVideoPackId, updateSettings]
-  );
-
-  const handleUploadMoveClip = useCallback(
-    async (moveId: MoveId, file: File) => {
-      if (!activePack) return;
-      const saved = await saveMoveVideoClip(activePack.id, moveId, file);
-      setPackClips((prev) => {
-        const old = prev[moveId];
-        if (old?.url) URL.revokeObjectURL(old.url);
-        return { ...prev, [moveId]: saved };
-      });
-      updateSettings({ fighterSource: 'video' });
-      showFlash(
-        settings.lang === 'ar' ? 'تم حفظ فيديو الحركة بنجاح!' : 'Move video saved!',
-        'success'
-      );
-    },
-    [activePack, settings.lang, showFlash, updateSettings]
-  );
-
-  const handleDeleteMoveClip = useCallback(
-    async (moveId: MoveId) => {
-      if (!activePack) return;
-      await deleteMoveVideoClip(activePack.id, moveId);
-      setPackClips((prev) => {
-        const copy = { ...prev };
-        if (copy[moveId]?.url) URL.revokeObjectURL(copy[moveId]!.url);
-        delete copy[moveId];
-        return copy;
-      });
-    },
-    [activePack]
-  );
-
-  const handleUpdateMoveClipTrim = useCallback(
-    async (moveId: MoveId, trimStartSec: number, trimEndSec?: number) => {
-      if (!activePack) return;
-      await updateMoveClipTrim(activePack.id, moveId, trimStartSec, trimEndSec);
-      setPackClips((prev) => {
-        const existing = prev[moveId];
-        if (!existing) return prev;
-        return {
-          ...prev,
-          [moveId]: {
-            ...existing,
-            trimStartSec,
-            trimEndSec,
-            updatedAt: Date.now(),
-          },
-        };
-      });
-      showFlash(
-        settingsRef.current.lang === 'ar' ? 'تم حفظ قصّ الفيديو!' : 'Clip trim saved!',
-        'success'
-      );
-    },
-    [activePack, showFlash]
-  );
-
-  // Warmup / Jump Rope / Cool-Down Guided Routine Engine
-  useEffect(() => {
-    const routine = WARMUP_ROUTINES[warmupRoutineId];
-    if (!routine) return;
-    const first = routine.steps[0];
-    setWarmupHud({
-      routineId: warmupRoutineId,
-      stepIndex: 0,
-      totalSteps: routine.steps.length,
-      titleAr: first.titleAr,
-      titleEn: first.titleEn,
-      cueAr: first.cueAr,
-      cueEn: first.cueEn,
-      bpm: first.bpm,
-      stepTimeLeft: first.durationSec,
-      stepDuration: first.durationSec,
-    });
-  }, [warmupRoutineId]);
-
-  useEffect(() => {
-    if (!sessionRunning || isRestPhase || activeMode !== 'warmup') return;
-    const routine = WARMUP_ROUTINES[warmupRoutineId];
-    if (!routine) return;
-
-    let stepIdx = 0;
-    let timeLeft = routine.steps[0].durationSec;
-    let beatCount = 0;
-    let bpmTimer = 0;
-
-    const announceStep = (idx: number) => {
-      const st = routine.steps[idx];
-      if (!st) return;
-      setActiveCueTitle(settingsRef.current.lang === 'ar' ? st.titleAr : st.titleEn);
-      setActiveCueSub(settingsRef.current.lang === 'ar' ? st.cueAr : st.cueEn);
-      setWarmupHud({
-        routineId: warmupRoutineId,
-        stepIndex: idx,
-        totalSteps: routine.steps.length,
-        titleAr: st.titleAr,
-        titleEn: st.titleEn,
-        cueAr: st.cueAr,
-        cueEn: st.cueEn,
-        bpm: st.bpm,
-        stepTimeLeft: st.durationSec,
-        stepDuration: st.durationSec,
-      });
-      if (st.demoMove !== 'idle') triggerFighterMove(st.demoMove, 900);
-      if (settingsRef.current.voiceCoachEnabled) {
-        audioEngine.speak(st.titleAr, st.titleEn, settingsRef.current.voiceCoachLang, true);
-      }
-      clearInterval(bpmTimer);
-      const intervalMs = Math.max(300, Math.round(60000 / Math.max(55, st.bpm)));
-      bpmTimer = window.setInterval(() => {
-        beatCount += 1;
-        if (settingsRef.current.soundEnabled && warmupRoutineId === 'jumprope') {
-          audioEngine.playMetronomeTick(beatCount % 4 === 1);
-        }
-        if (beatCount % 4 === 0 && st.demoMove !== 'idle') {
-          triggerFighterMove(st.demoMove, 850);
-        }
-      }, intervalMs);
-    };
-
-    announceStep(0);
-
-    const secTimer = window.setInterval(() => {
-      timeLeft -= 1;
-      if (timeLeft <= 0) {
-        stepIdx += 1;
-        if (stepIdx >= routine.steps.length) {
-          stepIdx = 0;
-          audioEngine.playSuccessChime();
-          setLiveStats((prev) => ({ ...prev, dodges: prev.dodges + 5 }));
-          showFlash(
-            settingsRef.current.lang === 'ar'
-              ? 'أنهيت الروتين بنجاح! +XP'
-              : 'Routine Complete! +XP',
-            'success'
-          );
-        }
-        timeLeft = routine.steps[stepIdx].durationSec;
-        announceStep(stepIdx);
-      } else {
-        setWarmupHud((prev) => ({ ...prev, stepTimeLeft: timeLeft }));
-      }
-    }, 1000);
-
-    return () => {
-      clearInterval(secTimer);
-      clearInterval(bpmTimer);
-    };
-  }, [sessionRunning, isRestPhase, activeMode, warmupRoutineId, showFlash, triggerFighterMove]);
-
-  // Fight IQ & Ring Scenarios Live Engine
-  useEffect(() => {
-    const sc = FIGHT_IQ_SCENARIOS[fightIqScenarioId];
-    if (!sc) return;
-    setFightIqHud({
-      scenarioId: fightIqScenarioId,
-      score: 0,
-      streak: 0,
-      promptsDone: 0,
-      promptAr: sc.taglineAr,
-      promptEn: sc.taglineEn,
-      expectedKind: 'any',
-      expectedActionLabelAr: '',
-      expectedActionLabelEn: '',
-      phase: 'idle',
-      feedbackAr: '',
-      feedbackEn: '',
-    });
-  }, [fightIqScenarioId]);
-
-  useEffect(() => {
-    if (!sessionRunning || isRestPhase || activeMode !== 'fightiq') {
-      fightIqActiveCueRef.current = null;
-      return;
-    }
-    const sc = FIGHT_IQ_SCENARIOS[fightIqScenarioId];
-    if (!sc) return;
-
-    let cancelled = false;
-    let timer = 0;
-    let cueIdx = 0;
-
-    const fireCue = () => {
-      if (cancelled) return;
-      const cue = sc.cues[cueIdx % sc.cues.length];
-      cueIdx += 1;
-
-      fightIqActiveCueRef.current = {
-        allowedActions: cue.allowedActions,
-        expectedKind: cue.expectedKind,
-        resolved: false,
-      };
-
-      sceneRef.current?.setSparringAction(cue.opponentAction);
-      if (cue.opponentMove) {
-        triggerFighterMove(cue.opponentMove, 850);
-      }
-      if (settingsRef.current.voiceCoachEnabled) {
-        audioEngine.speak(
-          cue.coachVoiceAr,
-          cue.coachVoiceEn,
-          settingsRef.current.voiceCoachLang,
-          true
-        );
-      }
-
-      setActiveCueTitle(settingsRef.current.lang === 'ar' ? cue.promptAr : cue.promptEn);
-      setFightIqHud((prev) => ({
-        ...prev,
-        promptAr: cue.promptAr,
-        promptEn: cue.promptEn,
-        expectedKind: cue.expectedKind,
-        expectedActionLabelAr: cue.expectedLabelAr,
-        expectedActionLabelEn: cue.expectedLabelEn,
-        phase: 'cue',
-        feedbackAr: '',
-        feedbackEn: '',
-      }));
-
-      const windowMs = Math.max(1450, Math.round(sc.paceMs / Math.max(0.65, settingsRef.current.tempoSpeed)));
-      timer = window.setTimeout(() => {
-        if (cancelled) return;
-        const active = fightIqActiveCueRef.current;
-        if (active && !active.resolved) {
-          active.resolved = true;
-          audioEngine.playMissThud();
-          setLiveStats((prev) => ({ ...prev, hitsTaken: prev.hitsTaken + 1 }));
-          setFightIqHud((prev) => ({
-            ...prev,
-            streak: 0,
-            promptsDone: prev.promptsDone + 1,
-            phase: 'miss',
-            feedbackAr: `تأخرت! الإجابة: ${cue.expectedLabelAr}`,
-            feedbackEn: `Too late! Expected: ${cue.expectedLabelEn}`,
-          }));
-        }
-        sceneRef.current?.setSparringAction('idle');
-        timer = window.setTimeout(fireCue, 700);
-      }, windowMs);
-    };
-
-    timer = window.setTimeout(fireCue, 650);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-      fightIqActiveCueRef.current = null;
-    };
-  }, [sessionRunning, isRestPhase, activeMode, fightIqScenarioId, triggerFighterMove]);
 
   // Unified Fight IQ Action Handler (supports all Defense, Footwork, Block, and Strike buttons)
   const handleFightIqAction = useCallback(
@@ -5016,42 +4148,6 @@ export function App() {
     [resetSessionAnalytics, updateSettings]
   );
 
-  const handleSaveSplitSegments = useCallback(
-    async (
-      file: File,
-      segments: { moveId: MoveId; startSec: number; endSec: number }[],
-      activateVideoAfter: boolean
-    ): Promise<number> => {
-      let targetPackId = activePack?.id ?? null;
-      if (!targetPackId) {
-        const created = await createFighterPack(
-          settingsRef.current.lang === 'ar' ? 'ملاكمي المقسّم' : 'My Split Fighter'
-        );
-        setFighterPacks((prev) => [...prev, created]);
-        targetPackId = created.id;
-        updateSettings({ activeVideoPackId: created.id });
-      }
-      const added: Partial<Record<MoveId, MoveVideoClipInfo>> = {};
-      for (const seg of segments) {
-        const info = await saveMoveVideoClip(
-          targetPackId,
-          seg.moveId,
-          file,
-          seg.startSec,
-          seg.endSec
-        );
-        added[seg.moveId] = info;
-      }
-      setPackClips((prev) => ({ ...prev, ...added }));
-      if (activateVideoAfter) {
-        updateSettings({ fighterSource: 'video', activeVideoPackId: targetPackId });
-        setSection('arena');
-      }
-      return segments.length;
-    },
-    [activePack, updateSettings]
-  );
-
   const handleToggleWeekDay = useCallback((dayIdx: number) => {
     setCompletedWeekDays((prev) => {
       const next = prev.includes(dayIdx)
@@ -5137,12 +4233,6 @@ export function App() {
     : activeCamp
     ? activeCamp.rounds.length
     : settings.totalRounds;
-
-  const formatRoundClock = (sec: number) => {
-    const m = Math.floor(Math.max(0, sec) / 60);
-    const s = Math.max(0, sec) % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
 
   const handleSelectHome = useCallback(() => setSection('home'), []);
   const handleSelectWorkouts = useCallback(() => {
@@ -5348,228 +4438,30 @@ export function App() {
         >
           {/* Dedicated Non-Overlapping Active-Round Top Bar (Hits + Timer + Instructions + Stop/Cancel — ZERO fighter obstruction!) */}
           {isImmersiveRound && (
-            <div className="shrink-0 bg-black border-b border-white/[0.1] px-2.5 sm:px-4 py-1.5 space-y-1 z-30">
-              {/* Row 1: Stop / Cancel | Live Hits & Score | Round Clock */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleToggleSession}
-                    className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold whitespace-nowrap cursor-pointer"
-                  >
-                    <Square className="w-3 h-3 fill-current" />
-                    <span>{settings.lang === 'ar' ? 'توقف' : 'Stop'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleResetSession}
-                    title={settings.lang === 'ar' ? 'إلغاء الجولة' : 'Cancel Round'}
-                    className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#161B26] hover:bg-[#232A3B] border border-white/12 text-[#CBD5E1] hover:text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>{settings.lang === 'ar' ? 'إلغاء' : 'Cancel'}</span>
-                  </button>
-                </div>
-
-                {/* Live Hits / Injuries / Score — clean unboxed tabular figures */}
-                <div className="flex items-center gap-2.5 text-xs font-mono-tabular overflow-x-auto">
-                  {activeMode === 'sparring' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'إصاباتك' : 'You'}{' '}
-                        <strong className="text-[#10B981] text-sm">{sparringHud.playerHits}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'إصاباته' : 'Opp'}{' '}
-                        <strong className="text-[#EF4444] text-sm">{sparringHud.oppHits}</strong>
-                      </span>
-                      <span className="hidden sm:inline text-white/20">·</span>
-                      <span className="hidden sm:inline whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'الحكام' : 'Judges'}{' '}
-                        <strong className="text-[#F59E0B] text-sm">
-                          {sparringHud.playerRoundScore}-{sparringHud.oppRoundScore}
-                        </strong>
-                      </span>
-                    </>
-                  ) : activeMode === 'mitts' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'إصاباتك' : 'Hits'}{' '}
-                        <strong className="text-[#10B981] text-sm">{mittsHud.hits}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'كومبو' : 'Combos'}{' '}
-                        <strong className="text-[#F59E0B] text-sm">{mittsHud.combosCompleted}</strong>
-                      </span>
-                    </>
-                  ) : activeMode === 'cobra' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'إصابات' : 'Hits'}{' '}
-                        <strong className="text-[#10B981] text-sm">{cobraHud.hits}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'تفادي' : 'Slips'}{' '}
-                        <strong className="text-[#38BDF8] text-sm">{cobraHud.slips}</strong>
-                      </span>
-                    </>
-                  ) : activeMode === 'doubleend' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'إصابات' : 'Snaps'}{' '}
-                        <strong className="text-[#10B981] text-sm">{doubleEndHud.hits}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'تفادي' : 'Slips'}{' '}
-                        <strong className="text-[#38BDF8] text-sm">{doubleEndHud.slips}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'سلسلة' : 'Streak'}{' '}
-                        <strong className="text-[#F59E0B] text-sm">{doubleEndHud.streak}</strong>
-                      </span>
-                    </>
-                  ) : activeMode === 'speedbag' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'ضربات' : 'Hits'}{' '}
-                        <strong className="text-[#10B981] text-sm">{speedBagHud.hits}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        BPM <strong className="text-[#38BDF8] text-sm">{speedBagHud.bpm || '--'}</strong>
-                      </span>
-                    </>
-                  ) : activeMode === 'slipbag' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'تملّص' : 'Slips'}{' '}
-                        <strong className="text-[#38BDF8] text-sm">{slipBagHud.slips}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'كاونتر' : 'Ctr'}{' '}
-                        <strong className="text-[#10B981] text-sm">{slipBagHud.counters}</strong>
-                      </span>
-                    </>
-                  ) : activeMode === 'timingrope' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'نظيفة' : 'Clean'}{' '}
-                        <strong className="text-[#10B981] text-sm">{timingRopeHud.cleanHits}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'كسر حبل' : 'Breaks'}{' '}
-                        <strong className="text-[#EF4444] text-sm">{timingRopeHud.ropeBreaks}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'تفادي' : 'Dodges'}{' '}
-                        <strong className="text-[#38BDF8] text-sm">{timingRopeHud.stickDodges}</strong>
-                      </span>
-                    </>
-                  ) : activeMode === 'fightiq' ? (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'النقاط' : 'Score'}{' '}
-                        <strong className="text-[#10B981] text-sm">{fightIqHud.score}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'سلسلة' : 'Streak'}{' '}
-                        <strong className="text-[#F59E0B] text-sm">{fightIqHud.streak}</strong>
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'اللكمات' : 'Hits'}{' '}
-                        <strong className="text-[#10B981] text-sm">{liveStats.strikes}</strong>
-                      </span>
-                      <span className="text-white/20">·</span>
-                      <span className="whitespace-nowrap text-[#94A3B8]">
-                        {settings.lang === 'ar' ? 'تفادي' : 'Slips'}{' '}
-                        <strong className="text-[#38BDF8] text-sm">{liveStats.dodges}</strong>
-                      </span>
-                    </>
-                  )}
-                </div>
-
-                {/* Round Clock */}
-                <div className="flex items-baseline gap-1.5 shrink-0 font-mono-tabular">
-                  <span className="text-[11px] text-[#94A3B8]">
-                    {isRestPhase
-                      ? settings.lang === 'ar'
-                        ? 'راحة'
-                        : 'Rest'
-                      : `${currentRound}/${activeRoundTotal}`}
-                  </span>
-                  <span
-                    className={`text-base sm:text-lg font-bold ${
-                      isRestPhase
-                        ? 'text-[#38BDF8]'
-                        : secondsLeft <= 10
-                        ? 'text-[#EF4444]'
-                        : 'text-white'
-                    }`}
-                  >
-                    {formatRoundClock(secondsLeft)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Row 2: Clean Single-Line Live Instruction / Combo / Flash (100% outside boxer area) */}
-              <div className="flex items-center justify-between gap-2 pt-0.5 border-t border-white/[0.07] min-h-[24px]">
-                <span
-                  className={`text-xs sm:text-sm font-bold truncate ${
-                    feedbackFlash
-                      ? feedbackFlash.tone === 'success'
-                        ? 'text-[#10B981]'
-                        : feedbackFlash.tone === 'danger'
-                        ? 'text-[#EF4444]'
-                        : 'text-[#F59E0B]'
-                      : 'text-white'
-                  }`}
-                >
-                  {feedbackFlash
-                    ? feedbackFlash.text
-                    : activeMode === 'warmup'
-                    ? `${settings.lang === 'ar' ? warmupHud.titleAr : warmupHud.titleEn} — ${
-                        settings.lang === 'ar' ? warmupHud.cueAr : warmupHud.cueEn
-                      }`
-                    : activeMode === 'fightiq'
-                    ? settings.lang === 'ar'
-                      ? fightIqHud.promptAr
-                      : fightIqHud.promptEn
-                    : activeCueTitle || (settings.lang === 'ar' ? 'ركّز وتابع الإيقاع' : 'Stay sharp')}
-                </span>
-
-                {activeComboMoves.length > 0 && (
-                  <div className="flex items-center gap-1 shrink-0 font-display text-sm font-bold">
-                    {activeComboMoves.slice(0, 6).map((mv, idx) => (
-                      <span
-                        key={`${mv}-${idx}`}
-                        className={
-                          idx === activeStepIndex
-                            ? 'text-[#F59E0B]'
-                            : idx < activeStepIndex
-                            ? 'text-[#10B981]'
-                            : 'text-[#64748B]'
-                        }
-                      >
-                        {BOXING_MOVES[mv].code}
-                        {idx < Math.min(activeComboMoves.length, 6) - 1 ? '-' : ''}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+            <ActiveRoundHeader
+              lang={settings.lang}
+              activeMode={activeMode}
+              isRestPhase={isRestPhase}
+              currentRound={currentRound}
+              activeRoundTotal={activeRoundTotal}
+              secondsLeft={secondsLeft}
+              feedbackFlash={feedbackFlash}
+              activeCueTitle={activeCueTitle}
+              activeComboMoves={activeComboMoves}
+              activeStepIndex={activeStepIndex}
+              liveStats={liveStats}
+              sparringHud={sparringHud}
+              mittsHud={mittsHud}
+              cobraHud={cobraHud}
+              doubleEndHud={doubleEndHud}
+              speedBagHud={speedBagHud}
+              slipBagHud={slipBagHud}
+              timingRopeHud={timingRopeHud}
+              fightIqHud={fightIqHud}
+              warmupHud={warmupHud}
+              onStop={handleToggleSession}
+              onCancel={handleResetSession}
+            />
           )}
 
           {/* Sleek Editorial White Underline Tab Strip inside Workout Room (hidden during active round!) */}
