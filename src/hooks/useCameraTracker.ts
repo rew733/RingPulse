@@ -94,15 +94,27 @@ interface Point3D {
 }
 
 interface ArmPunchTrack {
-  armed: boolean;
-  disarmedAt: number;
+  phase: 'guard' | 'extending' | 'retracting';
+  guardExt: number;
+  launchTime: number;
+  launchRelX: number;
+  launchRelY: number;
+  launchRelZ: number;
+  peakExt: number;
+  peakSpeed: number;
   lastPunchAt: number;
 }
 
 function createArmTrack(): ArmPunchTrack {
   return {
-    armed: true,
-    disarmedAt: 0,
+    phase: 'guard',
+    guardExt: 0.08,
+    launchTime: 0,
+    launchRelX: 0,
+    launchRelY: 0,
+    launchRelZ: 0,
+    peakExt: 0,
+    peakSpeed: 0,
     lastPunchAt: 0,
   };
 }
@@ -213,6 +225,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
   });
 
   const prevPoseRef = useRef<{
+    timestamp: number;
     // Shoulder-relative normalized wrist vectors (immune to head shake & torso bob!)
     relLx: number;
     relLy: number;
@@ -220,18 +233,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     relRx: number;
     relRy: number;
     relRz: number;
-    lExt2D: number;
-    rExt2D: number;
-    lFaceDist2D: number;
-    rFaceDist2D: number;
-    lReach: number;
-    rReach: number;
-    lElbowDeg: number;
-    rElbowDeg: number;
-    lFaceRatio: number;
-    rFaceRatio: number;
-    lFwd: number;
-    rFwd: number;
+    lExtScore: number;
+    rExtScore: number;
     lFnX: number;
     lFnY: number;
     lFnZ: number;
@@ -515,15 +518,15 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     const processFrame = () => {
       rafRef.current = requestAnimationFrame(processFrame);
       frameTick++;
-      if (frameTick % 2 !== 0) return;
 
       const vid = videoRef.current;
       if (!vid || vid.readyState < 2) return;
 
       const now = performance.now();
 
-      // 1) MediaPipe PoseLandmarker — Adaptive Upper-Body (Tight-Space) & Full-Body Tracker
-      if (sharedPoseLandmarker && vid.currentTime !== lastVideoTime) {
+      // 1) MediaPipe PoseLandmarker — Zero-skip frame-locked tracker (processes every new camera frame immediately!)
+      if (sharedPoseLandmarker) {
+        if (vid.currentTime === lastVideoTime) return;
         lastVideoTime = vid.currentTime;
         try {
           const result = sharedPoseLandmarker.detectForVideo(vid, now);
@@ -675,27 +678,46 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             const lTrack = armTracksRef.current.left;
             const rTrack = armTracksRef.current.right;
 
-            // Shoulder-relative screen vectors + 2D distances (works even when MediaPipe Z foreshortens!)
+            // Unified biomechanical Extension Score `ext` per arm:
+            // Combines 3D arm opening + 2D screen extension + forward thrust, gated strictly by
+            // separation of the fist away from the face (High Guard stays at ~0.0 even during fast slips!).
             const invSpan = 1 / Math.max(0.12, fSpan);
+            const computeExtScore = (
+              m: ReturnType<typeof armReachMetrics3D>,
+              wrist: Landmark3D,
+              shoulder: Landmark3D
+            ): number => {
+              const ext2D = Math.hypot(wrist.x - shoulder.x, wrist.y - shoulder.y) * invSpan;
+              const faceDist2D = Math.hypot(wrist.x - nose.x, wrist.y - nose.y) * invSpan;
+
+              const faceClear3D = Math.max(0, (m.wristToFaceRatio - 0.36) / 0.36);
+              const fwdThrust = Math.max(0, (m.fwdPastNose - 0.14) / 0.30);
+              const faceClear2D = Math.max(0, (faceDist2D - 0.56) / 0.52);
+              const faceSeparation = Math.max(faceClear3D, fwdThrust, faceClear2D * 0.9);
+
+              const armOpen = Math.max(
+                (m.reachRatio - 0.54) / 0.30,
+                (m.elbowDeg - 82) / 62,
+                (ext2D - 0.58) / 0.42,
+                fwdThrust * 0.95
+              );
+
+              return Math.max(0, Math.min(1.5, Math.min(armOpen, faceSeparation * 1.15)));
+            };
+
+            const lExtScore = computeExtScore(lMetrics, lWrist, lShoulder);
+            const rExtScore = computeExtScore(rMetrics, rWrist, rShoulder);
+
             const curPose = {
+              timestamp: now,
               relLx: ((1 - lWrist.x) - (1 - lShoulder.x)) * invSpan,
               relLy: (lWrist.y - lShoulder.y) * invSpan,
               relLz: (lWrist.z - lShoulder.z) * invSpan,
               relRx: ((1 - rWrist.x) - (1 - rShoulder.x)) * invSpan,
               relRy: (rWrist.y - rShoulder.y) * invSpan,
               relRz: (rWrist.z - rShoulder.z) * invSpan,
-              lExt2D: Math.hypot(lWrist.x - lShoulder.x, lWrist.y - lShoulder.y) * invSpan,
-              rExt2D: Math.hypot(rWrist.x - rShoulder.x, rWrist.y - rShoulder.y) * invSpan,
-              lFaceDist2D: Math.hypot(lWrist.x - nose.x, lWrist.y - nose.y) * invSpan,
-              rFaceDist2D: Math.hypot(rWrist.x - nose.x, rWrist.y - nose.y) * invSpan,
-              lReach: lMetrics.reachRatio,
-              rReach: rMetrics.reachRatio,
-              lElbowDeg: lMetrics.elbowDeg,
-              rElbowDeg: rMetrics.elbowDeg,
-              lFaceRatio: lMetrics.wristToFaceRatio,
-              rFaceRatio: rMetrics.wristToFaceRatio,
-              lFwd: lMetrics.fwdPastNose,
-              rFwd: rMetrics.fwdPastNose,
+              lExtScore,
+              rExtScore,
               lFnX: lMetrics.fromNoseX,
               lFnY: lMetrics.fromNoseY,
               lFnZ: lMetrics.fromNoseZ,
@@ -706,9 +728,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
               noseY: fy,
             };
 
-            // Note: Do NOT gate on elbow visibility — straight punches directly toward the camera
-            // naturally occlude the elbow behind the fist at peak extension!
-            const wristVisGate = isUpperBodyMode ? 0.34 : 0.44;
+            // Do NOT gate on elbow visibility — straight punches toward the camera occlude the elbow behind the fist!
+            const wristVisGate = isUpperBodyMode ? 0.32 : 0.42;
             const lVisible =
               (lWrist.visibility ?? 0.8) >= wristVisGate && (lShoulder.visibility ?? 0.8) >= 0.4;
             const rVisible =
@@ -720,6 +741,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
             if (prevPoseRef.current) {
               const p = prevPoseRef.current;
+              const dtSec = Math.max(0.016, Math.min(0.14, (now - p.timestamp) / 1000));
+
               const lRelDx = curPose.relLx - p.relLx;
               const lRelDy = curPose.relLy - p.relLy;
               const lRelDz = curPose.relLz - p.relLz;
@@ -728,179 +751,193 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
               const rRelDy = curPose.relRy - p.relRy;
               const rRelDz = curPose.relRz - p.relRz;
 
-              const noseVel = Math.hypot(curPose.noseX - p.noseX, curPose.noseY - p.noseY) * invSpan;
-              const headMovingFast = noseVel > 0.16;
+              const noseVelPerSec =
+                (Math.hypot(curPose.noseX - p.noseX, curPose.noseY - p.noseY) * invSpan) / dtSec;
+              const headMovingFast = noseVelPerSec > 2.4;
 
               const zWeight = isUpperBodyMode ? 1.15 : 0.9;
-              const lRelSpeed = Math.hypot(lRelDx, lRelDy) + Math.max(0, -lRelDz) * zWeight;
-              const rRelSpeed = Math.hypot(rRelDx, rRelDy) + Math.max(0, -rRelDz) * zWeight;
-              motionEnergy = Math.min(1, (lRelSpeed + rRelSpeed) * 0.55);
+              const lRelSpeedPerSec = (Math.hypot(lRelDx, lRelDy) + Math.max(0, -lRelDz) * zWeight) / dtSec;
+              const rRelSpeedPerSec = (Math.hypot(rRelDx, rRelDy) + Math.max(0, -rRelDz) * zWeight) / dtSec;
+              motionEnergy = Math.min(1, (lRelSpeedPerSec + rRelSpeedPerSec) * 0.045);
 
-              const lFromNoseVel = Math.hypot(
-                curPose.lFnX - p.lFnX,
-                curPose.lFnY - p.lFnY,
-                curPose.lFnZ - p.lFnZ
-              );
-              const rFromNoseVel = Math.hypot(
-                curPose.rFnX - p.rFnX,
-                curPose.rFnY - p.rFnY,
-                curPose.rFnZ - p.rFnZ
-              );
+              const lFromNoseVelPerSec =
+                Math.hypot(curPose.lFnX - p.lFnX, curPose.lFnY - p.lFnY, curPose.lFnZ - p.lFnZ) / dtSec;
+              const rFromNoseVelPerSec =
+                Math.hypot(curPose.rFnX - p.rFnX, curPose.rFnY - p.rFnY, curPose.rFnZ - p.rFnZ) / dtSec;
 
-              const evaluateArmPunch = (
+              // 3-State Kinematic Machine per arm (guard -> extending -> retracting):
+              // Fires at the EXACT moment of full snap extension or apex turnaround (never early, never late!)
+              const stepArmMachine = (
                 track: ArmPunchTrack,
                 visible: boolean,
-                curReach: number,
-                prevReach: number,
-                curElbow: number,
-                prevElbow: number,
-                curFaceRatio: number,
-                prevFaceRatio: number,
-                curFwd: number,
-                prevFwd: number,
-                curExt2D: number,
-                prevExt2D: number,
-                curFaceDist2D: number,
-                prevFaceDist2D: number,
-                fromNoseVel: number,
+                curExt: number,
+                prevExt: number,
+                fromNoseVelSec: number,
+                relSpeedSec: number,
+                curRelX: number,
+                curRelY: number,
+                curRelZ: number,
                 relDx: number,
                 relDy: number,
-                relSpeed: number,
-                curRelLy: number
-              ): boolean => {
-                if (!visible) return false;
-
-                const deltaReach = curReach - prevReach;
-                const deltaElbow = curElbow - prevElbow;
-                const deltaFaceRatio = curFaceRatio - prevFaceRatio;
-                const deltaFaceDist2D = curFaceDist2D - prevFaceDist2D;
-                const deltaFwd = curFwd - prevFwd;
-                const deltaExt2D = curExt2D - prevExt2D;
-
-                // Re-arm quickly when the fist retracts even slightly or after brief cooldown (allows fast 1-1 double jabs!)
-                if (
-                  curReach < 0.68 ||
-                  curElbow < 105 ||
-                  curFaceRatio < 0.46 ||
-                  deltaFaceRatio < -0.025 ||
-                  (!track.armed && now - track.disarmedAt > 340)
-                ) {
-                  track.armed = true;
+                relDz: number,
+                fwdPastNose: number
+              ): { fired: boolean; strokeDx: number; strokeDy: number; strokeDz: number; speed: number } => {
+                if (!visible) {
+                  if (track.phase === 'extending' && now - track.launchTime > 260) {
+                    track.phase = 'guard';
+                  }
+                  return { fired: false, strokeDx: 0, strokeDy: 0, strokeDz: 0, speed: 0 };
                 }
 
-                // 1) HARD HIGH-GUARD LOCKOUT:
-                // When hands are protecting the face (close to nose, folded arm, not thrust forward),
-                // moving the head/face can NEVER count as a punch!
-                const inHighGuard =
-                  curFaceRatio < 0.44 && curReach < 0.70 && curElbow < 105 && curFwd < 0.24;
-                if (inHighGuard) return false;
+                const extVel = (curExt - prevExt) / dtSec;
 
-                // 2) FIST MUST ACTIVELY LEAVE THE FACE:
-                // When slipping/bobbing in high guard, hands move WITH the face (deltaFace ≈ 0, fromNoseVel ≈ 0).
-                // A real punch ALWAYS drives the fist away from the face!
-                const leavingFace =
-                  (deltaFaceRatio > 0.032 || deltaFaceDist2D > 0.065 || deltaFwd > 0.065) &&
-                  (curFaceRatio >= 0.44 || curFwd >= 0.24 || curFaceDist2D >= 0.72);
-                if (!leavingFace) return false;
-
-                // 3) ARM MUST ACTUALLY EXTEND OUTWARD (any clear extension path: 3D reach, elbow open, 2D reach, or forward Z punch!)
-                const extendedPosture =
-                  curReach >= 0.70 || curElbow >= 110 || curExt2D >= 0.78 || curFwd >= 0.25;
-                const extendingMotion =
-                  deltaReach > 0.035 ||
-                  deltaElbow > 10 ||
-                  deltaExt2D > 0.08 ||
-                  deltaFwd > 0.075;
-                if (!extendedPosture || !extendingMotion) return false;
-
-                // 4) Reject relaxed arms simply dropping straight down toward the waist
+                // Reject relaxed arms dropping straight down toward the waist
                 const droppingToWaist =
-                  curRelLy > 0.58 && relDy > 0.06 && curFwd < 0.18 && Math.abs(relDx) < 0.16;
-                if (droppingToWaist) return false;
+                  curRelY > 0.56 && relDy > 0.04 && fwdPastNose < 0.16 && Math.abs(relDx) < 0.14;
 
-                // 5) Genuine fist velocity relative to the face (protects against rapid high-guard head slips)
-                const minFromNoseVel = headMovingFast ? 0.145 : 0.095;
-                const minRelSpeed = headMovingFast ? 0.34 : 0.24;
-                if (fromNoseVel < minFromNoseVel || relSpeed < minRelSpeed) return false;
+                if (track.phase === 'retracting') {
+                  // Re-enter guard as soon as fist pulls back (allows fast 1-1 double jabs!)
+                  if (
+                    curExt < 0.38 ||
+                    curExt < track.peakExt - 0.22 ||
+                    (now - track.lastPunchAt > 340 && curExt < 0.56)
+                  ) {
+                    track.phase = 'guard';
+                    track.guardExt = Math.min(0.24, curExt);
+                  }
+                  return { fired: false, strokeDx: 0, strokeDy: 0, strokeDz: 0, speed: 0 };
+                }
 
-                if (!track.armed) return false;
-                return now - track.lastPunchAt > 340;
+                if (track.phase === 'guard') {
+                  // Adapt resting guard baseline slowly while hand is folded near face
+                  if (curExt < 0.30) {
+                    track.guardExt = Math.min(0.24, track.guardExt * 0.85 + curExt * 0.15);
+                  }
+
+                  const minLaunchVel = headMovingFast ? 1.85 : 1.25;
+                  const minNoseSepVel = headMovingFast ? 1.85 : 1.15;
+
+                  if (
+                    !droppingToWaist &&
+                    curExt > track.guardExt + 0.14 &&
+                    extVel >= minLaunchVel &&
+                    fromNoseVelSec >= minNoseSepVel &&
+                    now - track.lastPunchAt > 250
+                  ) {
+                    track.phase = 'extending';
+                    track.launchTime = now;
+                    track.launchRelX = curRelX - relDx;
+                    track.launchRelY = curRelY - relDy;
+                    track.launchRelZ = curRelZ - relDz;
+                    track.peakExt = curExt;
+                    track.peakSpeed = relSpeedSec;
+                  } else {
+                    return { fired: false, strokeDx: 0, strokeDy: 0, strokeDz: 0, speed: 0 };
+                  }
+                }
+
+                // phase === 'extending': track peak and fire at EXACT impact snap or apex turnaround!
+                if (droppingToWaist || now - track.launchTime > 460) {
+                  track.phase = 'retracting';
+                  track.peakExt = curExt;
+                  return { fired: false, strokeDx: 0, strokeDy: 0, strokeDz: 0, speed: 0 };
+                }
+
+                if (curExt > track.peakExt) {
+                  track.peakExt = curExt;
+                }
+                if (relSpeedSec > track.peakSpeed) {
+                  track.peakSpeed = relSpeedSec;
+                }
+
+                const strokeGain = track.peakExt - track.guardExt;
+                const minFullSnap = headMovingFast ? 0.78 : 0.70;
+                const minApexPeak = headMovingFast ? 0.58 : 0.48;
+                const minGain = headMovingFast ? 0.42 : 0.32;
+
+                // Impact Moment A: Fist just snapped to full extension! (Zero delay!)
+                const hitFullSnap = curExt >= minFullSnap && strokeGain >= minGain + 0.10;
+                // Impact Moment B: Shorter punch (hook/uppercut/close jab) just hit its peak & decelerated!
+                const hitApexPeak =
+                  track.peakExt >= minApexPeak &&
+                  strokeGain >= minGain &&
+                  extVel <= 0.35 &&
+                  now - track.launchTime >= 45;
+
+                if (hitFullSnap || hitApexPeak) {
+                  const strokeDx = curRelX - track.launchRelX;
+                  const strokeDy = curRelY - track.launchRelY;
+                  const strokeDz = curRelZ - track.launchRelZ;
+                  const speed = Math.min(2.5, track.peakSpeed * 0.12);
+                  track.phase = 'retracting';
+                  track.lastPunchAt = now;
+                  return { fired: true, strokeDx, strokeDy, strokeDz, speed };
+                }
+
+                // Aborted tiny twitch / feint that immediately pulled back without extending
+                if (extVel < -1.2 && track.peakExt < minApexPeak) {
+                  track.phase = 'guard';
+                }
+
+                return { fired: false, strokeDx: 0, strokeDy: 0, strokeDz: 0, speed: 0 };
               };
 
-              const lQualified = evaluateArmPunch(
+              const lRes = stepArmMachine(
                 lTrack,
                 lVisible,
-                curPose.lReach,
-                p.lReach,
-                curPose.lElbowDeg,
-                p.lElbowDeg,
-                curPose.lFaceRatio,
-                p.lFaceRatio,
-                curPose.lFwd,
-                p.lFwd,
-                curPose.lExt2D,
-                p.lExt2D,
-                curPose.lFaceDist2D,
-                p.lFaceDist2D,
-                lFromNoseVel,
+                curPose.lExtScore,
+                p.lExtScore,
+                lFromNoseVelPerSec,
+                lRelSpeedPerSec,
+                curPose.relLx,
+                curPose.relLy,
+                curPose.relLz,
                 lRelDx,
                 lRelDy,
-                lRelSpeed,
-                curPose.relLy
+                lRelDz,
+                lMetrics.fwdPastNose
               );
 
-              const rQualified = evaluateArmPunch(
+              const rRes = stepArmMachine(
                 rTrack,
                 rVisible,
-                curPose.rReach,
-                p.rReach,
-                curPose.rElbowDeg,
-                p.rElbowDeg,
-                curPose.rFaceRatio,
-                p.rFaceRatio,
-                curPose.rFwd,
-                p.rFwd,
-                curPose.rExt2D,
-                p.rExt2D,
-                curPose.rFaceDist2D,
-                p.rFaceDist2D,
-                rFromNoseVel,
+                curPose.rExtScore,
+                p.rExtScore,
+                rFromNoseVelPerSec,
+                rRelSpeedPerSec,
+                curPose.relRx,
+                curPose.relRy,
+                curPose.relRz,
                 rRelDx,
                 rRelDy,
-                rRelSpeed,
-                curPose.relRy
+                rRelDz,
+                rMetrics.fwdPastNose
               );
 
-              // Snappy alternating 1-2-3 combos (190ms across opposite hands), 340ms same-hand
+              // Snappy alternating 1-2-3 combos (140ms across opposite hands), 260ms same-hand
               const minGlobalGap = (side: 'left' | 'right') =>
-                lastImpulseSideRef.current === side ? 340 : 190;
+                lastImpulseSideRef.current === side ? 260 : 140;
 
               if (
-                lQualified &&
+                lRes.fired &&
                 now - lastImpulseRef.current > minGlobalGap('left') &&
-                (!rQualified || lRelSpeed >= rRelSpeed * 1.05)
+                (!rRes.fired || lRes.speed >= rRes.speed)
               ) {
                 impulseSide = 'left';
-                detectedType = classifyPunch(lRelDx, lRelDy, lRelDz, lWrist.y, lElbow.y);
+                detectedType = classifyPunch(lRes.strokeDx, lRes.strokeDy, lRes.strokeDz, lWrist.y, lElbow.y);
                 lastImpulseRef.current = now;
                 lastImpulseSideRef.current = 'left';
-                lTrack.lastPunchAt = now;
-                lTrack.armed = false;
-                lTrack.disarmedAt = now;
-                optionsRef.current.onPunchImpulse?.('left', detectedType, lRelSpeed);
+                optionsRef.current.onPunchImpulse?.('left', detectedType, lRes.speed);
               } else if (
-                rQualified &&
+                rRes.fired &&
                 now - lastImpulseRef.current > minGlobalGap('right') &&
-                (!lQualified || rRelSpeed > lRelSpeed * 1.05)
+                (!lRes.fired || rRes.speed > lRes.speed)
               ) {
                 impulseSide = 'right';
-                detectedType = classifyPunch(rRelDx, rRelDy, rRelDz, rWrist.y, rElbow.y);
+                detectedType = classifyPunch(rRes.strokeDx, rRes.strokeDy, rRes.strokeDz, rWrist.y, rElbow.y);
                 lastImpulseRef.current = now;
                 lastImpulseSideRef.current = 'right';
-                rTrack.lastPunchAt = now;
-                rTrack.armed = false;
-                rTrack.disarmedAt = now;
-                optionsRef.current.onPunchImpulse?.('right', detectedType, rRelSpeed);
+                optionsRef.current.onPunchImpulse?.('right', detectedType, rRes.speed);
               }
             }
             prevPoseRef.current = curPose;
@@ -996,6 +1033,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       }
 
       // 2) Offline Fallback: Optical-Flow + Kalman Tracker (Tuned for Upper-Body Tight Rooms!)
+      if (frameTick % 2 !== 0) return;
       const off = offscreenRef.current;
       if (!off) return;
       const ctx = off.getContext('2d', { willReadFrequently: true });

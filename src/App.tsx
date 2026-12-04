@@ -839,7 +839,7 @@ export function App() {
           return;
         }
         const nowMs = performance.now();
-        if (nowMs - lastSparringStrikeAtRef.current < 320) {
+        if (nowMs - lastSparringStrikeAtRef.current < 140) {
           return;
         }
         lastSparringStrikeAtRef.current = nowMs;
@@ -893,17 +893,21 @@ export function App() {
       }));
 
       if (mode === 'mitts') {
-        // Strictly score the trainee's real punch WITHOUT accelerating or cutting off the coach's voice/tempo!
-        if (sessionRunningRef.current && mittStepResolvedRef.current) {
-          return;
-        }
+        // Always animate mitt recoil & play soft glove impact right when the user actually lands a punch!
+        const firstHitForStep = !mittStepResolvedRef.current;
         mittStepResolvedRef.current = true;
         const reactionMs =
-          mittStepSpawnedAtRef.current > 0
+          firstHitForStep && mittStepSpawnedAtRef.current > 0
             ? Math.round(performance.now() - mittStepSpawnedAtRef.current)
             : null;
+        const isPowerMitt =
+          move === 'cross' ||
+          move === 'rear_hook' ||
+          move === 'lead_hook' ||
+          move === 'rear_uppercut' ||
+          move === 'body_right';
         sceneRef.current?.triggerMittHit(side);
-        audioEngine.playMittPop();
+        audioEngine.playSoftPunchImpact(isPowerMitt);
         setMittsHud((prev) => ({ ...prev, hits: prev.hits + 1 }));
         if (reactionMs !== null && reactionMs > 60 && reactionMs < 2500) {
           setLiveStats((prev) => ({
@@ -2393,22 +2397,12 @@ export function App() {
             audioEngine.playBreathCue();
           }
 
-          // Coach pace is 100% independent of camera detections — steady rhythm governed strictly by tempoSpeed
+          // Coach pace is 100% independent of camera detections — steady rhythm governed strictly by tempoSpeed.
+          // Never play fake impact sounds or add fake punches when the mitt moves into position!
           const stepDelay = Math.max(
             540,
             Math.round(920 / (curSettings.tempoSpeed * styleMult))
           );
-
-          if (!camOn) {
-            // Hands-free real-world pad work: animate the mitt catching the trainee's punch in rhythm
-            popTimerId = window.setTimeout(() => {
-              if (cancelled || mittStepResolvedRef.current) return;
-              sceneRef.current?.triggerMittHit(side);
-              audioEngine.playMittPop();
-              recordPunchMetric(mv);
-              setLiveStats((prev) => ({ ...prev, strikes: prev.strikes + 1 }));
-            }, Math.round(stepDelay * 0.62));
-          }
 
           timerId = window.setTimeout(() => {
             if (cancelled) return;
@@ -2563,18 +2557,13 @@ export function App() {
             }
           }
         }
-        recordPunchMetric(mv);
-        setLiveStats((prev) => ({ ...prev, strikes: prev.strikes + 1 }));
+        // Only the user's real punches (camera / accelerometer) count strikes and play impact sounds.
+        // Coach timer only animates visual cues and plays optional breath/voice callouts.
         if (settingsRef.current.breathCueEnabled) {
           audioEngine.playBreathCue();
         }
-
-        if (activeMode === 'heavybag') {
-          sceneRef.current?.strikeHeavyBag(1.05, step % 2 === 0 ? 0.35 : -0.35);
-          audioEngine.playBagThud();
-          setHeavyBagHud((h) => ({ ...h, strikes: h.strikes + 1 }));
-        } else {
-          audioEngine.playWhoosh();
+        if (activeMode === 'heavybag' && !cameraActiveRef.current) {
+          sceneRef.current?.strikeHeavyBag(0.65, step % 2 === 0 ? 0.28 : -0.28);
         }
 
         step++;
@@ -2743,11 +2732,7 @@ export function App() {
                     true
                   );
                 }
-                window.setTimeout(() => {
-                  if (cancelled) return;
-                  sceneRef.current?.triggerMittHit(cSide);
-                  audioEngine.playMittPop();
-                }, 720);
+                // Mitt stays positioned silently for the counter window without fake timer pop sounds
               }
             }
           }
@@ -3314,17 +3299,6 @@ export function App() {
       }
 
       const strikeWindow = Math.max(950, Math.round(1450 / s.tempoSpeed));
-      if (!cameraActiveRef.current) {
-        // Hands-free rhythm: animate cobra bag snapping cleanly
-        t1 = window.setTimeout(() => {
-          if (cancelled) return;
-          sceneRef.current?.strikeCobraBag(1.15, Math.random() > 0.5 ? 0.55 : -0.55);
-          audioEngine.playCobraSnap();
-          recordPunchMetric('jab');
-          setCobraHud((prev) => ({ ...prev, hits: prev.hits + 1 }));
-          setLiveStats((prev) => ({ ...prev, strikes: prev.strikes + 1 }));
-        }, Math.round(strikeWindow * 0.45));
-      }
 
       t2 = window.setTimeout(() => {
         if (cancelled) return;
@@ -3332,7 +3306,6 @@ export function App() {
         cobraPhaseRef.current = 'rebound';
         sceneRef.current?.strikeCobraBag(1.35, 0);
         sceneRef.current?.setCobraReboundWarning(true);
-        audioEngine.playCobraSnap();
         setCobraHud((prev) => ({ ...prev, phase: 'rebound' }));
         setActiveCueTitle(
           curS.lang === 'ar' ? 'ارتداد الكوبرا — انزلق أو انخفض!' : 'Cobra Rebound — SLIP / DUCK!'
@@ -3425,21 +3398,6 @@ export function App() {
       }
 
       const strikeWindow = Math.max(820, Math.round((1350 * scale) / s.tempoSpeed));
-      if (!cameraActiveRef.current) {
-        t1 = window.setTimeout(() => {
-          if (cancelled) return;
-          const lateral = Math.random() > 0.5 ? 0.65 : -0.65;
-          sceneRef.current?.strikeDoubleEndBag(1.12, lateral, 0.15);
-          audioEngine.playCobraSnap();
-          recordPunchMetric('jab');
-          setDoubleEndHud((prev) => ({
-            ...prev,
-            hits: prev.hits + 1,
-            cleanSnaps: prev.cleanSnaps + 1,
-          }));
-          setLiveStats((prev) => ({ ...prev, strikes: prev.strikes + 1 }));
-        }, Math.round(strikeWindow * 0.42));
-      }
 
       t2 = window.setTimeout(() => {
         if (cancelled) return;
@@ -3448,7 +3406,6 @@ export function App() {
         doubleEndPhaseRef.current = 'rebound';
         sceneRef.current?.strikeDoubleEndBag(1.28, (Math.random() - 0.5) * 1.1, 0.1);
         sceneRef.current?.setDoubleEndReboundCue(true);
-        audioEngine.playCobraSnap();
         setDoubleEndHud((prev) => ({ ...prev, phase: 'rebound' }));
         setActiveCueTitle(
           curS.lang === 'ar' ? 'ارتداد الحبلين — تملّص سريع!' : 'Dual-Cord Rebound — SLIP!'
