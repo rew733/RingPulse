@@ -271,6 +271,13 @@ if (fs.existsSync(androidResDir) && fs.existsSync(iconSrcDir)) {
     for (const [srcName, dstName] of mappings) {
       const srcFile = path.join(iconSrcDir, srcName);
       if (fs.existsSync(srcFile)) {
+        const baseName = dstName.replace(/\.png$/i, '');
+        for (const ext of ['.webp', '.jpg', '.jpeg']) {
+          const conflicting = path.join(targetDir, `${baseName}${ext}`);
+          if (fs.existsSync(conflicting)) {
+            fs.unlinkSync(conflicting);
+          }
+        }
         fs.copyFileSync(srcFile, path.join(targetDir, dstName));
       }
     }
@@ -290,14 +297,31 @@ if (fs.existsSync(androidResDir) && fs.existsSync(iconSrcDir)) {
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher.xml'), adaptiveIconXml, 'utf8');
   fs.writeFileSync(path.join(anydpiDir, 'ic_launcher_round.xml'), adaptiveIconXml, 'utf8');
 
-  // 4) Configure jet-black launch splash background with centered boxing gloves icon
+  // 4) Remove Capacitor's default splash.png across ALL drawable* directories to prevent
+  //    Gradle ":app:mergeDebugResources Duplicate resources" conflicts with drawable/splash.xml
+  //    and prevent density-specific default splash.png files from overriding our dark splash.
+  for (const entry of fs.readdirSync(androidResDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name !== 'drawable' && !entry.name.startsWith('drawable-')) continue;
+    const dirPath = path.join(androidResDir, entry.name);
+    for (const file of fs.readdirSync(dirPath)) {
+      if (/^splash(\.9)?\.(png|webp|jpe?g|xml)$/i.test(file)) {
+        fs.unlinkSync(path.join(dirPath, file));
+      }
+    }
+  }
+
+  // 5) Configure jet-black launch splash background with centered boxing gloves icon
   const drawableDir = path.join(androidResDir, 'drawable');
   fs.mkdirSync(drawableDir, { recursive: true });
   const splashPngSrc = path.join(iconSrcDir, 'ic_launcher_xxxhdpi.png');
-  if (fs.existsSync(splashPngSrc)) {
+  const hasSplashLogo = fs.existsSync(splashPngSrc);
+  if (hasSplashLogo) {
     fs.copyFileSync(splashPngSrc, path.join(drawableDir, 'ringpulse_splash_logo.png'));
   }
-  const splashDrawableXml = `<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n    <item android:drawable="@color/ic_launcher_background" />\n    <item android:width="144dp" android:height="144dp" android:gravity="center">\n        <bitmap android:src="@drawable/ringpulse_splash_logo" android:gravity="fill" />\n    </item>\n</layer-list>\n`;
+  const splashDrawableXml = hasSplashLogo
+    ? `<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n    <item android:drawable="@color/ic_launcher_background" />\n    <item android:width="144dp" android:height="144dp" android:gravity="center">\n        <bitmap android:src="@drawable/ringpulse_splash_logo" android:gravity="fill" />\n    </item>\n</layer-list>\n`
+    : `<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android">\n    <item android:drawable="@color/ic_launcher_background" />\n</layer-list>\n`;
   fs.writeFileSync(path.join(drawableDir, 'splash.xml'), splashDrawableXml, 'utf8');
 
   const stylesPath = path.join(valuesDir, 'styles.xml');
