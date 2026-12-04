@@ -96,30 +96,14 @@ interface Point3D {
 interface ArmPunchTrack {
   armed: boolean;
   disarmedAt: number;
-  smoothReach: number;
-  smoothElbow: number;
-  smoothFaceRatio: number;
-  minReach: number;
-  minElbow: number;
-  minFaceRatio: number;
-  extStreak: number;
   lastPunchAt: number;
-  initialized: boolean;
 }
 
 function createArmTrack(): ArmPunchTrack {
   return {
     armed: true,
     disarmedAt: 0,
-    smoothReach: 0.52,
-    smoothElbow: 70,
-    smoothFaceRatio: 0.38,
-    minReach: 0.52,
-    minElbow: 70,
-    minFaceRatio: 0.38,
-    extStreak: 0,
     lastPunchAt: 0,
-    initialized: false,
   };
 }
 
@@ -146,17 +130,28 @@ function armReachMetrics3D(
   s: Point3D,
   e: Point3D,
   w: Point3D
-): { reachRatio: number; elbowDeg: number; wristToFaceRatio: number } {
+): {
+  reachRatio: number;
+  elbowDeg: number;
+  wristToFaceRatio: number;
+  fwdPastNose: number;
+  fromNoseX: number;
+  fromNoseY: number;
+  fromNoseZ: number;
+} {
   const upperArm = dist3D(s, e);
   const forearm = dist3D(e, w);
-  const totalArm = upperArm + forearm;
-  if (totalArm < 0.01) {
-    return { reachRatio: 0.5, elbowDeg: 75, wristToFaceRatio: 0.35 };
-  }
+  const totalArm = Math.max(0.08, upperArm + forearm);
+  const invArm = 1 / totalArm;
   return {
-    reachRatio: Math.min(1, dist3D(s, w) / totalArm),
+    reachRatio: Math.min(1, dist3D(s, w) * invArm),
     elbowDeg: elbowAngle3DDeg(s, e, w),
-    wristToFaceRatio: dist3D(w, nose) / totalArm,
+    wristToFaceRatio: dist3D(w, nose) * invArm,
+    // Positive when fist moves forward in front of the nose toward camera/opponent
+    fwdPastNose: (nose.z - w.z) * invArm,
+    fromNoseX: (w.x - nose.x) * invArm,
+    fromNoseY: (w.y - nose.y) * invArm,
+    fromNoseZ: (w.z - nose.z) * invArm,
   };
 }
 
@@ -225,12 +220,24 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     relRx: number;
     relRy: number;
     relRz: number;
+    lExt2D: number;
+    rExt2D: number;
+    lFaceDist2D: number;
+    rFaceDist2D: number;
     lReach: number;
     rReach: number;
     lElbowDeg: number;
     rElbowDeg: number;
     lFaceRatio: number;
     rFaceRatio: number;
+    lFwd: number;
+    rFwd: number;
+    lFnX: number;
+    lFnY: number;
+    lFnZ: number;
+    rFnX: number;
+    rFnY: number;
+    rFnZ: number;
     noseX: number;
     noseY: number;
   } | null>(null);
@@ -540,8 +547,6 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
             if (!shouldersVisible) {
               prevPoseRef.current = null;
-              armTracksRef.current.left.extStreak = 0;
-              armTracksRef.current.right.extStreak = 0;
               setState((prevState) =>
                 prevState.framingMode !== 'searching'
                   ? { ...prevState, engine: 'mediapipe', framingMode: 'searching' }
@@ -667,39 +672,10 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             const lMetrics = armReachMetrics3D(nose3D, lShoulder3D, lElbow3D, lWrist3D);
             const rMetrics = armReachMetrics3D(nose3D, rShoulder3D, rElbow3D, rWrist3D);
 
-            // Smooth arm extension metrics slightly (alpha 0.65) to kill 1-frame face-occlusion jitter
             const lTrack = armTracksRef.current.left;
             const rTrack = armTracksRef.current.right;
-            const smoothAlpha = 0.65;
-            if (!lTrack.initialized) {
-              lTrack.smoothReach = lMetrics.reachRatio;
-              lTrack.smoothElbow = lMetrics.elbowDeg;
-              lTrack.smoothFaceRatio = lMetrics.wristToFaceRatio;
-              lTrack.minReach = lMetrics.reachRatio;
-              lTrack.minElbow = lMetrics.elbowDeg;
-              lTrack.minFaceRatio = lMetrics.wristToFaceRatio;
-              lTrack.initialized = true;
-            } else {
-              lTrack.smoothReach += (lMetrics.reachRatio - lTrack.smoothReach) * smoothAlpha;
-              lTrack.smoothElbow += (lMetrics.elbowDeg - lTrack.smoothElbow) * smoothAlpha;
-              lTrack.smoothFaceRatio += (lMetrics.wristToFaceRatio - lTrack.smoothFaceRatio) * smoothAlpha;
-            }
 
-            if (!rTrack.initialized) {
-              rTrack.smoothReach = rMetrics.reachRatio;
-              rTrack.smoothElbow = rMetrics.elbowDeg;
-              rTrack.smoothFaceRatio = rMetrics.wristToFaceRatio;
-              rTrack.minReach = rMetrics.reachRatio;
-              rTrack.minElbow = rMetrics.elbowDeg;
-              rTrack.minFaceRatio = rMetrics.wristToFaceRatio;
-              rTrack.initialized = true;
-            } else {
-              rTrack.smoothReach += (rMetrics.reachRatio - rTrack.smoothReach) * smoothAlpha;
-              rTrack.smoothElbow += (rMetrics.elbowDeg - rTrack.smoothElbow) * smoothAlpha;
-              rTrack.smoothFaceRatio += (rMetrics.wristToFaceRatio - rTrack.smoothFaceRatio) * smoothAlpha;
-            }
-
-            // Shoulder-relative screen vectors (used for punch class: straight / hook / uppercut)
+            // Shoulder-relative screen vectors + 2D distances (works even when MediaPipe Z foreshortens!)
             const invSpan = 1 / Math.max(0.12, fSpan);
             const curPose = {
               relLx: ((1 - lWrist.x) - (1 - lShoulder.x)) * invSpan,
@@ -708,26 +684,35 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
               relRx: ((1 - rWrist.x) - (1 - rShoulder.x)) * invSpan,
               relRy: (rWrist.y - rShoulder.y) * invSpan,
               relRz: (rWrist.z - rShoulder.z) * invSpan,
-              lReach: lTrack.smoothReach,
-              rReach: rTrack.smoothReach,
-              lElbowDeg: lTrack.smoothElbow,
-              rElbowDeg: rTrack.smoothElbow,
-              lFaceRatio: lTrack.smoothFaceRatio,
-              rFaceRatio: rTrack.smoothFaceRatio,
+              lExt2D: Math.hypot(lWrist.x - lShoulder.x, lWrist.y - lShoulder.y) * invSpan,
+              rExt2D: Math.hypot(rWrist.x - rShoulder.x, rWrist.y - rShoulder.y) * invSpan,
+              lFaceDist2D: Math.hypot(lWrist.x - nose.x, lWrist.y - nose.y) * invSpan,
+              rFaceDist2D: Math.hypot(rWrist.x - nose.x, rWrist.y - nose.y) * invSpan,
+              lReach: lMetrics.reachRatio,
+              rReach: rMetrics.reachRatio,
+              lElbowDeg: lMetrics.elbowDeg,
+              rElbowDeg: rMetrics.elbowDeg,
+              lFaceRatio: lMetrics.wristToFaceRatio,
+              rFaceRatio: rMetrics.wristToFaceRatio,
+              lFwd: lMetrics.fwdPastNose,
+              rFwd: rMetrics.fwdPastNose,
+              lFnX: lMetrics.fromNoseX,
+              lFnY: lMetrics.fromNoseY,
+              lFnZ: lMetrics.fromNoseZ,
+              rFnX: rMetrics.fromNoseX,
+              rFnY: rMetrics.fromNoseY,
+              rFnZ: rMetrics.fromNoseZ,
               noseX: fx,
               noseY: fy,
             };
 
-            const wristVisGate = isUpperBodyMode ? 0.4 : 0.52;
-            const elbowVisGate = 0.35;
+            // Note: Do NOT gate on elbow visibility — straight punches directly toward the camera
+            // naturally occlude the elbow behind the fist at peak extension!
+            const wristVisGate = isUpperBodyMode ? 0.34 : 0.44;
             const lVisible =
-              (lWrist.visibility ?? 0.8) >= wristVisGate &&
-              (lElbow.visibility ?? 0.8) >= elbowVisGate &&
-              (lShoulder.visibility ?? 0.8) >= 0.45;
+              (lWrist.visibility ?? 0.8) >= wristVisGate && (lShoulder.visibility ?? 0.8) >= 0.4;
             const rVisible =
-              (rWrist.visibility ?? 0.8) >= wristVisGate &&
-              (rElbow.visibility ?? 0.8) >= elbowVisGate &&
-              (rShoulder.visibility ?? 0.8) >= 0.45;
+              (rWrist.visibility ?? 0.8) >= wristVisGate && (rShoulder.visibility ?? 0.8) >= 0.4;
 
             let impulseSide: 'left' | 'right' | null = null;
             let detectedType: PunchClass | null = null;
@@ -744,12 +729,23 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
               const rRelDz = curPose.relRz - p.relRz;
 
               const noseVel = Math.hypot(curPose.noseX - p.noseX, curPose.noseY - p.noseY) * invSpan;
-              const headMovingFast = noseVel > 0.14;
+              const headMovingFast = noseVel > 0.16;
 
-              const zWeight = isUpperBodyMode ? 1.05 : 0.85;
+              const zWeight = isUpperBodyMode ? 1.15 : 0.9;
               const lRelSpeed = Math.hypot(lRelDx, lRelDy) + Math.max(0, -lRelDz) * zWeight;
               const rRelSpeed = Math.hypot(rRelDx, rRelDy) + Math.max(0, -rRelDz) * zWeight;
-              motionEnergy = Math.min(1, (lRelSpeed + rRelSpeed) * 0.5);
+              motionEnergy = Math.min(1, (lRelSpeed + rRelSpeed) * 0.55);
+
+              const lFromNoseVel = Math.hypot(
+                curPose.lFnX - p.lFnX,
+                curPose.lFnY - p.lFnY,
+                curPose.lFnZ - p.lFnZ
+              );
+              const rFromNoseVel = Math.hypot(
+                curPose.rFnX - p.rFnX,
+                curPose.rFnY - p.rFnY,
+                curPose.rFnZ - p.rFnZ
+              );
 
               const evaluateArmPunch = (
                 track: ArmPunchTrack,
@@ -760,107 +756,75 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
                 prevElbow: number,
                 curFaceRatio: number,
                 prevFaceRatio: number,
+                curFwd: number,
+                prevFwd: number,
+                curExt2D: number,
+                prevExt2D: number,
+                curFaceDist2D: number,
+                prevFaceDist2D: number,
+                fromNoseVel: number,
                 relDx: number,
                 relDy: number,
                 relSpeed: number,
                 curRelLy: number
               ): boolean => {
-                if (!visible) {
-                  track.extStreak = 0;
-                  return false;
-                }
+                if (!visible) return false;
 
                 const deltaReach = curReach - prevReach;
                 const deltaElbow = curElbow - prevElbow;
                 const deltaFaceRatio = curFaceRatio - prevFaceRatio;
+                const deltaFaceDist2D = curFaceDist2D - prevFaceDist2D;
+                const deltaFwd = curFwd - prevFwd;
+                const deltaExt2D = curExt2D - prevExt2D;
 
-                // Re-arm once the hand retracts back toward guard/chamber
-                if (curReach < 0.72 || curElbow < 114 || curFaceRatio < 0.54) {
+                // Re-arm quickly when the fist retracts even slightly or after brief cooldown (allows fast 1-1 double jabs!)
+                if (
+                  curReach < 0.68 ||
+                  curElbow < 105 ||
+                  curFaceRatio < 0.46 ||
+                  deltaFaceRatio < -0.025 ||
+                  (!track.armed && now - track.disarmedAt > 340)
+                ) {
                   track.armed = true;
-                  // Keep chamber baseline fresh so gradual posture drift doesn't create fake gains
-                  track.minReach = Math.min(curReach, track.minReach + 0.01);
-                  track.minElbow = Math.min(curElbow, track.minElbow + 0.8);
-                  track.minFaceRatio = Math.min(curFaceRatio, track.minFaceRatio + 0.01);
-                } else if (!track.armed && now - track.disarmedAt > 1200 && curReach < 0.78) {
-                  track.armed = true;
-                  track.minReach = curReach;
-                  track.minElbow = curElbow;
-                  track.minFaceRatio = curFaceRatio;
                 }
 
-                // Update consecutive outward-extension streak (blocks 1-frame occlusion glitches!)
-                const activelyExtending =
-                  (deltaReach > 0.025 || deltaElbow > 6) &&
-                  deltaFaceRatio > 0.018 &&
-                  curReach >= 0.70 &&
-                  curElbow >= 106;
-                if (activelyExtending) {
-                  track.extStreak = Math.min(6, track.extStreak + 1);
-                } else if (deltaReach < -0.015 || curReach < 0.68 || curFaceRatio < 0.52) {
-                  track.extStreak = 0;
-                }
+                // 1) HARD HIGH-GUARD LOCKOUT:
+                // When hands are protecting the face (close to nose, folded arm, not thrust forward),
+                // moving the head/face can NEVER count as a punch!
+                const inHighGuard =
+                  curFaceRatio < 0.44 && curReach < 0.70 && curElbow < 105 && curFwd < 0.24;
+                if (inHighGuard) return false;
 
-                // HARD GUARD-POCKET REJECTION:
-                // Never count a punch if the hand is still folded or near the face (High Guard!)
-                const minRequiredReach = headMovingFast ? 0.84 : 0.78;
-                const minRequiredElbow = headMovingFast ? 132 : 120;
-                const minRequiredFaceRatio = headMovingFast ? 0.68 : 0.60;
+                // 2) FIST MUST ACTIVELY LEAVE THE FACE:
+                // When slipping/bobbing in high guard, hands move WITH the face (deltaFace ≈ 0, fromNoseVel ≈ 0).
+                // A real punch ALWAYS drives the fist away from the face!
+                const leavingFace =
+                  (deltaFaceRatio > 0.032 || deltaFaceDist2D > 0.065 || deltaFwd > 0.065) &&
+                  (curFaceRatio >= 0.44 || curFwd >= 0.24 || curFaceDist2D >= 0.72);
+                if (!leavingFace) return false;
 
-                // Allow slightly bent elbow (~112°) ONLY for genuine wide hooks/uppercuts clearly away from face
-                const isWideHookOrUppercut =
-                  !headMovingFast &&
-                  curReach >= 0.75 &&
-                  curElbow >= 112 &&
-                  curFaceRatio >= 0.63 &&
-                  (Math.abs(relDx) > 0.24 || relDy < -0.22);
+                // 3) ARM MUST ACTUALLY EXTEND OUTWARD (any clear extension path: 3D reach, elbow open, 2D reach, or forward Z punch!)
+                const extendedPosture =
+                  curReach >= 0.70 || curElbow >= 110 || curExt2D >= 0.78 || curFwd >= 0.25;
+                const extendingMotion =
+                  deltaReach > 0.035 ||
+                  deltaElbow > 10 ||
+                  deltaExt2D > 0.08 ||
+                  deltaFwd > 0.075;
+                if (!extendedPosture || !extendingMotion) return false;
 
-                const armTrulyExtended =
-                  (curReach >= minRequiredReach &&
-                    curElbow >= minRequiredElbow &&
-                    curFaceRatio >= minRequiredFaceRatio) ||
-                  isWideHookOrUppercut;
-
-                if (!armTrulyExtended) return false;
-
-                // Reject relaxed arms simply dropping downward to the waist
-                const droppingToWaist = curRelLy > 0.56 && relDy > 0.06 && Math.abs(relDx) < 0.16;
+                // 4) Reject relaxed arms simply dropping straight down toward the waist
+                const droppingToWaist =
+                  curRelLy > 0.58 && relDy > 0.06 && curFwd < 0.18 && Math.abs(relDx) < 0.16;
                 if (droppingToWaist) return false;
 
-                // Must start from a chambered/guard posture and travel a real extension stroke
-                const reachGain = curReach - track.minReach;
-                const elbowGain = curElbow - track.minElbow;
-                const faceGain = curFaceRatio - track.minFaceRatio;
+                // 5) Genuine fist velocity relative to the face (protects against rapid high-guard head slips)
+                const minFromNoseVel = headMovingFast ? 0.145 : 0.095;
+                const minRelSpeed = headMovingFast ? 0.34 : 0.24;
+                if (fromNoseVel < minFromNoseVel || relSpeed < minRelSpeed) return false;
 
-                const realStrokeFromChamber =
-                  track.armed &&
-                  reachGain >= (headMovingFast ? 0.18 : 0.14) &&
-                  elbowGain >= (headMovingFast ? 28 : 22) &&
-                  faceGain >= (headMovingFast ? 0.18 : 0.14);
-
-                if (!realStrokeFromChamber) return false;
-
-                // Must be actively moving outward & separating from face (NOT moving with the face!)
-                const outwardSnap =
-                  (deltaReach > 0.032 || deltaElbow > 9) &&
-                  deltaFaceRatio > (headMovingFast ? 0.048 : 0.028) &&
-                  relSpeed > (headMovingFast ? 0.44 : 0.34);
-
-                if (!outwardSnap) return false;
-
-                // Require 2-frame extension confirmation, or unmistakable full-extension straight snap
-                // when head is steady (handles fast punches on lower-FPS phones)
-                const fullSnapSingleFrame =
-                  !headMovingFast &&
-                  curReach >= 0.87 &&
-                  curElbow >= 142 &&
-                  curFaceRatio >= 0.72 &&
-                  reachGain >= 0.20 &&
-                  elbowGain >= 32 &&
-                  faceGain >= 0.20;
-
-                if (track.extStreak < 2 && !fullSnapSingleFrame) return false;
-
-                return now - track.lastPunchAt > 440;
+                if (!track.armed) return false;
+                return now - track.lastPunchAt > 340;
               };
 
               const lQualified = evaluateArmPunch(
@@ -872,6 +836,13 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
                 p.lElbowDeg,
                 curPose.lFaceRatio,
                 p.lFaceRatio,
+                curPose.lFwd,
+                p.lFwd,
+                curPose.lExt2D,
+                p.lExt2D,
+                curPose.lFaceDist2D,
+                p.lFaceDist2D,
+                lFromNoseVel,
                 lRelDx,
                 lRelDy,
                 lRelSpeed,
@@ -887,20 +858,27 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
                 p.rElbowDeg,
                 curPose.rFaceRatio,
                 p.rFaceRatio,
+                curPose.rFwd,
+                p.rFwd,
+                curPose.rExt2D,
+                p.rExt2D,
+                curPose.rFaceDist2D,
+                p.rFaceDist2D,
+                rFromNoseVel,
                 rRelDx,
                 rRelDy,
                 rRelSpeed,
                 curPose.relRy
               );
 
-              // Snappy alternating 1-2 combos (240ms across opposite hands), stricter same-hand gate
+              // Snappy alternating 1-2-3 combos (190ms across opposite hands), 340ms same-hand
               const minGlobalGap = (side: 'left' | 'right') =>
-                lastImpulseSideRef.current === side ? 440 : 240;
+                lastImpulseSideRef.current === side ? 340 : 190;
 
               if (
                 lQualified &&
                 now - lastImpulseRef.current > minGlobalGap('left') &&
-                (!rQualified || lRelSpeed >= rRelSpeed * 1.08)
+                (!rQualified || lRelSpeed >= rRelSpeed * 1.05)
               ) {
                 impulseSide = 'left';
                 detectedType = classifyPunch(lRelDx, lRelDy, lRelDz, lWrist.y, lElbow.y);
@@ -909,12 +887,11 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
                 lTrack.lastPunchAt = now;
                 lTrack.armed = false;
                 lTrack.disarmedAt = now;
-                lTrack.extStreak = 0;
                 optionsRef.current.onPunchImpulse?.('left', detectedType, lRelSpeed);
               } else if (
                 rQualified &&
                 now - lastImpulseRef.current > minGlobalGap('right') &&
-                (!lQualified || rRelSpeed > lRelSpeed * 1.08)
+                (!lQualified || rRelSpeed > lRelSpeed * 1.05)
               ) {
                 impulseSide = 'right';
                 detectedType = classifyPunch(rRelDx, rRelDy, rRelDz, rWrist.y, rElbow.y);
@@ -923,7 +900,6 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
                 rTrack.lastPunchAt = now;
                 rTrack.armed = false;
                 rTrack.disarmedAt = now;
-                rTrack.extStreak = 0;
                 optionsRef.current.onPunchImpulse?.('right', detectedType, rRelSpeed);
               }
             }

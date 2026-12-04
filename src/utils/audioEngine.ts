@@ -507,6 +507,47 @@ class BoxingAudioEngine {
     });
   }
 
+  /**
+   * Soft, realistic boxing-glove impact against opponent/target when the user lands a punch.
+   * Designed to be crisp, warm, and gentle so rapid combos sound authentic without harsh noise.
+   */
+  public playSoftPunchImpact(heavy = false) {
+    if (!this.shouldPlayEffect('soft_impact', 135)) return;
+    this.vibrate(heavy ? 22 : 14);
+    this.runWithAudio((ctx, now) => {
+      // Warm muffled low-mid body thump
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(heavy ? 148 : 132, now);
+      osc.frequency.exponentialRampToValueAtTime(heavy ? 44 : 52, now + 0.085);
+      gain.gain.setValueAtTime(heavy ? 0.24 : 0.17, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+
+      // Soft padded leather contact transient
+      if (this.noiseBuffer) {
+        const noise = ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(heavy ? 880 : 1020, now);
+        filter.Q.setValueAtTime(1.5, now);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(heavy ? 0.15 : 0.11, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(ctx.destination);
+        noise.start(now);
+        noise.stop(now + 0.048);
+      }
+    });
+  }
+
   public playWhoosh() {
     if (!this.shouldPlayEffect('whoosh', 340)) return;
     this.runWithAudio((ctx, now) => {

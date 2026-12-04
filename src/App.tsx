@@ -1029,7 +1029,8 @@ export function App() {
       if (mode === 'slipbag') {
         const bagSide = sceneRef.current?.getSlipBagSide() ?? 'center';
         sceneRef.current?.strikeSlipBag(1.0);
-        audioEngine.playMittPop();
+        const isPower = move === 'cross' || move === 'rear_hook' || move === 'lead_hook' || move === 'rear_uppercut';
+        audioEngine.playSoftPunchImpact(isPower);
         setSlipBagHud((prev) => ({
           ...prev,
           counters: prev.counters + 1,
@@ -1235,10 +1236,17 @@ export function App() {
         const evalRes = evaluatePlayerInitiativeStrike(mem, move, sp.phase, now);
         const judges = computeTenPointScore(mem);
 
+        const isPowerShot =
+          move === 'cross' ||
+          move === 'rear_hook' ||
+          move === 'lead_hook' ||
+          move === 'rear_uppercut' ||
+          move === 'body_right';
+
         if (evalRes.outcome === 'opp_blocked') {
           sp.phase = 'opp_block';
           sceneRef.current?.setSparringAction('block');
-          audioEngine.playBagThud();
+          audioEngine.playSoftPunchImpact(false);
           setSparringHud((prev) => ({
             ...prev,
             opponentHp: Math.max(5, prev.opponentHp - evalRes.damage),
@@ -1285,14 +1293,10 @@ export function App() {
             }
           }
 
-          if (source !== 'camera') {
-            audioEngine.playMittPop();
-            if (evalRes.outcome === 'stun_hit' || evalRes.outcome === 'counter_hit') {
-              audioEngine.playSuccessChime();
-            }
-          } else {
-            // Subtle crisp hit feedback for camera punches (no loud chime/voice spam!)
-            audioEngine.playMittPop();
+          // Soft realistic glove impact sound when user's punch lands on the opponent
+          audioEngine.playSoftPunchImpact(isPowerShot || isStun);
+          if (source !== 'camera' && (evalRes.outcome === 'stun_hit' || evalRes.outcome === 'counter_hit')) {
+            audioEngine.playSuccessChime();
           }
           if (evalRes.outcome === 'stun_hit' && s.voiceCoachEnabled && source !== 'camera') {
             audioEngine.speak('هزّيت الخصم! واصل الكومبو!', 'He is rocked! Pour it on!', s.voiceCoachLang, true);
@@ -1323,8 +1327,16 @@ export function App() {
         return;
       }
 
-      if (source !== 'camera') {
-        audioEngine.playWhoosh();
+      const isPowerMove =
+        move === 'cross' ||
+        move === 'rear_hook' ||
+        move === 'lead_hook' ||
+        move === 'rear_uppercut' ||
+        move === 'body_right';
+      if (source === 'camera') {
+        audioEngine.playSoftPunchImpact(isPowerMove);
+      } else {
+        audioEngine.playSoftPunchImpact(isPowerMove);
         if (s.voiceCoachEnabled) {
           audioEngine.speakMove(move, s.voiceCoachLang);
         }
@@ -1832,35 +1844,15 @@ export function App() {
     const mount = canvasMountRef.current;
     if (!mount) return;
 
-    const engine = new BoxingSceneEngine(mount, {
-      onInteractiveHit: (tag) => {
-        if (tag === 'heavy_bag') {
-          handleStrikeAction('cross');
-        } else if (tag === 'cobra_bag') {
-          handleStrikeAction('jab');
-        } else if (tag === 'double_end_bag') {
-          const nextSide = doubleEndLastSideRef.current === 'left' ? 'right' : 'left';
-          doubleEndLastSideRef.current = nextSide;
-          handleStrikeAction(nextSide === 'left' ? 'jab' : 'cross', nextSide);
-        } else if (tag === 'speed_bag') {
-          const nextSide = speedBagLastSideRef.current === 'left' ? 'right' : 'left';
-          handleStrikeAction(nextSide === 'left' ? 'jab' : 'cross', nextSide);
-        } else if (tag === 'slip_bag') {
-          handleStrikeAction('cross', 'right');
-        } else if (tag === 'mitt_left') {
-          handleStrikeAction('jab', 'left');
-        } else if (tag === 'mitt_right') {
-          handleStrikeAction('cross', 'right');
-        }
-      },
-    });
+    // Real-world training: touching/tapping the 3D screen must NEVER count as a punch!
+    const engine = new BoxingSceneEngine(mount, {});
     sceneRef.current = engine;
 
     return () => {
       engine.dispose();
       sceneRef.current = null;
     };
-  }, [handleStrikeAction]);
+  }, []);
 
   // Sync Three.js settings & pause WebGL whenever hidden/Audio-Only/Video-Fighter-active (ZERO LAG!)
   useEffect(() => {
