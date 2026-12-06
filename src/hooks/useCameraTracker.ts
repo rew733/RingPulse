@@ -32,9 +32,28 @@ type VideoWithRVFC = HTMLVideoElement & {
 
 const SENSITIVITY_STORAGE_KEY = 'ringpulse_cam_sensitivity_v1';
 
-const MP_LITE_MODEL_URL =
+const MP_CDN_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
-const MP_WASM_ROOT = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
+const MP_CDN_WASM_ROOT = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
+
+function getLocalMediaPipePaths() {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null'
+      ? window.location.origin
+      : '';
+  return {
+    wasmRoot: `${origin}/mediapipe/wasm`,
+    modelUrl: `${origin}/mediapipe/pose_landmarker_lite.task`,
+  };
+}
+
+function isAndroidWebViewEnv(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const win = window as unknown as { Capacitor?: unknown; AndroidTTS?: unknown };
+  return Boolean(
+    win.Capacitor || win.AndroidTTS || /\bwv\b|Capacitor/i.test(navigator.userAgent)
+  );
+}
 
 const SENSITIVITY_PRESETS: Record<
   CameraSensitivity,
@@ -101,23 +120,42 @@ async function getMediaPipeLite(): Promise<PoseLandmarkerInstance | null> {
   landmarkerPromise = (async () => {
     try {
       const vision = await import('@mediapipe/tasks-vision');
-      const fileset = await vision.FilesetResolver.forVisionTasks(MP_WASM_ROOT);
+      const local = getLocalMediaPipePaths();
+      // Load local bundled offline assets first (instant in APK + web), fallback to CDN if unavailable
+      const sources = [
+        { wasmRoot: local.wasmRoot, modelUrl: local.modelUrl },
+        { wasmRoot: MP_CDN_WASM_ROOT, modelUrl: MP_CDN_MODEL_URL },
+      ];
+      // Android WebView GPU delegate often stalls or conflicts with Three.js WebGL; prefer XNNPACK CPU first
+      const delegates: Array<'CPU' | 'GPU'> = isAndroidWebViewEnv()
+        ? ['CPU', 'GPU']
+        : ['GPU', 'CPU'];
+
       let inst: PoseLandmarkerInstance | null = null;
-      for (const delegate of ['GPU', 'CPU'] as const) {
+      for (const src of sources) {
         try {
-          inst = (await vision.PoseLandmarker.createFromOptions(fileset, {
-            baseOptions: { modelAssetPath: MP_LITE_MODEL_URL, delegate },
-            runningMode: 'VIDEO',
-            numPoses: 1,
-            minPoseDetectionConfidence: 0.42,
-            minPosePresenceConfidence: 0.42,
-            minTrackingConfidence: 0.42,
-          })) as unknown as PoseLandmarkerInstance;
-          break;
+          const fileset = await vision.FilesetResolver.forVisionTasks(src.wasmRoot);
+          for (const delegate of delegates) {
+            try {
+              inst = (await vision.PoseLandmarker.createFromOptions(fileset, {
+                baseOptions: { modelAssetPath: src.modelUrl, delegate },
+                runningMode: 'VIDEO',
+                numPoses: 1,
+                minPoseDetectionConfidence: 0.42,
+                minPosePresenceConfidence: 0.42,
+                minTrackingConfidence: 0.42,
+              })) as unknown as PoseLandmarkerInstance;
+              break;
+            } catch {
+              inst = null;
+            }
+          }
+          if (inst) break;
         } catch {
           inst = null;
         }
       }
+
       sharedLandmarker = inst;
       if (!inst) landmarkerPromise = null;
       return inst;
@@ -203,8 +241,8 @@ interface ArmTrack {
   ready: boolean;
   restReach: number;
   restFwdZ: number;
-  prevFnX: number;
-  prevFnY: number;
+  prevFaceDist: number;
+  prevReach: number;
   prevRelX: number;
   prevRelY: number;
   prevFwdZ: number;
@@ -217,8 +255,8 @@ function createArmTrack(): ArmTrack {
     ready: true,
     restReach: 0.45,
     restFwdZ: 0.05,
-    prevFnX: 0,
-    prevFnY: 0,
+    prevFaceDist: 0,
+    prevReach: 0.45,
     prevRelX: 0,
     prevRelY: 0,
     prevFwdZ: 0,
@@ -258,6 +296,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     baseSpan: 0.28,
     calibFrames: 0,
     lastZone: 'center' as 'center' | 'left' | 'right' | 'duck' | 'pull',
+    lastHeadZoneChangeAt: 0,
     guardLowSince: 0,
     lastGuardAlert: 0,
     lastGlobalPunchAt: 0,
@@ -317,6 +356,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       baseSpan: 0.28,
       calibFrames: 0,
       lastZone: 'center',
+      lastHeadZoneChangeAt: 0,
       guardLowSince: 0,
       lastGuardAlert: 0,
       lastGlobalPunchAt: 0,
@@ -688,16 +728,22 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
       if (zone !== tr.lastZone) {
         tr.lastZone = zone;
+        if (zone !== 'center') {
+          tr.lastHeadZoneChangeAt = now;
+        }
         optionsRef.current.onHeadZoneChange?.(zone);
       }
 
       // 2. Guard status
       const shoulderY = (lShoulder.y + rShoulder.y) * 0.5;
       const guardBand = Math.max(0.13, tr.smoothSpan * 0.5);
-      const lVis = (lWrist.visibility ?? 0) >= 0.25;
-      const rVis = (rWrist.visibility ?? 0) >= 0.25;
+      const inFrameLoose = (p: Landmark3D) =>
+        p.x >= -0.05 && p.x <= 1.05 && p.y >= -0.05 && p.y <= 1.05;
+      const lVis = (lWrist.visibility ?? 0) >= 0.25 && inFrameLoose(lWrist);
+      const rVis = (rWrist.visibility ?? 0) >= 0.25 && inFrameLoose(rWrist);
       const wristsUp =
-        (lVis && lWrist.y < shoulderY + guardBand) || (rVis && rWrist.y < shoulderY + guardBand);
+        (lVis && lWrist.y < shoulderY + guardBand) ||
+        (rVis && rWrist.y < shoulderY + guardBand);
       const guardStatus: 'high' | 'low' | 'unknown' =
         !lVis && !rVis ? 'unknown' : wristsUp ? 'high' : 'low';
 
@@ -711,7 +757,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         tr.guardLowSince = 0;
       }
 
-      // 3. Clean, Direct Punch Detection (3D reach + elbow angle + forward Z + wrist-from-nose velocity)
+      // 3. Clean, Direct Punch Detection (3D reach + elbow angle + forward Z + shoulder-relative speed)
       const preset = SENSITIVITY_PRESETS[sensitivityRef.current];
       const wlm = result.worldLandmarks?.[0];
       const hasWorld = Boolean(wlm && wlm.length >= 17);
@@ -719,7 +765,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         hasWorld ? wlm![idx] : { x: lm[idx].x, y: lm[idx].y * aspect, z: lm[idx].z };
 
       const invSpan = 1 / Math.max(0.12, tr.smoothSpan);
-      const headMovingFast = headVel > 1.8;
+      const headMovingFast = headVel > 1.5;
 
       const evaluateArm = (
         track: ArmTrack,
@@ -739,22 +785,23 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const { reach, elbowDeg, fwdZ } = armMetrics3D(s3, e3, w3);
         const fnX = (w2.x - nose.x) * invSpan;
         const fnY = ((w2.y - nose.y) * aspect) * invSpan;
+        const wristFromNose2D = Math.hypot(fnX, fnY);
         const relX = ((1 - w2.x) - (1 - s2.x)) * invSpan;
         const relY = ((w2.y - s2.y) * aspect) * invSpan;
-        const wristFromNose2D = Math.hypot(fnX, fnY);
 
-        let handVel = 0;
+        let relVel = 0;
         let dx = 0;
         let dy = 0;
         let dz = 0;
         if (track.hasPrev) {
-          handVel = Math.hypot(fnX - track.prevFnX, fnY - track.prevFnY) / dt;
           dx = relX - track.prevRelX;
           dy = relY - track.prevRelY;
           dz = fwdZ - track.prevFwdZ;
+          // Pure shoulder-relative wrist speed so head slips/ducks do NOT inflate hand speed
+          relVel = Math.hypot(dx, dy) / dt;
         }
-        track.prevFnX = fnX;
-        track.prevFnY = fnY;
+        track.prevFaceDist = wristFromNose2D;
+        track.prevReach = reach;
         track.prevRelX = relX;
         track.prevRelY = relY;
         track.prevFwdZ = fwdZ;
@@ -773,19 +820,20 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           if (retracted || timedReset) {
             track.ready = true;
           }
-          return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+          return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
         }
 
-        // Single clean High-Guard Slip Protection rule:
-        // If head is slipping fast and hand is just riding along with the face, do NOT count a punch.
-        if (headMovingFast && handVel < headVel * 1.15 && reach < preset.minReach3D + 0.08) {
-          return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+        // Clean Head-Slip Protection:
+        // If head is slipping fast and the arm isn't extending or driving faster than the head,
+        // treat it purely as a head slip (never a punch).
+        if (headMovingFast && relVel < headVel * 1.05 && reach < preset.minReach3D + 0.04) {
+          return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
         }
 
         // Ignore arm dropping straight down to waist
         const droppingDown = relY > 0.58 && dy > 0.04 && Math.abs(dx) < 0.15 && fwdZ < preset.minFwdZ;
         if (droppingDown) {
-          return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+          return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
         }
 
         const reachGain = reach - track.restReach;
@@ -796,22 +844,22 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const straightPunch =
           (reach >= preset.minReach3D || elbowDeg >= preset.minElbow3D) &&
           reachGain >= preset.minReachGain &&
-          (fwdZGain >= preset.minFwdZ * 0.45 || handVel >= preset.minHandVel);
+          (fwdZGain >= preset.minFwdZ * 0.45 || relVel >= preset.minHandVel);
 
         // Signal B: Fast Hook / Uppercut / Speed Bag snap
         const snapPunch =
-          handVel >= preset.minHandVel * 1.3 &&
+          relVel >= preset.minHandVel * 1.25 &&
           (elbowDeg >= preset.minElbow3D - 14 || reach >= preset.minReach3D - 0.05) &&
-          (wristFromNose2D >= 0.48 || fwdZ >= preset.minFwdZ);
+          (wristFromNose2D >= 0.42 || fwdZ >= preset.minFwdZ * 0.85);
 
         if (cooledDown && (straightPunch || snapPunch)) {
           track.ready = false;
           track.lastPunchAt = now;
           const punchType = classifyPunch(dx * 2, dy * 2, dz * 2, w2.y, e2.y);
-          return { fired: true, punchType, speed: Math.min(2.5, Math.max(0.7, handVel * 0.16)) };
+          return { fired: true, punchType, speed: Math.min(2.5, Math.max(0.7, relVel * 0.16)) };
         }
 
-        return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+        return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
       };
 
       const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, p3(11), p3(13), p3(15));

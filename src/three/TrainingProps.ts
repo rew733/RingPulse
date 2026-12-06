@@ -136,10 +136,12 @@ export class FocusMitts3D {
   private rightRingMat: THREE.MeshBasicMaterial;
   private maxAnisotropy: number;
 
-  private leftTargetPos = new THREE.Vector3(-0.34, 1.48, 1.02);
-  private rightTargetPos = new THREE.Vector3(0.34, 1.48, 1.02);
-  private leftTargetRot = new THREE.Euler(0, 0.14, 0);
-  private rightTargetRot = new THREE.Euler(0, -0.14, 0);
+  // Real boxing pad work (facing coach): coach's left mitt (catches boxer's left / Mitt 1) is on viewer's right (+X),
+  // and coach's right mitt (catches boxer's right / Mitt 2) is on viewer's left (-X).
+  private leftTargetPos = new THREE.Vector3(0.34, 1.48, 1.02);
+  private rightTargetPos = new THREE.Vector3(-0.34, 1.48, 1.02);
+  private leftTargetRot = new THREE.Euler(0, -0.14, 0);
+  private rightTargetRot = new THREE.Euler(0, 0.14, 0);
 
   private leftRecoil = 0;
   private rightRecoil = 0;
@@ -238,26 +240,26 @@ export class FocusMitts3D {
     this.activeLabel = label;
     this.activeTone = tone;
 
-    this.leftTargetPos.set(-0.36, 1.44, 0.92);
-    this.rightTargetPos.set(0.36, 1.44, 0.92);
-    this.leftTargetRot.set(0, 0.16, 0);
-    this.rightTargetRot.set(0, -0.16, 0);
+    this.leftTargetPos.set(0.36, 1.44, 0.92);
+    this.rightTargetPos.set(-0.36, 1.44, 0.92);
+    this.leftTargetRot.set(0, -0.16, 0);
+    this.rightTargetRot.set(0, 0.16, 0);
 
     const activePos = side === 'left' ? this.leftTargetPos : this.rightTargetPos;
     const activeRot = side === 'left' ? this.leftTargetRot : this.rightTargetRot;
 
     if (move === 'jab' || move === 'cross') {
-      activePos.set(side === 'left' ? -0.2 : 0.2, 1.54, 1.32);
-      activeRot.set(-0.04, side === 'left' ? 0.08 : -0.08, 0);
+      activePos.set(side === 'left' ? 0.2 : -0.2, 1.54, 1.32);
+      activeRot.set(-0.04, side === 'left' ? -0.08 : 0.08, 0);
     } else if (move === 'lead_hook' || move === 'rear_hook') {
-      activePos.set(side === 'left' ? -0.46 : 0.46, 1.52, 1.24);
-      activeRot.set(0, side === 'left' ? 0.9 : -0.9, 0);
+      activePos.set(side === 'left' ? 0.46 : -0.46, 1.52, 1.24);
+      activeRot.set(0, side === 'left' ? -0.9 : 0.9, 0);
     } else if (move === 'lead_uppercut' || move === 'rear_uppercut') {
-      activePos.set(side === 'left' ? -0.18 : 0.18, 1.38, 1.34);
+      activePos.set(side === 'left' ? 0.18 : -0.18, 1.38, 1.34);
       activeRot.set(0.86, 0, 0);
     } else if (move === 'body_left' || move === 'body_right') {
-      activePos.set(side === 'left' ? -0.34 : 0.34, 1.08, 1.22);
-      activeRot.set(-0.22, side === 'left' ? 0.62 : -0.62, 0);
+      activePos.set(side === 'left' ? 0.34 : -0.34, 1.08, 1.22);
+      activeRot.set(-0.22, side === 'left' ? -0.62 : 0.62, 0);
     }
 
     // Coach snaps the active mitt sharply forward into the strike zone
@@ -274,10 +276,10 @@ export class FocusMitts3D {
     this.activeSide = 'none';
     this.activeLabel = '·';
     this.activeTone = 'default';
-    this.leftTargetPos.set(-0.36, 1.44, 0.94);
-    this.rightTargetPos.set(0.36, 1.44, 0.94);
-    this.leftTargetRot.set(0, 0.16, 0);
-    this.rightTargetRot.set(0, -0.16, 0);
+    this.leftTargetPos.set(0.36, 1.44, 0.94);
+    this.rightTargetPos.set(-0.36, 1.44, 0.94);
+    this.leftTargetRot.set(0, -0.16, 0);
+    this.rightTargetRot.set(0, 0.16, 0);
     this.refreshTextures(false);
   }
 
@@ -290,19 +292,19 @@ export class FocusMitts3D {
       this.activeSide = 'both';
       this.activeLabel = '✕';
       this.activeTone = 'red';
-      this.leftTargetPos.set(-0.26, 1.52, 1.3);
-      this.rightTargetPos.set(0.26, 1.52, 1.3);
-      this.leftTargetRot.set(0, 0.08, 0);
-      this.rightTargetRot.set(0, -0.08, 0);
+      this.leftTargetPos.set(0.26, 1.52, 1.3);
+      this.rightTargetPos.set(-0.26, 1.52, 1.3);
+      this.leftTargetRot.set(0, -0.08, 0);
+      this.rightTargetRot.set(0, 0.08, 0);
       this.refreshTextures(false);
     } else if (signal === 'yellow_back') {
       this.activeSide = 'both';
       this.activeLabel = '↓';
       this.activeTone = 'yellow';
-      this.leftTargetPos.set(-0.28, 1.46, 1.38);
-      this.rightTargetPos.set(0.28, 1.46, 1.38);
-      this.leftTargetRot.set(-0.16, 0.12, 0);
-      this.rightTargetRot.set(-0.16, -0.12, 0);
+      this.leftTargetPos.set(0.28, 1.46, 1.38);
+      this.rightTargetPos.set(-0.28, 1.46, 1.38);
+      this.leftTargetRot.set(-0.16, -0.12, 0);
+      this.rightTargetRot.set(-0.16, 0.12, 0);
       this.refreshTextures(false);
     }
   }

@@ -39,6 +39,15 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Bundle offline MediaPipe Pose WASM and Lite model
+        run: |
+          mkdir -p public/mediapipe/wasm
+          cp node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.js public/mediapipe/wasm/
+          cp node_modules/@mediapipe/tasks-vision/wasm/vision_wasm_internal.wasm public/mediapipe/wasm/
+          if [ ! -f "public/mediapipe/pose_landmarker_lite.task" ]; then
+            curl -sSL --fail -o public/mediapipe/pose_landmarker_lite.task "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+          fi
+
       - name: Build production web app
         run: npm run build
 
