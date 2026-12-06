@@ -1,43 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CameraTrackerState, PunchClass } from '../types/boxing';
-import {
-  clearPersonalMotionModel,
-  loadPersonalMotionModel,
-  loadPoseModelTier,
-  savePersonalMotionModel,
-  savePoseModelTier,
-  type PersonalMotionModel,
-  type PoseModelTier,
-} from '../engine/punchMotionModel';
 import type {
-  WorkerFrameResult,
-  WorkerInMessage,
-  WorkerOutMessage,
-} from '../workers/poseTrackerWorker';
-
-class OpticalKalman1D {
-  private x = 0.5;
-  private p = 1;
-  private q = 0.045;
-  private r = 0.14;
-
-  public reset(val: number) {
-    this.x = val;
-    this.p = 1;
-  }
-
-  public update(z: number): number {
-    this.p += this.q;
-    const k = this.p / (this.p + this.r);
-    this.x += k * (z - this.x);
-    this.p *= 1 - k;
-    return this.x;
-  }
-
-  public value(): number {
-    return this.x;
-  }
-}
+  CameraFramingMode,
+  CameraSensitivity,
+  CameraTrackerState,
+  PunchClass,
+} from '../types/boxing';
 
 interface UseCameraTrackerOptions {
   onPunchImpulse?: (side: 'left' | 'right', punchType: PunchClass, velocity: number) => void;
@@ -45,14 +12,166 @@ interface UseCameraTrackerOptions {
   onGuardDropAlert?: () => void;
 }
 
-type VideoFrameCallbackHandle = number;
-type VideoWithRVFC = HTMLVideoElement & {
-  requestVideoFrameCallback?: (cb: (now: DOMHighResTimeStamp) => void) => VideoFrameCallbackHandle;
-  cancelVideoFrameCallback?: (handle: VideoFrameCallbackHandle) => void;
+type Landmark3D = { x: number; y: number; z: number; visibility?: number };
+
+type PoseLandmarkerInstance = {
+  detectForVideo: (
+    video: HTMLVideoElement,
+    timestampMs: number
+  ) => {
+    landmarks?: Array<Array<Landmark3D>>;
+    worldLandmarks?: Array<Array<Landmark3D>>;
+  };
+  close?: () => void;
 };
 
-const WORKER_FRAME_W = 256;
-const WORKER_FRAME_H = 192;
+type VideoWithRVFC = HTMLVideoElement & {
+  requestVideoFrameCallback?: (cb: (now: DOMHighResTimeStamp) => void) => number;
+  cancelVideoFrameCallback?: (handle: number) => void;
+};
+
+const SENSITIVITY_STORAGE_KEY = 'ringpulse_cam_sensitivity_v1';
+
+const MP_LITE_MODEL_URL =
+  'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+const MP_WASM_ROOT = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm';
+
+const SENSITIVITY_PRESETS: Record<
+  CameraSensitivity,
+  {
+    minReach3D: number;
+    minElbow3D: number;
+    minReachGain: number;
+    minHandVel: number;
+    minFwdZ: number;
+    cooldownMs: number;
+  }
+> = {
+  high: {
+    minReach3D: 0.62,
+    minElbow3D: 98,
+    minReachGain: 0.08,
+    minHandVel: 0.78,
+    minFwdZ: 0.12,
+    cooldownMs: 145,
+  },
+  balanced: {
+    minReach3D: 0.69,
+    minElbow3D: 110,
+    minReachGain: 0.11,
+    minHandVel: 1.05,
+    minFwdZ: 0.16,
+    cooldownMs: 175,
+  },
+  low: {
+    minReach3D: 0.76,
+    minElbow3D: 122,
+    minReachGain: 0.15,
+    minHandVel: 1.45,
+    minFwdZ: 0.22,
+    cooldownMs: 220,
+  },
+};
+
+function loadSavedSensitivity(): CameraSensitivity {
+  try {
+    const raw = localStorage.getItem(SENSITIVITY_STORAGE_KEY);
+    if (raw === 'low' || raw === 'balanced' || raw === 'high') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'balanced';
+}
+
+function saveSensitivity(s: CameraSensitivity) {
+  try {
+    localStorage.setItem(SENSITIVITY_STORAGE_KEY, s);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let sharedLandmarker: PoseLandmarkerInstance | null = null;
+let landmarkerPromise: Promise<PoseLandmarkerInstance | null> | null = null;
+
+async function getMediaPipeLite(): Promise<PoseLandmarkerInstance | null> {
+  if (sharedLandmarker) return sharedLandmarker;
+  if (landmarkerPromise) return landmarkerPromise;
+
+  landmarkerPromise = (async () => {
+    try {
+      const vision = await import('@mediapipe/tasks-vision');
+      const fileset = await vision.FilesetResolver.forVisionTasks(MP_WASM_ROOT);
+      let inst: PoseLandmarkerInstance | null = null;
+      for (const delegate of ['GPU', 'CPU'] as const) {
+        try {
+          inst = (await vision.PoseLandmarker.createFromOptions(fileset, {
+            baseOptions: { modelAssetPath: MP_LITE_MODEL_URL, delegate },
+            runningMode: 'VIDEO',
+            numPoses: 1,
+            minPoseDetectionConfidence: 0.42,
+            minPosePresenceConfidence: 0.42,
+            minTrackingConfidence: 0.42,
+          })) as unknown as PoseLandmarkerInstance;
+          break;
+        } catch {
+          inst = null;
+        }
+      }
+      sharedLandmarker = inst;
+      if (!inst) landmarkerPromise = null;
+      return inst;
+    } catch {
+      landmarkerPromise = null;
+      return null;
+    }
+  })();
+
+  return landmarkerPromise;
+}
+
+function dist3D(a: Landmark3D, b: Landmark3D): number {
+  return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+}
+
+function armMetrics3D(s: Landmark3D, e: Landmark3D, w: Landmark3D) {
+  const upper = dist3D(s, e);
+  const fore = dist3D(e, w);
+  const total = Math.max(0.08, upper + fore);
+  const reach = Math.min(1, dist3D(s, w) / total);
+
+  const v1x = s.x - e.x;
+  const v1y = s.y - e.y;
+  const v1z = s.z - e.z;
+  const v2x = w.x - e.x;
+  const v2y = w.y - e.y;
+  const v2z = w.z - e.z;
+  const m1 = Math.hypot(v1x, v1y, v1z);
+  const m2 = Math.hypot(v2x, v2y, v2z);
+  let elbowDeg = 85;
+  if (m1 > 0.001 && m2 > 0.001) {
+    const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y + v1z * v2z) / (m1 * m2)));
+    elbowDeg = (Math.acos(cos) * 180) / Math.PI;
+  }
+
+  // In MediaPipe worldLandmarks, -Z points toward the camera lens
+  const fwdZ = s.z - w.z;
+  return { reach, elbowDeg, fwdZ };
+}
+
+function classifyPunch(
+  dx: number,
+  dy: number,
+  dz: number,
+  wristY: number,
+  elbowY: number
+): PunchClass {
+  if (dy < -0.16 && elbowY > wristY - 0.03) return 'uppercut';
+  if (Math.abs(dx) > 0.20 && Math.abs(dx) > Math.abs(dy) * 1.1 && Math.abs(dx) > Math.max(0, dz) * 0.7) {
+    return 'hook';
+  }
+  return 'straight';
+}
 
 function drawFramingBrackets(
   octx: CanvasRenderingContext2D,
@@ -80,62 +199,88 @@ function drawFramingBrackets(
   octx.stroke();
 }
 
+interface ArmTrack {
+  ready: boolean;
+  restReach: number;
+  restFwdZ: number;
+  prevFnX: number;
+  prevFnY: number;
+  prevRelX: number;
+  prevRelY: number;
+  prevFwdZ: number;
+  hasPrev: boolean;
+  lastPunchAt: number;
+}
+
+function createArmTrack(): ArmTrack {
+  return {
+    ready: true,
+    restReach: 0.45,
+    restFwdZ: 0.05,
+    prevFnX: 0,
+    prevFnY: 0,
+    prevRelX: 0,
+    prevRelY: 0,
+    prevFwdZ: 0,
+    hasPrev: false,
+    lastPunchAt: 0,
+  };
+}
+
 export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const offscreenRef = useRef<HTMLCanvasElement | null>(null);
-  const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const compositeCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordStopTimerRef = useRef<number>(0);
 
-  const workerRef = useRef<Worker | null>(null);
-  const workerBusyRef = useRef<boolean>(false);
-  const workerBusySinceRef = useRef<number>(0);
-  const workerReadyRef = useRef<boolean>(false);
-  const workerFailedRef = useRef<boolean>(false);
-  const bitmapResizeSupportedRef = useRef<boolean>(true);
-  const latestWorkerResRef = useRef<WorkerFrameResult | null>(null);
-  const lastCalProgressSyncRef = useRef<number>(0);
-
-  // Offline optical-flow fallback state (only used if both MoveNet & MediaPipe fail in Worker)
-  const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
   const rvfcHandleRef = useRef<number>(0);
-  const opticalKalmanX = useRef(new OpticalKalman1D());
-  const opticalKalmanY = useRef(new OpticalKalman1D());
-  const opticalBaselineRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.34 });
-  const opticalLastZoneRef = useRef<'center' | 'left' | 'right' | 'duck' | 'pull'>('center');
-  const opticalLastImpulseRef = useRef<number>(0);
-  const loadingPoseRef = useRef<boolean>(false);
+  const lastMpTsRef = useRef<number>(0);
 
-  const initialTier = loadPoseModelTier();
-  const initialPersonalModel = loadPersonalMotionModel();
-  const poseTierRef = useRef<PoseModelTier>(initialTier);
-  const personalModelRef = useRef<PersonalMotionModel | null>(initialPersonalModel);
-
+  const initialSensitivity = loadSavedSensitivity();
+  const sensitivityRef = useRef<CameraSensitivity>(initialSensitivity);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  // Mirror of last committed React UI fields so we NEVER call setState on unchanged frames
+  // Clean lightweight tracking state (zero worker complexity, zero React overhead)
+  const trackerRef = useRef({
+    smoothX: 0.5,
+    smoothY: 0.36,
+    smoothSpan: 0.28,
+    prevNoseX: 0.5,
+    prevNoseY: 0.36,
+    prevTs: 0,
+    baseX: 0.5,
+    baseY: 0.36,
+    baseSpan: 0.28,
+    calibFrames: 0,
+    lastZone: 'center' as 'center' | 'left' | 'right' | 'duck' | 'pull',
+    guardLowSince: 0,
+    lastGuardAlert: 0,
+    lastGlobalPunchAt: 0,
+    lastGlobalPunchSide: null as 'left' | 'right' | null,
+    left: createArmTrack(),
+    right: createArmTrack(),
+  });
+
+  // Only trigger React setState when a visible UI field actually changes
   const uiMirrorRef = useRef<{
     engine: 'mediapipe' | 'optical';
     calibrated: boolean;
     headZone: 'center' | 'left' | 'right' | 'duck' | 'pull';
     guardStatus: 'high' | 'low' | 'unknown';
     fullBodyDetected: boolean;
-    framingMode: CameraTrackerState['framingMode'];
-    calibrationStep: CameraTrackerState['calibrationStep'];
+    framingMode: CameraFramingMode;
   }>({
-    engine: 'optical',
+    engine: 'mediapipe',
     calibrated: false,
     headZone: 'center',
     guardStatus: 'unknown',
     fullBodyDetected: false,
     framingMode: 'searching',
-    calibrationStep: 'idle',
   });
 
   const [replayUrl, setReplayUrl] = useState<string | null>(null);
@@ -144,14 +289,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     active: false,
     calibrated: false,
     loadingPose: false,
-    engine: 'optical',
-    poseModelTier: initialTier,
-    personalModelActive: Boolean(initialPersonalModel),
-    personalModelSeparation: initialPersonalModel?.separationScore ?? 0,
-    calibrationStep: 'idle',
-    calibrationProgress: 0,
-    calibrationDetectedLeft: initialPersonalModel?.leftPunchCount ?? 0,
-    calibrationDetectedRight: initialPersonalModel?.rightPunchCount ?? 0,
+    engine: 'mediapipe',
+    sensitivity: initialSensitivity,
     error: null,
     headZone: 'center',
     guardStatus: 'unknown',
@@ -165,271 +304,27 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     hasReplayClip: false,
   });
 
-  const drawCompositeFrame = useCallback((vid: HTMLVideoElement | null) => {
-    if (!vid || vid.readyState < 2) return;
-    if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') return;
-    const comp = compositeCanvasRef.current;
-    if (!comp) return;
-    const cctx = comp.getContext('2d');
-    if (!cctx) return;
-    cctx.save();
-    cctx.scale(-1, 1);
-    cctx.drawImage(vid, -comp.width, 0, comp.width, comp.height);
-    cctx.restore();
-    const ov = overlayCanvasRef.current;
-    if (ov) {
-      cctx.drawImage(ov, 0, 0, comp.width, comp.height);
-    }
+  const resetTrackerMath = useCallback(() => {
+    trackerRef.current = {
+      smoothX: 0.5,
+      smoothY: 0.36,
+      smoothSpan: 0.28,
+      prevNoseX: 0.5,
+      prevNoseY: 0.36,
+      prevTs: 0,
+      baseX: 0.5,
+      baseY: 0.36,
+      baseSpan: 0.28,
+      calibFrames: 0,
+      lastZone: 'center',
+      guardLowSince: 0,
+      lastGuardAlert: 0,
+      lastGlobalPunchAt: 0,
+      lastGlobalPunchSide: null,
+      left: createArmTrack(),
+      right: createArmTrack(),
+    };
   }, []);
-
-  const drawWorkerOverlay = useCallback((res: WorkerFrameResult) => {
-    const ov = overlayCanvasRef.current;
-    if (!ov) return;
-    const octx = ov.getContext('2d');
-    if (!octx) return;
-
-    const { framingMode, guardStatus, headZone: zone, fx, fy, skeleton } = res;
-    const bx = res.bx * ov.width;
-    const by = res.by * ov.height;
-
-    octx.clearRect(0, 0, ov.width, ov.height);
-
-    const bracketColor =
-      framingMode === 'too_close'
-        ? 'rgba(245,158,11,0.85)'
-        : framingMode === 'full_body'
-        ? 'rgba(56,189,248,0.75)'
-        : 'rgba(16,185,129,0.8)';
-    drawFramingBrackets(octx, ov.width, ov.height, bracketColor);
-
-    const pt = (p: { x: number; y: number }) => ({
-      x: (1 - p.x) * ov.width,
-      y: p.y * ov.height,
-    });
-
-    const ls = pt(skeleton.ls);
-    const rs = pt(skeleton.rs);
-    const le = pt(skeleton.le);
-    const re = pt(skeleton.re);
-    const lw = pt(skeleton.lw);
-    const rw = pt(skeleton.rw);
-
-    octx.strokeStyle = guardStatus === 'low' ? '#EF4444' : '#38BDF8';
-    octx.lineWidth = 2.2;
-    octx.beginPath();
-    octx.moveTo(ls.x, ls.y);
-    octx.lineTo(rs.x, rs.y);
-    octx.moveTo(ls.x, ls.y);
-    octx.lineTo(le.x, le.y);
-    octx.lineTo(lw.x, lw.y);
-    octx.moveTo(rs.x, rs.y);
-    octx.lineTo(re.x, re.y);
-    octx.lineTo(rw.x, rw.y);
-    octx.stroke();
-
-    octx.strokeStyle = zone === 'center' ? 'rgba(248,250,252,0.5)' : '#10B981';
-    octx.lineWidth = 1.5;
-    octx.beginPath();
-    octx.ellipse(bx, by, 14, 18, 0, 0, Math.PI * 2);
-    octx.stroke();
-
-    octx.fillStyle = zone === 'center' ? '#F59E0B' : '#10B981';
-    octx.beginPath();
-    octx.arc(fx * ov.width, fy * ov.height, 4.2, 0, Math.PI * 2);
-    octx.fill();
-
-    // Wrist indicator dots: green = punch fired, blue = guard-locked, red = extended
-    const lPunchFresh = res.now - res.lLastPunchAt < 240;
-    const rPunchFresh = res.now - res.rLastPunchAt < 240;
-
-    octx.fillStyle = lPunchFresh
-      ? '#10B981'
-      : res.lGuardLocked
-      ? '#38BDF8'
-      : '#EF4444';
-    octx.beginPath();
-    octx.arc(lw.x, lw.y, 4.2, 0, Math.PI * 2);
-    octx.fill();
-
-    octx.fillStyle = rPunchFresh
-      ? '#10B981'
-      : res.rGuardLocked
-      ? '#38BDF8'
-      : '#EF4444';
-    octx.beginPath();
-    octx.arc(rw.x, rw.y, 4.2, 0, Math.PI * 2);
-    octx.fill();
-  }, []);
-
-  const postToWorker = useCallback((msg: WorkerInMessage, transfer?: Transferable[]) => {
-    const worker = workerRef.current;
-    if (!worker) return;
-    if (transfer && transfer.length > 0) {
-      worker.postMessage(msg, transfer);
-    } else {
-      worker.postMessage(msg);
-    }
-  }, []);
-
-  const ensureWorker = useCallback(() => {
-    if (workerRef.current || typeof Worker === 'undefined') return workerRef.current;
-    try {
-      const worker = new Worker(new URL('../workers/poseTrackerWorker.ts', import.meta.url), {
-        type: 'module',
-      });
-
-      worker.onerror = () => {
-        workerBusyRef.current = false;
-        workerReadyRef.current = false;
-        workerFailedRef.current = true;
-        loadingPoseRef.current = false;
-        setState((prev) => ({
-          ...prev,
-          loadingPose: false,
-          engine: 'optical',
-        }));
-      };
-
-      worker.onmessage = (ev: MessageEvent<WorkerOutMessage>) => {
-        const msg = ev.data;
-        if (!msg) return;
-
-        if (msg.type === 'model_status') {
-          workerReadyRef.current = msg.ready;
-          workerFailedRef.current = Boolean(msg.failed);
-          loadingPoseRef.current = msg.loading;
-          workerBusyRef.current = false;
-          if (msg.ready) {
-            poseTierRef.current = msg.resolvedTier;
-            uiMirrorRef.current.engine = 'mediapipe';
-          }
-          setState((prev) => ({
-            ...prev,
-            loadingPose: prev.active ? msg.loading : false,
-            poseModelTier: msg.resolvedTier,
-            engine: msg.ready ? 'mediapipe' : 'optical',
-          }));
-          return;
-        }
-
-        if (msg.type === 'frame_empty') {
-          workerBusyRef.current = false;
-          if (uiMirrorRef.current.framingMode !== 'searching') {
-            uiMirrorRef.current.framingMode = 'searching';
-            setState((prev) => ({ ...prev, engine: 'mediapipe', framingMode: 'searching' }));
-          }
-          return;
-        }
-
-        if (msg.type !== 'frame_result') return;
-
-        const res = msg;
-        workerBusyRef.current = false;
-        latestWorkerResRef.current = res;
-
-        // Direct zero-React-overhead <canvas> skeleton render synced to this exact worker frame
-        drawWorkerOverlay(res);
-        drawCompositeFrame(videoRef.current);
-
-        // Instant zero-lag callbacks straight from Web Worker
-        if (res.headZoneChanged) {
-          optionsRef.current.onHeadZoneChange?.(res.headZone);
-        }
-        if (res.guardDropAlert) {
-          optionsRef.current.onGuardDropAlert?.();
-        }
-        if (res.punch && !res.punch.forReviewOnly) {
-          optionsRef.current.onPunchImpulse?.(
-            res.punch.side,
-            res.punch.punchType,
-            res.punch.velocity
-          );
-        }
-
-        // Persist newly trained personal model if calibration just finished
-        let modelJustTrained = false;
-        if (res.trainedModel !== undefined) {
-          modelJustTrained = true;
-          if (res.trainedModel) {
-            savePersonalMotionModel(res.trainedModel);
-            personalModelRef.current = res.trainedModel;
-          }
-        }
-
-        // EVENT-DRIVEN REACT UPDATES ONLY (0 React re-renders per idle frame -> silky 60 FPS 3D)
-        const m = uiMirrorRef.current;
-        const isCalibrating =
-          res.calibrationStep === 'guard' ||
-          res.calibrationStep === 'left_punch' ||
-          res.calibrationStep === 'right_punch';
-        const calProgressTick =
-          isCalibrating && res.now - lastCalProgressSyncRef.current >= 95;
-
-        const stateChanged =
-          Boolean(res.punch) ||
-          modelJustTrained ||
-          res.justAutoCalibrated ||
-          calProgressTick ||
-          m.engine !== 'mediapipe' ||
-          m.headZone !== res.headZone ||
-          m.guardStatus !== res.guardStatus ||
-          m.framingMode !== res.framingMode ||
-          m.fullBodyDetected !== res.fullBodyDetected ||
-          m.calibrationStep !== res.calibrationStep;
-
-        if (!stateChanged) return;
-
-        if (calProgressTick) {
-          lastCalProgressSyncRef.current = res.now;
-        }
-        m.engine = 'mediapipe';
-        if (res.justAutoCalibrated) m.calibrated = true;
-        m.headZone = res.headZone;
-        m.guardStatus = res.guardStatus;
-        m.framingMode = res.framingMode;
-        m.fullBodyDetected = res.fullBodyDetected;
-        m.calibrationStep = res.calibrationStep;
-
-        setState((prev) => ({
-          ...prev,
-          engine: 'mediapipe',
-          calibrated: prev.calibrated || res.justAutoCalibrated,
-          headZone: res.headZone,
-          guardStatus: res.guardStatus,
-          fullBodyDetected: res.fullBodyDetected,
-          framingMode: res.framingMode,
-          motionEnergy: res.motionEnergy,
-          calibrationStep: res.calibrationStep,
-          calibrationProgress: res.calibrationProgress,
-          ...(res.punch
-            ? {
-                lastImpulseSide: res.punch.side,
-                lastPunchType: res.punch.punchType,
-                lastImpulseTime: res.now,
-              }
-            : {}),
-          ...(res.trainedModel
-            ? {
-                personalModelActive: true,
-                personalModelSeparation: res.trainedModel.separationScore,
-                calibrationDetectedLeft: res.trainedModel.leftPunchCount,
-                calibrationDetectedRight: res.trainedModel.rightPunchCount,
-              }
-            : {}),
-        }));
-      };
-
-      worker.postMessage({
-        type: 'set_model',
-        model: personalModelRef.current,
-      } satisfies WorkerInMessage);
-      workerRef.current = worker;
-      return worker;
-    } catch {
-      workerFailedRef.current = true;
-      return null;
-    }
-  }, [drawCompositeFrame, drawWorkerOverlay]);
 
   const stopReplayRecording = useCallback(() => {
     clearTimeout(recordStopTimerRef.current);
@@ -476,9 +371,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         : new MediaRecorder(stream);
 
       rec.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          recordedChunksRef.current.push(ev.data);
-        }
+        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
       };
 
       rec.onstop = () => {
@@ -530,27 +423,20 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
-    prevFrameRef.current = null;
-    latestWorkerResRef.current = null;
-    workerBusyRef.current = false;
-    loadingPoseRef.current = false;
-    postToWorker({ type: 'reset' });
+    resetTrackerMath();
     uiMirrorRef.current = {
-      engine: 'optical',
+      engine: 'mediapipe',
       calibrated: false,
       headZone: 'center',
       guardStatus: 'unknown',
       fullBodyDetected: false,
       framingMode: 'searching',
-      calibrationStep: 'idle',
     };
     setState((prev) => ({
       ...prev,
       active: false,
       calibrated: false,
       loadingPose: false,
-      calibrationStep: 'idle',
-      calibrationProgress: 0,
       headZone: 'center',
       guardStatus: 'unknown',
       fullBodyDetected: false,
@@ -558,83 +444,27 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       motionEnergy: 0,
       isRecordingReplay: false,
     }));
-  }, [postToWorker, stopReplayRecording]);
+  }, [resetTrackerMath, stopReplayRecording]);
 
   const calibrate = useCallback(() => {
-    opticalBaselineRef.current = {
-      x: opticalKalmanX.current.value(),
-      y: opticalKalmanY.current.value(),
-    };
-    opticalLastZoneRef.current = 'center';
-    postToWorker({ type: 'calibrate_head' });
+    const tr = trackerRef.current;
+    tr.baseX = tr.smoothX;
+    tr.baseY = tr.smoothY;
+    tr.baseSpan = Math.max(0.12, tr.smoothSpan);
+    tr.calibFrames = 10;
+    tr.lastZone = 'center';
+    tr.left = createArmTrack();
+    tr.right = createArmTrack();
     uiMirrorRef.current.calibrated = true;
     uiMirrorRef.current.headZone = 'center';
     setState((prev) => ({ ...prev, calibrated: true, headZone: 'center' }));
-  }, [postToWorker]);
+  }, []);
 
-  const setPoseModelTier = useCallback(
-    (tier: PoseModelTier) => {
-      poseTierRef.current = tier;
-      savePoseModelTier(tier);
-      workerFailedRef.current = false;
-      workerBusyRef.current = false;
-      setState((prev) => ({
-        ...prev,
-        poseModelTier: tier,
-        loadingPose: prev.active,
-      }));
-      if (workerRef.current) {
-        loadingPoseRef.current = true;
-        postToWorker({ type: 'set_tier', tier });
-      }
-    },
-    [postToWorker]
-  );
-
-  const startPersonalCalibration = useCallback(() => {
-    ensureWorker();
-    lastCalProgressSyncRef.current = 0;
-    postToWorker({ type: 'start_calibration', now: performance.now() });
-    uiMirrorRef.current.calibrationStep = 'guard';
-    setState((prev) => ({
-      ...prev,
-      calibrationStep: 'guard',
-      calibrationProgress: 0,
-    }));
-  }, [ensureWorker, postToWorker]);
-
-  const cancelPersonalCalibration = useCallback(() => {
-    postToWorker({ type: 'cancel_calibration' });
-    uiMirrorRef.current.calibrationStep = 'idle';
-    setState((prev) => ({
-      ...prev,
-      calibrationStep: 'idle',
-      calibrationProgress: 0,
-    }));
-  }, [postToWorker]);
-
-  const finishCalibrationReview = useCallback(() => {
-    postToWorker({ type: 'finish_review' });
-    uiMirrorRef.current.calibrationStep = 'idle';
-    setState((prev) => ({
-      ...prev,
-      calibrationStep: 'idle',
-      calibrationProgress: 0,
-    }));
-  }, [postToWorker]);
-
-  const clearPersonalModel = useCallback(() => {
-    clearPersonalMotionModel();
-    personalModelRef.current = null;
-    postToWorker({ type: 'set_model', model: null });
-    setState((prev) => ({
-      ...prev,
-      personalModelActive: false,
-      personalModelSeparation: 0,
-      calibrationDetectedLeft: 0,
-      calibrationDetectedRight: 0,
-    }));
-  }, [postToWorker]);
+  const setSensitivity = useCallback((next: CameraSensitivity) => {
+    sensitivityRef.current = next;
+    saveSensitivity(next);
+    setState((prev) => ({ ...prev, sensitivity: next }));
+  }, []);
 
   const startCamera = useCallback(async () => {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -646,79 +476,60 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     }
 
     try {
-      const activeTier = poseTierRef.current;
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
-          width: { ideal: activeTier === 'full' ? 420 : 320 },
-          height: { ideal: activeTier === 'full' ? 315 : 240 },
+          width: { ideal: 320 },
+          height: { ideal: 240 },
           frameRate: { ideal: 30 },
         },
         audio: false,
       });
       streamRef.current = stream;
+      resetTrackerMath();
 
-      if (!offscreenRef.current) {
-        const c = document.createElement('canvas');
-        c.width = 64;
-        c.height = 48;
-        offscreenRef.current = c;
-      }
-      if (!captureCanvasRef.current) {
-        const c = document.createElement('canvas');
-        c.width = WORKER_FRAME_W;
-        c.height = WORKER_FRAME_H;
-        captureCanvasRef.current = c;
-      }
-
-      const worker = ensureWorker();
-      workerBusyRef.current = false;
-      workerFailedRef.current = !worker;
-
-      if (worker) {
-        postToWorker({ type: 'reset' });
-        postToWorker({ type: 'set_model', model: personalModelRef.current });
-        loadingPoseRef.current = !workerReadyRef.current;
-        postToWorker({ type: 'set_tier', tier: activeTier });
-      } else {
-        loadingPoseRef.current = false;
-      }
-
-      opticalKalmanX.current.reset(0.5);
-      opticalKalmanY.current.reset(0.34);
-      opticalBaselineRef.current = { x: 0.5, y: 0.34 };
-      opticalLastZoneRef.current = 'center';
-      latestWorkerResRef.current = null;
-
+      const alreadyLoaded = Boolean(sharedLandmarker);
       uiMirrorRef.current = {
-        engine: workerReadyRef.current ? 'mediapipe' : 'optical',
+        engine: 'mediapipe',
         calibrated: false,
         headZone: 'center',
         guardStatus: 'unknown',
         fullBodyDetected: false,
         framingMode: 'searching',
-        calibrationStep: 'idle',
       };
 
       setState((prev) => ({
         ...prev,
         active: true,
         calibrated: false,
-        loadingPose: Boolean(worker && !workerReadyRef.current),
-        engine: workerReadyRef.current ? 'mediapipe' : 'optical',
-        poseModelTier: activeTier,
+        loadingPose: !alreadyLoaded,
+        engine: 'mediapipe',
         framingMode: 'searching',
         error: null,
       }));
+
+      if (!alreadyLoaded) {
+        const inst = await getMediaPipeLite();
+        setState((prev) =>
+          prev.active
+            ? {
+                ...prev,
+                loadingPose: false,
+                engine: 'mediapipe',
+                error: inst ? null : 'تعذر تحميل نموذج الكاميرا — تأكد من الاتصال بالإنترنت.',
+              }
+            : prev
+        );
+      }
     } catch {
       setState((prev) => ({
         ...prev,
         active: false,
         loadingPose: false,
-        error: 'تعذر الوصول إلى الكاميرا — يمكنك التدريب باللمس أو الأزرار.',
+        error: 'تعذر الوصول إلى الكاميرا — تأكد من منح إذن الكاميرا للمتصفح.',
       }));
     }
-  }, [ensureWorker, postToWorker]);
+  }, [resetTrackerMath]);
 
   useEffect(() => {
     if (!state.active) return;
@@ -730,260 +541,408 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     }
 
     let cancelled = false;
-    let frameTick = 0;
     let lastVideoTime = -1;
 
-    const captureZeroCopyBitmap = async (vid: HTMLVideoElement): Promise<ImageBitmap | null> => {
-      if (typeof createImageBitmap !== 'function') return null;
-
-      if (bitmapResizeSupportedRef.current) {
-        try {
-          return await createImageBitmap(vid, {
-            resizeWidth: WORKER_FRAME_W,
-            resizeHeight: WORKER_FRAME_H,
-            resizeQuality: 'low',
-          });
-        } catch {
-          bitmapResizeSupportedRef.current = false;
-        }
-      }
-
-      const cap = captureCanvasRef.current;
-      if (!cap) return null;
-      const cctx = cap.getContext('2d');
-      if (!cctx) return null;
-      cctx.drawImage(vid, 0, 0, WORKER_FRAME_W, WORKER_FRAME_H);
-      return await createImageBitmap(cap);
+    const drawCompositeFrame = (vid: HTMLVideoElement) => {
+      if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') return;
+      const comp = compositeCanvasRef.current;
+      if (!comp) return;
+      const cctx = comp.getContext('2d');
+      if (!cctx) return;
+      cctx.save();
+      cctx.scale(-1, 1);
+      cctx.drawImage(vid, -comp.width, 0, comp.width, comp.height);
+      cctx.restore();
+      const ov = overlayCanvasRef.current;
+      if (ov) cctx.drawImage(ov, 0, 0, comp.width, comp.height);
     };
 
-    const runOpticalFallback = (vid: HTMLVideoElement, now: number) => {
-      if (frameTick % 2 !== 0) return;
-      const off = offscreenRef.current;
-      if (!off) return;
-      const ctx = off.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return;
-
-      const w = off.width;
-      const h = off.height;
-      ctx.save();
-      ctx.scale(-1, 1);
-      ctx.drawImage(vid, -w, 0, w, h);
-      ctx.restore();
-
-      const img = ctx.getImageData(0, 0, w, h).data;
-      const prev = prevFrameRef.current;
-
-      if (prev) {
-        let sumX = 0;
-        let sumY = 0;
-        let sumW = 0;
-        let leftEnergy = 0;
-        let rightEnergy = 0;
-        let headZoneEnergy = 0;
-        let upperCenterMotion = 0;
-        let totalEnergy = 0;
-
-        for (let y = 0; y < h; y++) {
-          for (let x = 0; x < w; x++) {
-            const idx = (y * w + x) * 4;
-            const diff =
-              Math.abs(img[idx] - prev[idx]) +
-              Math.abs(img[idx + 1] - prev[idx + 1]) +
-              Math.abs(img[idx + 2] - prev[idx + 2]);
-
-            if (diff > 60) {
-              const weight = diff / 255;
-              totalEnergy += weight;
-              if (y < h * 0.56) {
-                sumX += (x / w) * weight;
-                sumY += (y / h) * weight;
-                sumW += weight;
-              }
-              const inHeadAndGuardZone = y < h * 0.64 && x > w * 0.22 && x < w * 0.78;
-              if (inHeadAndGuardZone) {
-                headZoneEnergy += weight;
-              } else if (y >= h * 0.24 && y < h * 0.94) {
-                if (x <= w * 0.22) leftEnergy += weight;
-                else if (x >= w * 0.78) rightEnergy += weight;
-                else upperCenterMotion += weight;
-              }
-            }
-          }
-        }
-
-        let fx = opticalBaselineRef.current.x;
-        let fy = opticalBaselineRef.current.y;
-        if (sumW > 7) {
-          fx = opticalKalmanX.current.update(sumX / sumW);
-          fy = opticalKalmanY.current.update(sumY / sumW);
-        } else {
-          fx = opticalKalmanX.current.update(opticalBaselineRef.current.x);
-          fy = opticalKalmanY.current.update(opticalBaselineRef.current.y);
-        }
-
-        const dx = fx - opticalBaselineRef.current.x;
-        const dy = fy - opticalBaselineRef.current.y;
-
-        let zone: 'center' | 'left' | 'right' | 'duck' | 'pull' = 'center';
-        if (dy > 0.11) zone = 'duck';
-        else if (dy < -0.09) zone = 'pull';
-        else if (dx < -0.095) zone = 'left';
-        else if (dx > 0.095) zone = 'right';
-
-        if (zone !== opticalLastZoneRef.current) {
-          opticalLastZoneRef.current = zone;
-          optionsRef.current.onHeadZoneChange?.(zone);
-        }
-
-        let impulseSide: 'left' | 'right' | null = null;
-        if (
-          !loadingPoseRef.current &&
-          now - opticalLastImpulseRef.current > 550 &&
-          totalEnergy < 240
-        ) {
-          const leftClean =
-            leftEnergy > 58 &&
-            headZoneEnergy < 24 &&
-            leftEnergy > rightEnergy * 1.9 &&
-            leftEnergy > headZoneEnergy * 2.4 &&
-            leftEnergy > upperCenterMotion * 2.0;
-          const rightClean =
-            rightEnergy > 58 &&
-            headZoneEnergy < 24 &&
-            rightEnergy > leftEnergy * 1.9 &&
-            rightEnergy > headZoneEnergy * 2.4 &&
-            rightEnergy > upperCenterMotion * 2.0;
-          if (leftClean) {
-            impulseSide = 'left';
-            opticalLastImpulseRef.current = now;
-            optionsRef.current.onPunchImpulse?.('left', 'straight', leftEnergy / 80);
-          } else if (rightClean) {
-            impulseSide = 'right';
-            opticalLastImpulseRef.current = now;
-            optionsRef.current.onPunchImpulse?.('right', 'straight', rightEnergy / 80);
-          }
-        }
-
-        const ov = overlayCanvasRef.current;
-        if (ov) {
-          const octx = ov.getContext('2d');
-          if (octx) {
-            octx.clearRect(0, 0, ov.width, ov.height);
-            drawFramingBrackets(octx, ov.width, ov.height, 'rgba(16,185,129,0.75)');
-            const bx = opticalBaselineRef.current.x * ov.width;
-            const by = opticalBaselineRef.current.y * ov.height;
-            octx.strokeStyle = zone === 'center' ? 'rgba(248,250,252,0.55)' : '#10B981';
-            octx.lineWidth = 1.8;
-            octx.beginPath();
-            octx.ellipse(bx, by, 15, 20, 0, 0, Math.PI * 2);
-            octx.stroke();
-
-            octx.fillStyle = zone === 'center' ? '#F59E0B' : '#10B981';
-            octx.beginPath();
-            octx.arc(fx * ov.width, fy * ov.height, 4.2, 0, Math.PI * 2);
-            octx.fill();
-          }
-        }
-
-        drawCompositeFrame(vid);
-
-        const m = uiMirrorRef.current;
-        if (impulseSide || m.headZone !== zone || m.framingMode !== 'upper_body') {
-          m.headZone = zone;
-          m.framingMode = 'upper_body';
-          m.calibrated = true;
-          setState((prevState) => ({
-            ...prevState,
-            calibrated: true,
-            framingMode: 'upper_body',
-            headZone: zone,
-            ...(impulseSide
-              ? {
-                  lastImpulseSide: impulseSide,
-                  lastPunchType: 'straight',
-                  lastImpulseTime: now,
-                }
-              : {}),
-          }));
-        }
-      }
-
-      prevFrameRef.current = new Uint8ClampedArray(img);
-    };
-
-    const handleNewFrame = (isFromRVFC: boolean) => {
+    const processFrame = (fromRVFC: boolean) => {
       if (cancelled) return;
-      frameTick++;
-
       const vid = videoRef.current;
-      if (!vid || vid.readyState < 2) return;
+      if (!vid) return;
+      if (streamRef.current && vid.srcObject !== streamRef.current) {
+        vid.srcObject = streamRef.current;
+        vid.play().catch(() => {});
+      }
+      if (vid.readyState < 2) return;
+
+      const landmarker = sharedLandmarker;
+      if (!landmarker) return;
+
+      if (!fromRVFC) {
+        if (vid.currentTime === lastVideoTime) return;
+        lastVideoTime = vid.currentTime;
+      }
 
       const now = performance.now();
+      const ts = Math.max(lastMpTsRef.current + 1, Math.round(now));
+      lastMpTsRef.current = ts;
 
-      // 1) True Off-Main-Thread Worker Inference (MoveNet Lightning or MediaPipe PoseLandmarker)
-      if (workerRef.current && workerReadyRef.current && !workerFailedRef.current) {
-        // When using rAF fallback, avoid re-sending duplicate video frames
-        if (!isFromRVFC) {
-          if (vid.currentTime === lastVideoTime) return;
-          lastVideoTime = vid.currentTime;
-        }
-
-        // Strict Drop-Frame Backpressure: NEVER queue stale frames behind an active inference!
-        if (workerBusyRef.current && now - workerBusySinceRef.current < 800) {
-          return;
-        }
-
-        workerBusyRef.current = true;
-        workerBusySinceRef.current = now;
-
-        const aspect =
-          vid.videoHeight > 0 && vid.videoWidth > 0 ? vid.videoHeight / vid.videoWidth : 0.75;
-
-        captureZeroCopyBitmap(vid)
-          .then((bitmap) => {
-            if (!bitmap) {
-              workerBusyRef.current = false;
-              return;
-            }
-            if (cancelled || !workerRef.current) {
-              bitmap.close();
-              workerBusyRef.current = false;
-              return;
-            }
-            try {
-              workerRef.current.postMessage(
-                {
-                  type: 'video_frame',
-                  bitmap,
-                  now,
-                  aspect,
-                } satisfies WorkerInMessage,
-                [bitmap]
-              );
-            } catch {
-              bitmap.close();
-              workerBusyRef.current = false;
-            }
-          })
-          .catch(() => {
-            workerBusyRef.current = false;
-          });
+      let result;
+      try {
+        result = landmarker.detectForVideo(vid, ts);
+      } catch {
         return;
       }
 
-      // 2) Offline Fallback: Optical-Flow + Kalman Tracker (only if worker models failed)
-      if (workerFailedRef.current) {
-        runOpticalFallback(vid, now);
+      const lm = result.landmarks?.[0];
+      if (!lm || lm.length < 17) {
+        if (uiMirrorRef.current.framingMode !== 'searching') {
+          uiMirrorRef.current.framingMode = 'searching';
+          setState((prev) => ({ ...prev, framingMode: 'searching' }));
+        }
+        return;
+      }
+
+      const nose = lm[0];
+      const lShoulder = lm[11];
+      const rShoulder = lm[12];
+      const lElbow = lm[13];
+      const rElbow = lm[14];
+      const lWrist = lm[15];
+      const rWrist = lm[16];
+      const lHip = lm[23];
+      const rHip = lm[24];
+
+      const bodyVisible =
+        (nose.visibility ?? 0.8) >= 0.25 &&
+        (lShoulder.visibility ?? 0.8) >= 0.25 &&
+        (rShoulder.visibility ?? 0.8) >= 0.25;
+
+      if (!bodyVisible) {
+        if (uiMirrorRef.current.framingMode !== 'searching') {
+          uiMirrorRef.current.framingMode = 'searching';
+          setState((prev) => ({ ...prev, framingMode: 'searching' }));
+        }
+        return;
+      }
+
+      const tr = trackerRef.current;
+      const dt = tr.prevTs > 0 ? Math.max(0.014, Math.min(0.12, (now - tr.prevTs) / 1000)) : 0.033;
+      const aspect =
+        vid.videoHeight > 0 && vid.videoWidth > 0 ? vid.videoHeight / vid.videoWidth : 0.75;
+
+      // 1. Head tracking (fast light EMA, zero lag)
+      const rawX = 1 - nose.x;
+      const rawY = nose.y;
+      const rawSpan = Math.max(
+        0.1,
+        Math.hypot(lShoulder.x - rShoulder.x, (lShoulder.y - rShoulder.y) * aspect)
+      );
+
+      if (tr.prevTs === 0) {
+        tr.smoothX = rawX;
+        tr.smoothY = rawY;
+        tr.smoothSpan = rawSpan;
+      } else {
+        tr.smoothX += (rawX - tr.smoothX) * 0.45;
+        tr.smoothY += (rawY - tr.smoothY) * 0.45;
+        tr.smoothSpan += (rawSpan - tr.smoothSpan) * 0.25;
+      }
+
+      const headVel =
+        tr.prevTs > 0
+          ? Math.hypot(tr.smoothX - tr.prevNoseX, (tr.smoothY - tr.prevNoseY) * aspect) /
+            (tr.smoothSpan * dt)
+          : 0;
+      tr.prevNoseX = tr.smoothX;
+      tr.prevNoseY = tr.smoothY;
+      tr.prevTs = now;
+
+      let justCalibrated = false;
+      if (tr.calibFrames < 8) {
+        tr.calibFrames += 1;
+        const a = tr.calibFrames === 1 ? 1 : 0.35;
+        tr.baseX += (tr.smoothX - tr.baseX) * a;
+        tr.baseY += (tr.smoothY - tr.baseY) * a;
+        tr.baseSpan += (tr.smoothSpan - tr.baseSpan) * a;
+        if (tr.calibFrames === 8) justCalibrated = true;
+      }
+
+      const hipsVisible =
+        Boolean(lHip && rHip) &&
+        (lHip.visibility ?? 0) > 0.35 &&
+        (rHip.visibility ?? 0) > 0.35 &&
+        lHip.y < 0.96 &&
+        rHip.y < 0.96;
+
+      const framingMode: CameraFramingMode =
+        tr.smoothSpan > 0.76
+          ? 'too_close'
+          : hipsVisible && tr.smoothSpan < 0.36
+          ? 'full_body'
+          : 'upper_body';
+
+      const dxHead = tr.smoothX - tr.baseX;
+      const dyHead = tr.smoothY - tr.baseY;
+      const spanRatio = tr.smoothSpan / Math.max(0.1, tr.baseSpan);
+      const slipThresh = Math.max(0.06, Math.min(0.13, tr.smoothSpan * 0.26));
+      const duckThresh = Math.max(0.07, Math.min(0.145, tr.smoothSpan * 0.30));
+
+      let zone: 'center' | 'left' | 'right' | 'duck' | 'pull' = 'center';
+      if (dyHead > duckThresh) zone = 'duck';
+      else if (spanRatio < 0.83 && dyHead < 0.045) zone = 'pull';
+      else if (dxHead < -slipThresh) zone = 'left';
+      else if (dxHead > slipThresh) zone = 'right';
+
+      if (zone !== tr.lastZone) {
+        tr.lastZone = zone;
+        optionsRef.current.onHeadZoneChange?.(zone);
+      }
+
+      // 2. Guard status
+      const shoulderY = (lShoulder.y + rShoulder.y) * 0.5;
+      const guardBand = Math.max(0.13, tr.smoothSpan * 0.5);
+      const lVis = (lWrist.visibility ?? 0) >= 0.25;
+      const rVis = (rWrist.visibility ?? 0) >= 0.25;
+      const wristsUp =
+        (lVis && lWrist.y < shoulderY + guardBand) || (rVis && rWrist.y < shoulderY + guardBand);
+      const guardStatus: 'high' | 'low' | 'unknown' =
+        !lVis && !rVis ? 'unknown' : wristsUp ? 'high' : 'low';
+
+      if (guardStatus === 'low') {
+        if (tr.guardLowSince === 0) tr.guardLowSince = now;
+        else if (now - tr.guardLowSince > 1200 && now - tr.lastGuardAlert > 4500) {
+          tr.lastGuardAlert = now;
+          optionsRef.current.onGuardDropAlert?.();
+        }
+      } else {
+        tr.guardLowSince = 0;
+      }
+
+      // 3. Clean, Direct Punch Detection (3D reach + elbow angle + forward Z + wrist-from-nose velocity)
+      const preset = SENSITIVITY_PRESETS[sensitivityRef.current];
+      const wlm = result.worldLandmarks?.[0];
+      const hasWorld = Boolean(wlm && wlm.length >= 17);
+      const p3 = (idx: number): Landmark3D =>
+        hasWorld ? wlm![idx] : { x: lm[idx].x, y: lm[idx].y * aspect, z: lm[idx].z };
+
+      const invSpan = 1 / Math.max(0.12, tr.smoothSpan);
+      const headMovingFast = headVel > 1.8;
+
+      const evaluateArm = (
+        track: ArmTrack,
+        visible: boolean,
+        s2: Landmark3D,
+        e2: Landmark3D,
+        w2: Landmark3D,
+        s3: Landmark3D,
+        e3: Landmark3D,
+        w3: Landmark3D
+      ) => {
+        if (!visible) {
+          track.hasPrev = false;
+          return { fired: false, punchType: 'straight' as PunchClass, speed: 0 };
+        }
+
+        const { reach, elbowDeg, fwdZ } = armMetrics3D(s3, e3, w3);
+        const fnX = (w2.x - nose.x) * invSpan;
+        const fnY = ((w2.y - nose.y) * aspect) * invSpan;
+        const relX = ((1 - w2.x) - (1 - s2.x)) * invSpan;
+        const relY = ((w2.y - s2.y) * aspect) * invSpan;
+        const wristFromNose2D = Math.hypot(fnX, fnY);
+
+        let handVel = 0;
+        let dx = 0;
+        let dy = 0;
+        let dz = 0;
+        if (track.hasPrev) {
+          handVel = Math.hypot(fnX - track.prevFnX, fnY - track.prevFnY) / dt;
+          dx = relX - track.prevRelX;
+          dy = relY - track.prevRelY;
+          dz = fwdZ - track.prevFwdZ;
+        }
+        track.prevFnX = fnX;
+        track.prevFnY = fnY;
+        track.prevRelX = relX;
+        track.prevRelY = relY;
+        track.prevFwdZ = fwdZ;
+        track.hasPrev = true;
+
+        // Track resting arm baseline while tucked in guard
+        if (reach < preset.minReach3D - 0.05 && elbowDeg < preset.minElbow3D - 8) {
+          track.restReach = track.restReach * 0.85 + reach * 0.15;
+          track.restFwdZ = track.restFwdZ * 0.85 + fwdZ * 0.15;
+        }
+
+        // Reset cooldown once fist pulls back or after short recovery window
+        if (!track.ready) {
+          const retracted = reach < preset.minReach3D - 0.06 && elbowDeg < preset.minElbow3D - 8;
+          const timedReset = now - track.lastPunchAt > preset.cooldownMs + 90 && dz <= 0.01;
+          if (retracted || timedReset) {
+            track.ready = true;
+          }
+          return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+        }
+
+        // Single clean High-Guard Slip Protection rule:
+        // If head is slipping fast and hand is just riding along with the face, do NOT count a punch.
+        if (headMovingFast && handVel < headVel * 1.15 && reach < preset.minReach3D + 0.08) {
+          return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+        }
+
+        // Ignore arm dropping straight down to waist
+        const droppingDown = relY > 0.58 && dy > 0.04 && Math.abs(dx) < 0.15 && fwdZ < preset.minFwdZ;
+        if (droppingDown) {
+          return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+        }
+
+        const reachGain = reach - track.restReach;
+        const fwdZGain = fwdZ - track.restFwdZ;
+        const cooledDown = now - track.lastPunchAt > preset.cooldownMs;
+
+        // Signal A: Straight / Depth Extension toward camera (Jab / Cross)
+        const straightPunch =
+          (reach >= preset.minReach3D || elbowDeg >= preset.minElbow3D) &&
+          reachGain >= preset.minReachGain &&
+          (fwdZGain >= preset.minFwdZ * 0.45 || handVel >= preset.minHandVel);
+
+        // Signal B: Fast Hook / Uppercut / Speed Bag snap
+        const snapPunch =
+          handVel >= preset.minHandVel * 1.3 &&
+          (elbowDeg >= preset.minElbow3D - 14 || reach >= preset.minReach3D - 0.05) &&
+          (wristFromNose2D >= 0.48 || fwdZ >= preset.minFwdZ);
+
+        if (cooledDown && (straightPunch || snapPunch)) {
+          track.ready = false;
+          track.lastPunchAt = now;
+          const punchType = classifyPunch(dx * 2, dy * 2, dz * 2, w2.y, e2.y);
+          return { fired: true, punchType, speed: Math.min(2.5, Math.max(0.7, handVel * 0.16)) };
+        }
+
+        return { fired: false, punchType: 'straight' as PunchClass, speed: handVel };
+      };
+
+      const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, p3(11), p3(13), p3(15));
+      const rRes = evaluateArm(tr.right, rVis, rShoulder, rElbow, rWrist, p3(12), p3(14), p3(16));
+
+      let firedSide: 'left' | 'right' | null = null;
+      let firedType: PunchClass | null = null;
+
+      const gapFor = (side: 'left' | 'right') =>
+        tr.lastGlobalPunchSide === side ? preset.cooldownMs : 95;
+
+      if (lRes.fired && now - tr.lastGlobalPunchAt > gapFor('left') && (!rRes.fired || lRes.speed >= rRes.speed)) {
+        firedSide = 'left';
+        firedType = lRes.punchType;
+        tr.lastGlobalPunchAt = now;
+        tr.lastGlobalPunchSide = 'left';
+        optionsRef.current.onPunchImpulse?.('left', lRes.punchType, lRes.speed);
+      } else if (rRes.fired && now - tr.lastGlobalPunchAt > gapFor('right')) {
+        firedSide = 'right';
+        firedType = rRes.punchType;
+        tr.lastGlobalPunchAt = now;
+        tr.lastGlobalPunchSide = 'right';
+        optionsRef.current.onPunchImpulse?.('right', rRes.punchType, rRes.speed);
+      }
+
+      // 4. Direct <canvas> skeleton drawing (zero React re-renders)
+      const ov = overlayCanvasRef.current;
+      if (ov) {
+        const octx = ov.getContext('2d');
+        if (octx) {
+          octx.clearRect(0, 0, ov.width, ov.height);
+          const bracketColor =
+            framingMode === 'too_close'
+              ? 'rgba(245,158,11,0.85)'
+              : framingMode === 'full_body'
+              ? 'rgba(56,189,248,0.75)'
+              : 'rgba(16,185,129,0.8)';
+          drawFramingBrackets(octx, ov.width, ov.height, bracketColor);
+
+          const pt = (p: { x: number; y: number }) => ({
+            x: (1 - p.x) * ov.width,
+            y: p.y * ov.height,
+          });
+          const ls = pt(lShoulder);
+          const rs = pt(rShoulder);
+          const le = pt(lElbow);
+          const re = pt(rElbow);
+          const lw = pt(lWrist);
+          const rw = pt(rWrist);
+
+          octx.strokeStyle = guardStatus === 'low' ? '#EF4444' : '#38BDF8';
+          octx.lineWidth = 2.2;
+          octx.beginPath();
+          octx.moveTo(ls.x, ls.y);
+          octx.lineTo(rs.x, rs.y);
+          octx.moveTo(ls.x, ls.y);
+          octx.lineTo(le.x, le.y);
+          octx.lineTo(lw.x, lw.y);
+          octx.moveTo(rs.x, rs.y);
+          octx.lineTo(re.x, re.y);
+          octx.lineTo(rw.x, rw.y);
+          octx.stroke();
+
+          octx.strokeStyle = zone === 'center' ? 'rgba(248,250,252,0.5)' : '#10B981';
+          octx.lineWidth = 1.5;
+          octx.beginPath();
+          octx.ellipse(tr.baseX * ov.width, tr.baseY * ov.height, 14, 18, 0, 0, Math.PI * 2);
+          octx.stroke();
+
+          octx.fillStyle = zone === 'center' ? '#F59E0B' : '#10B981';
+          octx.beginPath();
+          octx.arc(tr.smoothX * ov.width, tr.smoothY * ov.height, 4.2, 0, Math.PI * 2);
+          octx.fill();
+
+          const lFlash = now - tr.left.lastPunchAt < 220;
+          const rFlash = now - tr.right.lastPunchAt < 220;
+          octx.fillStyle = lFlash ? '#10B981' : '#38BDF8';
+          octx.beginPath();
+          octx.arc(lw.x, lw.y, lFlash ? 5.5 : 4, 0, Math.PI * 2);
+          octx.fill();
+
+          octx.fillStyle = rFlash ? '#10B981' : '#38BDF8';
+          octx.beginPath();
+          octx.arc(rw.x, rw.y, rFlash ? 5.5 : 4, 0, Math.PI * 2);
+          octx.fill();
+        }
+      }
+
+      drawCompositeFrame(vid);
+
+      // 5. Event-driven React state sync (only when UI-visible state changes)
+      const m = uiMirrorRef.current;
+      const fullBody = framingMode === 'full_body';
+      if (
+        firedSide ||
+        justCalibrated ||
+        m.headZone !== zone ||
+        m.guardStatus !== guardStatus ||
+        m.framingMode !== framingMode ||
+        m.fullBodyDetected !== fullBody
+      ) {
+        if (justCalibrated) m.calibrated = true;
+        m.headZone = zone;
+        m.guardStatus = guardStatus;
+        m.framingMode = framingMode;
+        m.fullBodyDetected = fullBody;
+
+        setState((prev) => ({
+          ...prev,
+          calibrated: prev.calibrated || justCalibrated,
+          headZone: zone,
+          guardStatus,
+          fullBodyDetected: fullBody,
+          framingMode,
+          motionEnergy: Math.min(1, (lRes.speed + rRes.speed) * 0.2),
+          ...(firedSide && firedType
+            ? {
+                lastImpulseSide: firedSide,
+                lastPunchType: firedType,
+                lastImpulseTime: now,
+              }
+            : {}),
+        }));
       }
     };
 
-    // Prefer exact camera-frame sync via requestVideoFrameCallback; fallback to rAF
     const canUseRVFC = Boolean(video && typeof video.requestVideoFrameCallback === 'function');
-
     if (canUseRVFC && video && video.requestVideoFrameCallback) {
       const onVideoFrame = () => {
         if (cancelled) return;
-        handleNewFrame(true);
+        processFrame(true);
         if (!cancelled && video.requestVideoFrameCallback) {
           rvfcHandleRef.current = video.requestVideoFrameCallback(onVideoFrame);
         }
@@ -993,7 +952,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       const onRaf = () => {
         if (cancelled) return;
         rafRef.current = requestAnimationFrame(onRaf);
-        handleNewFrame(false);
+        processFrame(false);
       };
       rafRef.current = requestAnimationFrame(onRaf);
     }
@@ -1010,7 +969,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         rvfcHandleRef.current = 0;
       }
     };
-  }, [state.active, drawCompositeFrame]);
+  }, [state.active]);
 
   useEffect(() => {
     return () => {
@@ -1018,10 +977,6 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       cancelAnimationFrame(rafRef.current);
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
-      }
-      if (workerRef.current) {
-        workerRef.current.terminate();
-        workerRef.current = null;
       }
     };
   }, []);
@@ -1034,11 +989,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     startCamera,
     stopCamera,
     calibrate,
-    setPoseModelTier,
-    startPersonalCalibration,
-    cancelPersonalCalibration,
-    finishCalibrationReview,
-    clearPersonalModel,
+    setSensitivity,
     startReplayRecording,
     stopReplayRecording,
     clearReplayClip,

@@ -116,7 +116,6 @@ import { TopBar } from './components/TopBar';
 import { HomeHubView } from './components/HomeHubView';
 import { ArenaViewport } from './components/ArenaViewport';
 import { ControlDock } from './components/ControlDock';
-import { CameraCalibrationModal } from './components/CameraCalibrationModal';
 import { FighterStudioPanel } from './components/FighterStudioPanel';
 import { ProfileSetupPanel } from './components/ProfileSetupPanel';
 import { ExtrasHubPanel } from './components/ExtrasHubPanel';
@@ -178,7 +177,6 @@ export function App() {
   const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('formcheck');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [cameraCalModalOpen, setCameraCalModalOpen] = useState(false);
   const [tvMode, setTvMode] = useState(false);
 
   // Pro Suite (Extras) live states
@@ -1864,11 +1862,7 @@ export function App() {
     startCamera,
     stopCamera,
     calibrate,
-    setPoseModelTier,
-    startPersonalCalibration,
-    cancelPersonalCalibration,
-    finishCalibrationReview,
-    clearPersonalModel,
+    setSensitivity,
     startReplayRecording,
     stopReplayRecording,
     clearReplayClip,
@@ -4616,7 +4610,7 @@ export function App() {
             headFootHud={headFootHud}
             footworkCompassEnabled={settings.footworkCompassEnabled}
             cameraState={cameraState}
-            onCalibrateCamera={() => setCameraCalModalOpen(true)}
+            onCalibrateCamera={calibrate}
             onStopCamera={stopCamera}
             customModelName={customModelName}
             audioOnlyMode={settings.audioOnlyMode}
@@ -4814,13 +4808,10 @@ export function App() {
               settings={settings}
               onUpdateSettings={updateSettings}
               cameraActive={cameraState.active}
-              personalModelActive={cameraState.personalModelActive}
+              cameraSensitivity={cameraState.sensitivity}
+              onChangeCameraSensitivity={setSensitivity}
               onToggleCamera={() => (cameraState.active ? stopCamera() : startCamera())}
-              onCalibrateCamera={() => setCameraCalModalOpen(true)}
-              onTriggerManualStrike={(mv) => handleStrikeAction(mv)}
-              onTriggerManualDodge={handleDodgeAction}
-              onTriggerSparringBlock={handleSparringBlock}
-              onTriggerHeadFootAction={handleHeadFootButton}
+              onCalibrateCamera={calibrate}
               drillRepsDone={drillRepsDone}
               onResetDrillReps={() => setDrillRepsDone(0)}
               labSequence={labSequence}
@@ -4862,7 +4853,6 @@ export function App() {
               onSelectFightIqScenario={setFightIqScenarioId}
               onTriggerFightIqAction={handleFightIqAction}
               onPreviewAcademyMove={handlePreviewAcademyMove}
-              onTriggerSpeedBagHit={handleSpeedBagHit}
               sessionRunning={sessionRunning}
               onStartSession={() => {
                 if (!sessionRunning) handleToggleSession();
@@ -5176,23 +5166,6 @@ export function App() {
               }
             : clearReplayClip
         }
-      />
-      <CameraCalibrationModal
-        open={cameraCalModalOpen}
-        lang={settings.lang}
-        voiceCoachEnabled={settings.voiceCoachEnabled}
-        voiceCoachLang={settings.voiceCoachLang}
-        cameraState={cameraState}
-        videoRef={videoRef}
-        overlayCanvasRef={overlayCanvasRef}
-        onStartCamera={startCamera}
-        onQuickHeadCalibrate={calibrate}
-        onSetPoseModelTier={setPoseModelTier}
-        onStartPersonalCalibration={startPersonalCalibration}
-        onCancelPersonalCalibration={cancelPersonalCalibration}
-        onFinishCalibrationReview={finishCalibrationReview}
-        onClearPersonalModel={clearPersonalModel}
-        onClose={() => setCameraCalModalOpen(false)}
       />
       <OfflineBanner lang={settings.lang} hidden={tvMode || isImmersiveRound} />
     </div>

@@ -1380,12 +1380,17 @@ export function ArenaViewport({
                 : 'Duck'}
               <span className="text-[#94A3B8] text-[9px] ms-1">
                 ·{' '}
-                {cameraState.poseModelTier === 'movenet'
-                  ? 'MoveNet'
-                  : cameraState.poseModelTier === 'full'
-                  ? 'Full'
-                  : 'Lite'}
-                {cameraState.personalModelActive ? ' ✓' : ''}
+                {cameraState.sensitivity === 'high'
+                  ? lang === 'ar'
+                    ? 'عالية'
+                    : 'High'
+                  : cameraState.sensitivity === 'low'
+                  ? lang === 'ar'
+                    ? 'دقيقة'
+                    : 'Low'
+                  : lang === 'ar'
+                  ? 'متوازنة'
+                  : 'Mid'}
               </span>
             </span>
             <div className="flex items-center gap-1">

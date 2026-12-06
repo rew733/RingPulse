@@ -42,10 +42,6 @@ export default defineConfig(() => {
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
         '@mediapipe/tasks-vision',
-        '@tensorflow/tfjs-core',
-        '@tensorflow/tfjs-converter',
-        '@tensorflow/tfjs-backend-wasm',
-        '@tensorflow/tfjs-backend-webgl',
       ],
     },
     server: {

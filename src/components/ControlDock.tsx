@@ -29,6 +29,7 @@ import {
 import type {
   ActiveProgramRun,
   BoxerSkin,
+  CameraSensitivity,
   ComboDefinition,
   ConditioningPreset,
   DrillsSubTab,
@@ -57,8 +58,6 @@ import type { BagSensorState } from '../hooks/useBagAccelerometer';
 import {
   BOXING_MOVES,
   FIGHTER_STYLE_PROFILES,
-  FOOT_DRILL_MOVES,
-  HEAD_DRILL_MOVES,
   HEAVY_BAG_PHASES,
   MOVE_LIST,
 } from '../data/boxingData';
@@ -83,13 +82,10 @@ interface ControlDockProps {
   settings: TrainingSettings;
   onUpdateSettings: (patch: Partial<TrainingSettings>) => void;
   cameraActive: boolean;
-  personalModelActive: boolean;
+  cameraSensitivity: CameraSensitivity;
+  onChangeCameraSensitivity: (s: CameraSensitivity) => void;
   onToggleCamera: () => void;
   onCalibrateCamera: () => void;
-  onTriggerManualStrike: (move: Exclude<MoveId, 'idle'>) => void;
-  onTriggerManualDodge: (dodge: 'slip_left' | 'slip_right' | 'roll_left' | 'pull_back') => void;
-  onTriggerSparringBlock: () => void;
-  onTriggerHeadFootAction: (move: Exclude<MoveId, 'idle'>) => void;
   // Drill Repeat Mode state
   drillRepsDone: number;
   onResetDrillReps: () => void;
@@ -131,7 +127,6 @@ interface ControlDockProps {
   onSelectFightIqScenario: (id: FightIqScenarioId) => void;
   onTriggerFightIqAction: (action: string) => void;
   onPreviewAcademyMove: (move: Exclude<MoveId, 'idle'>, speed: number) => void;
-  onTriggerSpeedBagHit: (side: 'left' | 'right') => void;
   sessionRunning: boolean;
   onStartSession: () => void;
 }
@@ -153,13 +148,10 @@ export function ControlDock({
   settings,
   onUpdateSettings,
   cameraActive,
-  personalModelActive,
+  cameraSensitivity,
+  onChangeCameraSensitivity,
   onToggleCamera,
   onCalibrateCamera,
-  onTriggerManualStrike,
-  onTriggerManualDodge,
-  onTriggerSparringBlock,
-  onTriggerHeadFootAction,
   drillRepsDone,
   onResetDrillReps,
   labSequence,
@@ -193,40 +185,13 @@ export function ControlDock({
   onSelectFightIqScenario,
   onTriggerFightIqAction,
   onPreviewAcademyMove,
-  onTriggerSpeedBagHit,
   sessionRunning,
   onStartSession,
 }: ControlDockProps) {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [calloutDrawerOpen, setCalloutDrawerOpen] = useState(false);
-  const [manualPadOpen, setManualPadOpen] = useState(false);
 
   if (section === 'home' || section === 'studio' || section === 'extras') return null;
-
-  const quickStrikes: Exclude<MoveId, 'idle'>[] = [
-    'jab',
-    'cross',
-    'lead_hook',
-    'rear_hook',
-    'lead_uppercut',
-    'rear_uppercut',
-  ];
-
-  const sparringCounters: Exclude<MoveId, 'idle'>[] = [
-    'jab',
-    'cross',
-    'lead_hook',
-    'rear_hook',
-    'rear_uppercut',
-    'body_left',
-  ];
-
-  const headFootButtons: Exclude<MoveId, 'idle'>[] =
-    headFootFocus === 'head'
-      ? HEAD_DRILL_MOVES
-      : headFootFocus === 'foot'
-      ? FOOT_DRILL_MOVES
-      : [...HEAD_DRILL_MOVES, ...FOOT_DRILL_MOVES];
 
   return (
     <div className="relative md:fixed md:bottom-3 md:left-1/2 md:-translate-x-1/2 z-30 w-full md:w-[min(980px,95vw)] flex flex-col items-center shrink-0 md:pointer-events-none bg-white md:bg-transparent border-t border-[#E5E7EB] md:border-t-0">
@@ -362,31 +327,42 @@ export function ControlDock({
             </button>
 
             {cameraActive && (
-              <button
-                type="button"
-                onClick={onCalibrateCamera}
-                title={
-                  lang === 'ar'
-                    ? 'معايرة ذكاء الكاميرا (15 ثانية) وتبديل Full/Lite'
-                    : 'Smart Camera Calibration (15s) & Full/Lite'
-                }
-                className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                  personalModelActive
-                    ? 'bg-[#ECFDF5] hover:bg-[#D1FAE5] border-[#A7F3D0] text-[#047857]'
-                    : 'bg-[#FFFBEB] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#B45309]'
-                }`}
-              >
-                <Crosshair className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">
-                  {personalModelActive
-                    ? lang === 'ar'
-                      ? 'ذكاء شخصي ✓'
-                      : 'AI Calibrated ✓'
-                    : lang === 'ar'
-                    ? 'معايرة 15ث'
-                    : '15s Calibrate'}
-                </span>
-              </button>
+              <>
+                <div className="flex items-center gap-0.5 p-0.5 bg-[#F1F5F9] border border-[#E2E8F0] rounded-xl">
+                  {(
+                    [
+                      { id: 'low', ar: 'دقيقة', en: 'Low' },
+                      { id: 'balanced', ar: 'متوازنة', en: 'Mid' },
+                      { id: 'high', ar: 'عالية', en: 'High' },
+                    ] as const
+                  ).map((lvl) => (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      onClick={() => onChangeCameraSensitivity(lvl.id)}
+                      title={lang === 'ar' ? 'حساسية الكاميرا' : 'Camera Sensitivity'}
+                      className={`min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        cameraSensitivity === lvl.id
+                          ? 'bg-[#0B0D11] text-white'
+                          : 'text-[#64748B] hover:text-[#0B0D11]'
+                      }`}
+                    >
+                      {lang === 'ar' ? lvl.ar : lvl.en}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={onCalibrateCamera}
+                  title={lang === 'ar' ? 'تصفير مركز الرأس' : 'Reset Head Center'}
+                  className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border bg-[#FFFBEB] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#B45309] text-xs font-bold whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {lang === 'ar' ? 'تصفير الرأس' : 'Reset'}
+                  </span>
+                </button>
+              </>
             )}
 
             <button
@@ -839,47 +815,8 @@ export function ControlDock({
                         {settings.tempoSpeed.toFixed(2)}x
                       </span>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setManualPadOpen((v) => !v)}
-                      aria-expanded={manualPadOpen}
-                      className={`min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                        manualPadOpen
-                          ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
-                          : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]'
-                      }`}
-                    >
-                      <span>{lang === 'ar' ? 'لكمات يدوية' : 'Touch Pad'}</span>
-                      {manualPadOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
                   </div>
                 </div>
-
-                {manualPadOpen && (
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                    {quickStrikes.map((mvId) => {
-                      const mv = BOXING_MOVES[mvId];
-                      return (
-                        <button
-                          key={mvId}
-                          type="button"
-                          onClick={() => onTriggerManualStrike(mvId)}
-                          className="min-h-[42px] flex items-center justify-between px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] active:scale-[0.98] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer transition-all"
-                        >
-                          <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                          <span className="font-display text-sm font-bold text-[#EF1F1F] ms-1">
-                            {mv.code}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </>
             )}
           </div>
@@ -1065,23 +1002,6 @@ export function ControlDock({
                 {bagSensor.error && (
                   <p className="text-[11px] font-semibold text-[#DC2626]">{bagSensor.error}</p>
                 )}
-
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  {quickStrikes.map((mvId) => {
-                    const mv = BOXING_MOVES[mvId];
-                    return (
-                      <button
-                        key={mvId}
-                        type="button"
-                        onClick={() => onTriggerManualStrike(mvId)}
-                        className="min-h-[42px] flex items-center justify-between px-2.5 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] active:scale-[0.98] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer transition-all"
-                      >
-                        <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                        <span className="font-display text-sm font-bold text-[#EF1F1F]">{mv.code}</span>
-                      </button>
-                    );
-                  })}
-                </div>
               </>
             )}
 
@@ -1156,41 +1076,6 @@ export function ControlDock({
                         : 'Single Strikes'}
                     </button>
                   </div>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_left')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'انزلاق يسار' : 'Slip Left'}</span>
-                    <span className="font-mono-tabular text-[#0284C7]">A</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('roll_left')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'دحرجة / انخفاض' : 'Roll / Duck'}</span>
-                    <span className="font-mono-tabular text-[#D97706]">S</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_right')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'انزلاق يمين' : 'Slip Right'}</span>
-                    <span className="font-mono-tabular text-[#0284C7]">D</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('pull_back')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'سحب للخلف' : 'Pull Back'}</span>
-                    <span className="font-mono-tabular text-[#059669]">W</span>
-                  </button>
                 </div>
               </>
             )}
@@ -1283,49 +1168,6 @@ export function ControlDock({
                     ? 'الكم الكيس الثقيل في اللحظة التي يبتعد فيها الحبل دون كسر دورانه، وتفادَ عصي المدرب في نفس الوقت!'
                     : 'Punch the heavy bag cleanly while the orbiting rope clears the front lane, and evade coach sticks simultaneously!'}
                 </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualStrike('cross')}
-                    className="col-span-2 sm:col-span-1 min-h-[42px] py-2 px-3 rounded-xl bg-[#059669] hover:bg-[#047857] text-xs font-extrabold text-white flex items-center justify-between cursor-pointer transition-colors"
-                  >
-                    <span>{lang === 'ar' ? 'لكم الكيس' : 'Punch Bag'}</span>
-                    <span className="font-mono-tabular text-[10px] text-white/80">Space</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_left')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'انزلاق يسار' : 'Slip Left'}</span>
-                    <span className="font-mono-tabular text-[#0284C7]">A</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('roll_left')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'دحرجة' : 'Roll'}</span>
-                    <span className="font-mono-tabular text-[#D97706]">S</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_right')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'انزلاق يمين' : 'Slip Right'}</span>
-                    <span className="font-mono-tabular text-[#0284C7]">D</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('pull_back')}
-                    className="min-h-[42px] py-2 px-3 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] flex items-center justify-between cursor-pointer"
-                  >
-                    <span>{lang === 'ar' ? 'سحب للخلف' : 'Pull Back'}</span>
-                    <span className="font-mono-tabular text-[#059669]">W</span>
-                  </button>
-                </div>
               </>
             )}
 
@@ -1360,52 +1202,6 @@ export function ControlDock({
                       </button>
                     ))}
                   </div>
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_left')}
-                    className="min-h-[42px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'يسار (A)' : 'Slip L'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('roll_left')}
-                    className="min-h-[42px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'دحرجة (S)' : 'Roll'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_right')}
-                    className="min-h-[42px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'يمين (D)' : 'Slip R'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('pull_back')}
-                    className="min-h-[42px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'سحب (W)' : 'Pull'}
-                  </button>
-                </div>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  {sparringCounters.map((mvId) => {
-                    const mv = BOXING_MOVES[mvId];
-                    return (
-                      <button
-                        key={mvId}
-                        type="button"
-                        onClick={() => onTriggerManualStrike(mvId)}
-                        className="min-h-[38px] py-1.5 px-2.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-xs font-bold text-[#991B1B] flex items-center justify-between cursor-pointer"
-                      >
-                        <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                        <span className="font-display font-bold text-[#EF1F1F]">{mv.code}</span>
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
             )}
@@ -1507,48 +1303,16 @@ export function ControlDock({
 
             {/* TACTICS FEINT & DECISION */}
             {interactiveSubMode === 'tactics' && (
-              <div className="flex flex-col gap-2">
-                <div className="text-xs text-[#0B0D11] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2 text-center font-semibold">
-                  {lang === 'ar'
-                    ? 'أخضر = اضرب الكف الصحيح | أحمر = تفادَ | أصفر = تراجع للخلف'
-                    : 'GREEN = Hit Correct Mitt | RED = Evade / Slip | YELLOW = Pull / Step Back'}
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualStrike('jab')}
-                    className="min-h-[42px] py-2 px-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-xs font-bold text-white cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'ضرب يسار (1)' : 'Hit Left (1)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualStrike('cross')}
-                    className="min-h-[42px] py-2 px-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-xs font-bold text-white cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'ضرب يمين (2)' : 'Hit Right (2)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_left')}
-                    className="min-h-[42px] py-2 px-2.5 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs font-bold text-white cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'تفادَ (أحمر)' : 'Evade (Red)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('pull_back')}
-                    className="min-h-[42px] py-2 px-2.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-xs font-bold text-white cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'تراجع (أصفر)' : 'Back (Yellow)'}
-                  </button>
-                </div>
+              <div className="text-xs text-[#0B0D11] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2 text-center font-semibold">
+                {lang === 'ar'
+                  ? 'أخضر = اضرب الكف الصحيح | أحمر = تفادَ | أصفر = تراجع للخلف'
+                  : 'GREEN = Hit Correct Mitt | RED = Evade / Slip | YELLOW = Pull / Step Back'}
               </div>
             )}
 
             {/* 3D DOUBLE-END BAG (DUAL ELASTIC CORD TIMING) */}
             {interactiveSubMode === 'doubleend' && (
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2">
                   <span className="text-[11px] font-bold text-[#475569]">
                     {lang === 'ar' ? 'شدّ الحبال المطاطية' : 'Elastic Cord Tension'}
@@ -1576,104 +1340,33 @@ export function ControlDock({
                     ))}
                   </div>
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualStrike('jab')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-xs font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'جاب (1)' : 'Jab (1)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualStrike('cross')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'كروس (2)' : 'Cross (2)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualStrike('lead_hook')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#1E293B] hover:bg-[#334155] text-xs font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'هوك (3)' : 'Hook (3)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_right')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'تفادي' : 'Slip'}
-                  </button>
+                <div className="text-xs font-medium text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2 text-center">
+                  {cameraActive
+                    ? lang === 'ar'
+                      ? 'الكاميرا نشطة — سدد لكماتك لتحريك الكرة المزدوجة وتفادَ ارتدادها.'
+                      : 'Camera Live — Punch to snap the double-end bag and slip its rebound.'
+                    : lang === 'ar'
+                    ? 'فعّل الكاميرا ليتفاعل الكيس مع لكماتك الحقيقية أو تدرّب بالإيقاع الصوتي.'
+                    : 'Enable Camera for live punch physics or train with audio rhythm cues.'}
                 </div>
               </div>
             )}
 
             {/* 3D SPEED BAG RHYTHM */}
             {interactiveSubMode === 'speedbag' && (
-              <div className="flex flex-col gap-2">
-                <div className="text-xs font-medium text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2 text-center">
-                  {lang === 'ar'
-                    ? 'اضرب كيس السرعة بإيقاع متناوب (يسار ثم يمين) أو وجّه لكماتك أمام الكاميرا لرفع سلسلة الإيقاع (BPM).'
-                    : 'Tap Left & Right in steady rhythm (or click the 3D bag / punch on camera) to build your Speed Bag BPM streak.'}
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerSpeedBagHit('left')}
-                    className="min-h-[46px] py-2.5 px-3 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-xs sm:text-sm font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'ضربة يسار (L)' : 'Left Rhythm Hit (L)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerSpeedBagHit('right')}
-                    className="min-h-[46px] py-2.5 px-3 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs sm:text-sm font-bold text-white active:scale-[0.98] transition-transform cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'ضربة يمين (R)' : 'Right Rhythm Hit (R)'}
-                  </button>
-                </div>
+              <div className="text-xs font-medium text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2 text-center">
+                {lang === 'ar'
+                  ? 'وجّه لكماتك بإيقاع متناوب (يسار ثم يمين) أمام الكاميرا لرفع سلسلة الإيقاع (BPM).'
+                  : 'Throw alternating Left & Right punches on camera to build your Speed Bag BPM streak.'}
               </div>
             )}
 
             {/* 3D MAIZE / SLIP BAG */}
             {interactiveSubMode === 'slipbag' && (
-              <div className="flex flex-col gap-2">
-                <div className="text-xs font-medium text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2 text-center">
-                  {lang === 'ar'
-                    ? 'تملّص يميناً ويساراً مع تأرجح الكيس ثم وجّه كاونتر سريع عند مروره في المنتصف.'
-                    : 'Slip left and right in rhythm with the swinging maize bag, then snap a counter when it crosses center.'}
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_left')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'تملّص يسار' : 'Slip L'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('roll_left')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'دحرجة' : 'Roll'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_right')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'تملّص يمين' : 'Slip R'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualStrike('cross')}
-                    className="min-h-[44px] py-2 px-2 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-xs font-bold text-white cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'كاونتر!' : 'Counter!'}
-                  </button>
-                </div>
+              <div className="text-xs font-medium text-[#475569] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-3 py-2 text-center">
+                {lang === 'ar'
+                  ? 'تملّص برأسك يميناً ويساراً مع تأرجح الكيس ثم وجّه كاونتر سريع عند مروره في المنتصف.'
+                  : 'Slip left and right in rhythm with the swinging maize bag, then snap a counter across center.'}
               </div>
             )}
           </div>
@@ -1937,86 +1630,8 @@ export function ControlDock({
                     {settings.tempoSpeed.toFixed(2)}x
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setManualPadOpen((v) => !v)}
-                  aria-expanded={manualPadOpen}
-                  className={`min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                    manualPadOpen
-                      ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
-                      : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#475569]'
-                  }`}
-                >
-                  <span>{lang === 'ar' ? 'تحكم يدوي' : 'Manual Pad'}</span>
-                  {manualPadOpen ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
-                </button>
               </div>
             </div>
-
-            {manualPadOpen && (
-              <>
-                {/* Defense Strip: Slips + Roll + High-Guard Block + Pull Back */}
-                <div className="grid grid-cols-5 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_left')}
-                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'يسار' : 'Slip L'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('roll_left')}
-                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'دحرجة' : 'Roll'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onTriggerSparringBlock}
-                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#0B0D11] hover:bg-[#1E293B] text-[11px] font-bold text-white cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'صدّ عالية' : 'Block'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('slip_right')}
-                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'يمين' : 'Slip R'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTriggerManualDodge('pull_back')}
-                    className="min-h-[42px] py-2 px-1.5 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[11px] font-bold text-[#0B0D11] cursor-pointer"
-                  >
-                    {lang === 'ar' ? 'سحب' : 'Pull'}
-                  </button>
-                </div>
-
-                {/* Free-Initiative Offensive Strikes (Attack anytime!) */}
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  {sparringCounters.map((mvId) => {
-                    const mv = BOXING_MOVES[mvId];
-                    return (
-                      <button
-                        key={mvId}
-                        type="button"
-                        onClick={() => onTriggerManualStrike(mvId)}
-                        className="min-h-[40px] py-1.5 px-2.5 rounded-xl bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FECACA] text-[11px] font-bold text-[#991B1B] flex items-center justify-between gap-1 cursor-pointer transition-colors"
-                      >
-                        <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                        <span className="font-display font-bold text-[#EF1F1F]">{mv.code}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
           </div>
         )}
 
@@ -2078,23 +1693,6 @@ export function ControlDock({
                   </span>
                 </div>
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              {headFootButtons.map((mvId) => {
-                const mv = BOXING_MOVES[mvId];
-                return (
-                  <button
-                    key={mvId}
-                    type="button"
-                    onClick={() => onTriggerHeadFootAction(mvId)}
-                    className="min-h-[42px] flex items-center justify-between px-3 py-2 rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-xs font-bold text-[#0B0D11] cursor-pointer transition-colors"
-                  >
-                    <span className="truncate">{lang === 'ar' ? mv.nameAr : mv.nameEn}</span>
-                    <span className="font-mono-tabular font-bold text-[#0284C7] ms-1">{mv.code}</span>
-                  </button>
-                );
-              })}
             </div>
           </div>
         )}

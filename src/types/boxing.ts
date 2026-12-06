@@ -614,18 +614,14 @@ export type BreathingPatternId = 'combat_exhale' | 'corner_reset' | 'box_recover
 
 export type CameraFramingMode = 'full_body' | 'upper_body' | 'too_close' | 'searching';
 
+export type CameraSensitivity = 'low' | 'balanced' | 'high';
+
 export interface CameraTrackerState {
   active: boolean;
   calibrated: boolean;
   loadingPose: boolean;
   engine: 'mediapipe' | 'optical';
-  poseModelTier: 'movenet' | 'lite' | 'full';
-  personalModelActive: boolean;
-  personalModelSeparation: number;
-  calibrationStep: 'idle' | 'ready' | 'guard' | 'left_punch' | 'right_punch' | 'review';
-  calibrationProgress: number; // 0..1 within current step
-  calibrationDetectedLeft: number;
-  calibrationDetectedRight: number;
+  sensitivity: CameraSensitivity;
   error: string | null;
   headZone: 'center' | 'left' | 'right' | 'duck' | 'pull';
   guardStatus: 'high' | 'low' | 'unknown';
