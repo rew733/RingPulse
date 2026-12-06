@@ -1150,7 +1150,10 @@ export class SlipBag3D {
   private swingPhase = 0;
   private extraVelX = 0;
   private extraAngleX = 0;
+  private extraVelZ = 0;
+  private extraAngleZ = 0;
   private squash = 0;
+  private hitFlash = 0;
   private currentSwingSide: 'left' | 'right' | 'center' = 'center';
 
   constructor() {
@@ -1204,9 +1207,11 @@ export class SlipBag3D {
     this.group.visible = false;
   }
 
-  public strike(power = 1.0) {
-    this.extraVelX -= 4.8 * power;
-    this.squash = Math.min(1, this.squash + 0.65 * power);
+  public strike(power = 1.0, lateralDir = 0) {
+    this.extraVelX -= 8.8 * power;
+    this.extraVelZ += lateralDir * 6.2 * power;
+    this.squash = Math.min(1, this.squash + 0.85 * power);
+    this.hitFlash = 1.0;
   }
 
   public getSwingSide(): 'left' | 'right' | 'center' {
@@ -1224,20 +1229,29 @@ export class SlipBag3D {
     else if (lateralAngle < -0.11) this.currentSwingSide = 'left';
     else this.currentSwingSide = 'center';
 
-    // Spring recovery from counter strikes along depth axis
-    this.extraVelX += (-26 * this.extraAngleX - 3.6 * this.extraVelX) * dt;
-    this.extraAngleX = THREE.MathUtils.clamp(this.extraAngleX + this.extraVelX * dt, -0.45, 0.35);
+    // Spring recovery from counter strikes along depth & lateral axes
+    this.extraVelX += (-22 * this.extraAngleX - 3.2 * this.extraVelX) * dt;
+    this.extraAngleX = THREE.MathUtils.clamp(this.extraAngleX + this.extraVelX * dt, -0.88, 0.42);
 
-    this.ropePivot.rotation.z = lateralAngle;
+    this.extraVelZ += (-20 * this.extraAngleZ - 3.4 * this.extraVelZ) * dt;
+    this.extraAngleZ = THREE.MathUtils.clamp(this.extraAngleZ + this.extraVelZ * dt, -0.65, 0.65);
+
+    this.ropePivot.rotation.z = lateralAngle + this.extraAngleZ;
     this.ropePivot.rotation.x = this.extraAngleX + Math.cos(this.swingPhase * 2) * 0.04;
 
     this.squash = THREE.MathUtils.damp(this.squash, 0, 12, dt);
-    this.bagMesh.scale.set(1 + this.squash * 0.14, 1 - this.squash * 0.09, 1 - this.squash * 0.16);
+    this.bagMesh.scale.set(1 + this.squash * 0.16, 1 - this.squash * 0.10, 1 - this.squash * 0.18);
 
-    this.guideRingMat.color.setHex(
-      this.currentSwingSide === 'center' ? 0x10b981 : 0xf59e0b
-    );
-    this.guideRingMat.opacity = 0.35 + Math.abs(Math.sin(this.swingPhase)) * 0.45;
+    this.hitFlash = THREE.MathUtils.damp(this.hitFlash, 0, 10, dt);
+    if (this.hitFlash > 0.08) {
+      this.guideRingMat.color.setHex(0x34d399);
+      this.guideRingMat.opacity = Math.min(1, 0.65 + this.hitFlash * 0.35);
+    } else {
+      this.guideRingMat.color.setHex(
+        this.currentSwingSide === 'center' ? 0x10b981 : 0xf59e0b
+      );
+      this.guideRingMat.opacity = 0.35 + Math.abs(Math.sin(this.swingPhase)) * 0.45;
+    }
   }
 
   public dispose() {

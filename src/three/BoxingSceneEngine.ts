@@ -495,8 +495,8 @@ export class BoxingSceneEngine {
     this.speedBag.strike(side, power);
   }
 
-  public strikeSlipBag(power = 1.0) {
-    this.slipBag.strike(power);
+  public strikeSlipBag(power = 1.0, lateralDir = 0) {
+    this.slipBag.strike(power, lateralDir);
   }
 
   public getSlipBagSide(): 'left' | 'right' | 'center' {

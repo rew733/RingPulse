@@ -116,6 +116,7 @@ import { TopBar } from './components/TopBar';
 import { HomeHubView } from './components/HomeHubView';
 import { ArenaViewport } from './components/ArenaViewport';
 import { ControlDock } from './components/ControlDock';
+import { CameraCalibrationModal } from './components/CameraCalibrationModal';
 import { FighterStudioPanel } from './components/FighterStudioPanel';
 import { ProfileSetupPanel } from './components/ProfileSetupPanel';
 import { ExtrasHubPanel } from './components/ExtrasHubPanel';
@@ -177,6 +178,7 @@ export function App() {
   const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('formcheck');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [cameraCalModalOpen, setCameraCalModalOpen] = useState(false);
   const [tvMode, setTvMode] = useState(false);
 
   // Pro Suite (Extras) live states
@@ -475,7 +477,11 @@ export function App() {
   const cameraActiveRef = useRef<boolean>(false);
 
   const cobraPhaseRef = useRef<'ready' | 'rebound' | 'counter'>('ready');
+  const cobraReboundTimerRef = useRef<number>(0);
+  const cobraSettleTimerRef = useRef<number>(0);
   const doubleEndPhaseRef = useRef<'ready' | 'rebound' | 'sweetspot'>('ready');
+  const doubleEndReboundTimerRef = useRef<number>(0);
+  const doubleEndSettleTimerRef = useRef<number>(0);
   const doubleEndLastSideRef = useRef<'left' | 'right'>('right');
   const reactionStateRef = useRef<{
     phase: 'idle' | 'waiting' | 'burst';
@@ -932,10 +938,22 @@ export function App() {
       }
 
       if (mode === 'cobra') {
-        const power = move === 'cross' || move === 'rear_hook' ? 1.25 : 0.95;
-        const lateral = side === 'left' ? 0.55 : -0.55;
+        const isPower =
+          move === 'cross' ||
+          move === 'rear_hook' ||
+          move === 'lead_hook' ||
+          move === 'rear_uppercut';
+        const power = isPower ? 1.32 : 0.98;
+        const lateral =
+          move === 'lead_hook'
+            ? 1.15
+            : move === 'rear_hook'
+            ? -1.15
+            : side === 'left'
+            ? 0.65
+            : -0.65;
         sceneRef.current?.strikeCobraBag(power, lateral);
-        audioEngine.playCobraSnap();
+        audioEngine.playSoftPunchImpact(isPower);
         const isCounter = cobraPhaseRef.current === 'counter';
         if (isCounter) {
           cobraPhaseRef.current = 'ready';
@@ -947,6 +965,41 @@ export function App() {
           streak: prev.streak + 1,
           phase: isCounter ? 'ready' : prev.phase,
         }));
+
+        // In live camera mode, the Cobra Bag ONLY rebounds because of YOUR real punch!
+        if (cameraActiveRef.current) {
+          clearTimeout(cobraReboundTimerRef.current);
+          clearTimeout(cobraSettleTimerRef.current);
+          sceneRef.current?.setCobraReboundWarning(false);
+          cobraPhaseRef.current = 'ready';
+          setActiveCueTitle(
+            s.lang === 'ar' ? `إصابة كوبرا ${def.code} — استعد للارتداد!` : `Cobra Hit ${def.code} — Watch Rebound!`
+          );
+          cobraReboundTimerRef.current = window.setTimeout(() => {
+            if (!sessionRunningRef.current || activeModeRef.current !== 'cobra') return;
+            const curS = settingsRef.current;
+            cobraPhaseRef.current = 'rebound';
+            sceneRef.current?.setCobraReboundWarning(true);
+            setCobraHud((prev) => ({ ...prev, phase: 'rebound' }));
+            setActiveCueTitle(
+              curS.lang === 'ar' ? 'ارتداد الكوبرا — انزلق برأسك!' : 'Cobra Rebound — SLIP!'
+            );
+            cobraSettleTimerRef.current = window.setTimeout(() => {
+              if (!sessionRunningRef.current || activeModeRef.current !== 'cobra') return;
+              sceneRef.current?.setCobraReboundWarning(false);
+              if (cobraPhaseRef.current === 'rebound') {
+                cobraPhaseRef.current = 'ready';
+                setCobraHud((prev) => ({ ...prev, phase: 'ready' }));
+                setActiveCueTitle(
+                  settingsRef.current.lang === 'ar'
+                    ? 'الكوبرا جاهزة — سدد لكمتك!'
+                    : 'Cobra Ready — Snap Your Punch!'
+                );
+              }
+            }, 900);
+          }, 480);
+        }
+
         showFlash(
           isCounter
             ? s.lang === 'ar'
@@ -962,21 +1015,21 @@ export function App() {
 
       if (mode === 'doubleend') {
         const isPower = move === 'cross' || move === 'rear_hook' || move === 'lead_hook';
-        const power = isPower ? 1.22 : 0.96;
+        const power = isPower ? 1.25 : 0.98;
         const lateral =
           move === 'lead_hook'
-            ? 0.92
+            ? 0.95
             : move === 'rear_hook'
-            ? -0.92
+            ? -0.95
             : side === 'left'
-            ? 0.42
-            : -0.42;
-        const vertical = move === 'lead_uppercut' || move === 'rear_uppercut' ? 0.85 : 0.12;
+            ? 0.48
+            : -0.48;
+        const vertical = move === 'lead_uppercut' || move === 'rear_uppercut' ? 0.85 : 0.14;
         const sweet =
           (sceneRef.current?.isDoubleEndSweetSpot() ?? true) ||
           doubleEndPhaseRef.current === 'sweetspot';
         sceneRef.current?.strikeDoubleEndBag(power, lateral, vertical);
-        audioEngine.playCobraSnap();
+        audioEngine.playSoftPunchImpact(isPower);
         if (sweet) {
           audioEngine.playSuccessChime();
           if (doubleEndPhaseRef.current === 'sweetspot') {
@@ -994,6 +1047,41 @@ export function App() {
             phase: sweet ? 'ready' : prev.phase,
           };
         });
+
+        // In live camera mode, rapid 1-2-3 flurries chain freely; rebound slip window opens after your combo!
+        if (cameraActiveRef.current) {
+          clearTimeout(doubleEndReboundTimerRef.current);
+          clearTimeout(doubleEndSettleTimerRef.current);
+          sceneRef.current?.setDoubleEndReboundCue(false);
+          doubleEndPhaseRef.current = 'ready';
+          setActiveCueTitle(
+            s.lang === 'ar' ? `إصابة مزدوجة ${def.code} — تابع الإيقاع!` : `Double-End Hit ${def.code} — Keep Snapping!`
+          );
+          doubleEndReboundTimerRef.current = window.setTimeout(() => {
+            if (!sessionRunningRef.current || activeModeRef.current !== 'doubleend') return;
+            const curS = settingsRef.current;
+            doubleEndPhaseRef.current = 'rebound';
+            sceneRef.current?.setDoubleEndReboundCue(true);
+            setDoubleEndHud((prev) => ({ ...prev, phase: 'rebound' }));
+            setActiveCueTitle(
+              curS.lang === 'ar' ? 'ارتداد الحبلين — تملّص سريع!' : 'Dual-Cord Rebound — SLIP!'
+            );
+            doubleEndSettleTimerRef.current = window.setTimeout(() => {
+              if (!sessionRunningRef.current || activeModeRef.current !== 'doubleend') return;
+              sceneRef.current?.setDoubleEndReboundCue(false);
+              if (doubleEndPhaseRef.current === 'rebound') {
+                doubleEndPhaseRef.current = 'ready';
+                setDoubleEndHud((prev) => ({ ...prev, phase: 'ready' }));
+                setActiveCueTitle(
+                  settingsRef.current.lang === 'ar'
+                    ? 'الكرة المزدوجة جاهزة — اضربها بإيقاعك الحر!'
+                    : 'Double-End Ready — Strike at Your Own Rhythm!'
+                );
+              }
+            }, 880);
+          }, 520);
+        }
+
         showFlash(
           sweet
             ? s.lang === 'ar'
@@ -1032,8 +1120,13 @@ export function App() {
 
       if (mode === 'slipbag') {
         const bagSide = sceneRef.current?.getSlipBagSide() ?? 'center';
-        sceneRef.current?.strikeSlipBag(1.0);
-        const isPower = move === 'cross' || move === 'rear_hook' || move === 'lead_hook' || move === 'rear_uppercut';
+        const isPower =
+          move === 'cross' ||
+          move === 'rear_hook' ||
+          move === 'lead_hook' ||
+          move === 'rear_uppercut';
+        const lateralDir = side === 'left' ? 1 : -1;
+        sceneRef.current?.strikeSlipBag(isPower ? 1.25 : 0.95, lateralDir);
         audioEngine.playSoftPunchImpact(isPower);
         setSlipBagHud((prev) => ({
           ...prev,
@@ -1771,6 +1864,11 @@ export function App() {
     startCamera,
     stopCamera,
     calibrate,
+    setPoseModelTier,
+    startPersonalCalibration,
+    cancelPersonalCalibration,
+    finishCalibrationReview,
+    clearPersonalModel,
     startReplayRecording,
     stopReplayRecording,
     clearReplayClip,
@@ -3263,9 +3361,36 @@ export function App() {
     };
   }, [sessionRunning, isRestPhase, activeMode, headFootFocus, triggerFighterMove]);
 
-  // 3D Cobra / Double-End Reflex Bag Loop (Strike -> Whip Rebound -> Slip -> Counter!)
+  // 3D Cobra / Double-End Reflex Bag Loop
+  // Camera ON -> 100% reactive physics (stays still until YOU punch, no scripted speech/auto-swings).
+  // Camera OFF -> Coach-led rhythm & rebound cycle.
   useEffect(() => {
     if (!sessionRunning || isRestPhase || activeMode !== 'cobra') return;
+
+    if (cameraState.active) {
+      const s = settingsRef.current;
+      cobraPhaseRef.current = 'ready';
+      sceneRef.current?.setCobraReboundWarning(false);
+      setCobraHud((prev) => ({ ...prev, phase: 'ready' }));
+      setActiveComboMoves([]);
+      setActiveStepIndex(-1);
+      setActiveCueTitle(
+        s.lang === 'ar'
+          ? 'الكوبرا جاهزة — سدد لكمتك لتبدأ الحركة والارتداد!'
+          : 'Cobra Ready — Strike to Launch & Rebound!'
+      );
+      setActiveCueSub(
+        s.lang === 'ar'
+          ? 'تتحرك الكرة حسب لكماتك الحقيقية فقط، ثم انزلق عند الارتداد'
+          : 'Ball reacts strictly to your real punches, then slip the rebound'
+      );
+      return () => {
+        clearTimeout(cobraReboundTimerRef.current);
+        clearTimeout(cobraSettleTimerRef.current);
+        cobraPhaseRef.current = 'ready';
+        sceneRef.current?.setCobraReboundWarning(false);
+      };
+    }
 
     let cancelled = false;
     let t1 = 0;
@@ -3318,25 +3443,14 @@ export function App() {
         t3 = window.setTimeout(() => {
           if (cancelled) return;
           sceneRef.current?.setCobraReboundWarning(false);
-          if (cobraPhaseRef.current === 'rebound' && cameraActiveRef.current) {
-            audioEngine.playMissThud();
-            setCobraHud((prev) => ({ ...prev, streak: 0, phase: 'ready' }));
-            showFlash(
-              settingsRef.current.lang === 'ar' ? 'أصابك الارتداد!' : 'Caught by Rebound!',
-              'danger'
-            );
-          } else {
-            if (!cameraActiveRef.current) {
-              setCobraHud((prev) => ({ ...prev, slips: prev.slips + 1, phase: 'counter' }));
-            }
-            cobraPhaseRef.current = 'counter';
-            if (settingsRef.current.voiceCoachEnabled) {
-              audioEngine.speak('كاونتر كروس!', 'Counter cross!', settingsRef.current.voiceCoachLang, true);
-            }
-            setActiveCueTitle(
-              settingsRef.current.lang === 'ar' ? 'كاونتر فوري: 2 كروس!' : 'Snap Counter: 2 Cross!'
-            );
+          setCobraHud((prev) => ({ ...prev, slips: prev.slips + 1, phase: 'counter' }));
+          cobraPhaseRef.current = 'counter';
+          if (settingsRef.current.voiceCoachEnabled) {
+            audioEngine.speak('كاونتر كروس!', 'Counter cross!', settingsRef.current.voiceCoachLang, true);
           }
+          setActiveCueTitle(
+            settingsRef.current.lang === 'ar' ? 'كاونتر فوري: 2 كروس!' : 'Snap Counter: 2 Cross!'
+          );
           t1 = window.setTimeout(runCobraCycle, Math.max(780, Math.round(1100 / settingsRef.current.tempoSpeed)));
         }, reboundWindow);
       }, strikeWindow);
@@ -3348,14 +3462,43 @@ export function App() {
       clearTimeout(t1);
       clearTimeout(t2);
       clearTimeout(t3);
+      clearTimeout(cobraReboundTimerRef.current);
+      clearTimeout(cobraSettleTimerRef.current);
       cobraPhaseRef.current = 'ready';
       sceneRef.current?.setCobraReboundWarning(false);
     };
-  }, [sessionRunning, isRestPhase, activeMode, showFlash]);
+  }, [sessionRunning, isRestPhase, activeMode, cameraState.active, showFlash]);
 
-  // 3D Double-End Bag Loop (Dual Elastic Cord Rhythm: Snap Combo -> Whip Rebound -> Slip -> Sweet-Spot Counter)
+  // 3D Double-End Bag Loop
+  // Camera ON -> 100% reactive physics (stays still until YOU punch, no scripted speech/auto-swings).
+  // Camera OFF -> Coach-led dual-cord rhythm cycle.
   useEffect(() => {
     if (!sessionRunning || isRestPhase || activeMode !== 'doubleend') return;
+
+    if (cameraState.active) {
+      const s = settingsRef.current;
+      doubleEndPhaseRef.current = 'ready';
+      sceneRef.current?.setDoubleEndReboundCue(false);
+      setDoubleEndHud((prev) => ({ ...prev, phase: 'ready' }));
+      setActiveComboMoves([]);
+      setActiveStepIndex(-1);
+      setActiveCueTitle(
+        s.lang === 'ar'
+          ? 'الكرة المزدوجة جاهزة — اضربها بإيقاعك الحر!'
+          : 'Double-End Ready — Strike at Your Own Rhythm!'
+      );
+      setActiveCueSub(
+        s.lang === 'ar'
+          ? 'الكرة تتحرك استجابةً للكماتك الحقيقية فقط — تابع ارتداد الحبلين وتملّص'
+          : 'Ball moves strictly in response to your real strikes — track and slip the rebound'
+      );
+      return () => {
+        clearTimeout(doubleEndReboundTimerRef.current);
+        clearTimeout(doubleEndSettleTimerRef.current);
+        doubleEndPhaseRef.current = 'ready';
+        sceneRef.current?.setDoubleEndReboundCue(false);
+      };
+    }
 
     let cancelled = false;
     let t1 = 0;
@@ -3418,28 +3561,17 @@ export function App() {
         t3 = window.setTimeout(() => {
           if (cancelled) return;
           sceneRef.current?.setDoubleEndReboundCue(false);
-          if (doubleEndPhaseRef.current === 'rebound' && cameraActiveRef.current) {
-            audioEngine.playMissThud();
-            setDoubleEndHud((prev) => ({ ...prev, streak: 0, phase: 'ready' }));
-            showFlash(
-              settingsRef.current.lang === 'ar' ? 'فاتك التفادي!' : 'Missed the Slip!',
-              'danger'
-            );
-          } else {
-            if (!cameraActiveRef.current) {
-              setDoubleEndHud((prev) => ({
-                ...prev,
-                slips: prev.slips + 1,
-                phase: 'sweetspot',
-              }));
-            }
-            doubleEndPhaseRef.current = 'sweetspot';
-            setActiveCueTitle(
-              settingsRef.current.lang === 'ar'
-                ? 'نافذة المنتصف — اضرب 1-2!'
-                : 'Sweet Spot Open — Snap 1-2!'
-            );
-          }
+          setDoubleEndHud((prev) => ({
+            ...prev,
+            slips: prev.slips + 1,
+            phase: 'sweetspot',
+          }));
+          doubleEndPhaseRef.current = 'sweetspot';
+          setActiveCueTitle(
+            settingsRef.current.lang === 'ar'
+              ? 'نافذة المنتصف — اضرب 1-2!'
+              : 'Sweet Spot Open — Snap 1-2!'
+          );
           t1 = window.setTimeout(
             runCycle,
             Math.max(700, Math.round((1020 * curScale) / settingsRef.current.tempoSpeed))
@@ -3454,10 +3586,12 @@ export function App() {
       clearTimeout(t1);
       clearTimeout(t2);
       clearTimeout(t3);
+      clearTimeout(doubleEndReboundTimerRef.current);
+      clearTimeout(doubleEndSettleTimerRef.current);
       doubleEndPhaseRef.current = 'ready';
       sceneRef.current?.setDoubleEndReboundCue(false);
     };
-  }, [sessionRunning, isRestPhase, activeMode, showFlash]);
+  }, [sessionRunning, isRestPhase, activeMode, cameraState.active, showFlash]);
 
   // Standalone Timed Drill Engines (Reaction Burst, Conditioning HIIT/Rope, BPM Metronome, Warmup & Fight IQ)
   useDrillEngines({
@@ -4482,7 +4616,7 @@ export function App() {
             headFootHud={headFootHud}
             footworkCompassEnabled={settings.footworkCompassEnabled}
             cameraState={cameraState}
-            onCalibrateCamera={calibrate}
+            onCalibrateCamera={() => setCameraCalModalOpen(true)}
             onStopCamera={stopCamera}
             customModelName={customModelName}
             audioOnlyMode={settings.audioOnlyMode}
@@ -4680,8 +4814,9 @@ export function App() {
               settings={settings}
               onUpdateSettings={updateSettings}
               cameraActive={cameraState.active}
+              personalModelActive={cameraState.personalModelActive}
               onToggleCamera={() => (cameraState.active ? stopCamera() : startCamera())}
-              onCalibrateCamera={calibrate}
+              onCalibrateCamera={() => setCameraCalModalOpen(true)}
               onTriggerManualStrike={(mv) => handleStrikeAction(mv)}
               onTriggerManualDodge={handleDodgeAction}
               onTriggerSparringBlock={handleSparringBlock}
@@ -5041,6 +5176,23 @@ export function App() {
               }
             : clearReplayClip
         }
+      />
+      <CameraCalibrationModal
+        open={cameraCalModalOpen}
+        lang={settings.lang}
+        voiceCoachEnabled={settings.voiceCoachEnabled}
+        voiceCoachLang={settings.voiceCoachLang}
+        cameraState={cameraState}
+        videoRef={videoRef}
+        overlayCanvasRef={overlayCanvasRef}
+        onStartCamera={startCamera}
+        onQuickHeadCalibrate={calibrate}
+        onSetPoseModelTier={setPoseModelTier}
+        onStartPersonalCalibration={startPersonalCalibration}
+        onCancelPersonalCalibration={cancelPersonalCalibration}
+        onFinishCalibrationReview={finishCalibrationReview}
+        onClearPersonalModel={clearPersonalModel}
+        onClose={() => setCameraCalModalOpen(false)}
       />
       <OfflineBanner lang={settings.lang} hidden={tvMode || isImmersiveRound} />
     </div>

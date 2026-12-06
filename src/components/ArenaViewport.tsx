@@ -1297,7 +1297,7 @@ export function ArenaViewport({
 
       {/* Live Camera PiP (Adaptive Upper-Body / Full-Body MediaPipe Pose + Optical Fallback) */}
       {cameraState.active && !audioOnlyMode && (
-        <div className="absolute bottom-3 md:bottom-auto md:top-24 end-3 md:end-8 z-20 w-36 sm:w-44 bg-[#0B0F17]/95 backdrop-blur-md border border-white/15 rounded-2xl overflow-hidden shadow-2xl">
+        <div className="absolute bottom-3 md:bottom-auto md:top-24 end-3 md:end-8 z-20 w-36 sm:w-44 bg-[#0B0F17] border border-white/15 rounded-2xl overflow-hidden shadow-2xl">
           <div className="relative w-full h-24 sm:h-28 bg-black">
             <video
               ref={videoRef}
@@ -1378,6 +1378,15 @@ export function ArenaViewport({
                 : lang === 'ar'
                 ? 'انخفاض'
                 : 'Duck'}
+              <span className="text-[#94A3B8] text-[9px] ms-1">
+                ·{' '}
+                {cameraState.poseModelTier === 'movenet'
+                  ? 'MoveNet'
+                  : cameraState.poseModelTier === 'full'
+                  ? 'Full'
+                  : 'Lite'}
+                {cameraState.personalModelActive ? ' ✓' : ''}
+              </span>
             </span>
             <div className="flex items-center gap-1">
               <button

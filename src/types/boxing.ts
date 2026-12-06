@@ -619,6 +619,13 @@ export interface CameraTrackerState {
   calibrated: boolean;
   loadingPose: boolean;
   engine: 'mediapipe' | 'optical';
+  poseModelTier: 'movenet' | 'lite' | 'full';
+  personalModelActive: boolean;
+  personalModelSeparation: number;
+  calibrationStep: 'idle' | 'ready' | 'guard' | 'left_punch' | 'right_punch' | 'review';
+  calibrationProgress: number; // 0..1 within current step
+  calibrationDetectedLeft: number;
+  calibrationDetectedRight: number;
   error: string | null;
   headZone: 'center' | 'left' | 'right' | 'duck' | 'pull';
   guardStatus: 'high' | 'low' | 'unknown';

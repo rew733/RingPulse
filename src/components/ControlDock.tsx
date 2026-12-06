@@ -83,6 +83,7 @@ interface ControlDockProps {
   settings: TrainingSettings;
   onUpdateSettings: (patch: Partial<TrainingSettings>) => void;
   cameraActive: boolean;
+  personalModelActive: boolean;
   onToggleCamera: () => void;
   onCalibrateCamera: () => void;
   onTriggerManualStrike: (move: Exclude<MoveId, 'idle'>) => void;
@@ -152,6 +153,7 @@ export function ControlDock({
   settings,
   onUpdateSettings,
   cameraActive,
+  personalModelActive,
   onToggleCamera,
   onCalibrateCamera,
   onTriggerManualStrike,
@@ -363,10 +365,27 @@ export function ControlDock({
               <button
                 type="button"
                 onClick={onCalibrateCamera}
-                title={lang === 'ar' ? 'إعادة معايرة الكاميرا' : 'Recalibrate Camera'}
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#E2E8F0] text-[#D97706] cursor-pointer"
+                title={
+                  lang === 'ar'
+                    ? 'معايرة ذكاء الكاميرا (15 ثانية) وتبديل Full/Lite'
+                    : 'Smart Camera Calibration (15s) & Full/Lite'
+                }
+                className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  personalModelActive
+                    ? 'bg-[#ECFDF5] hover:bg-[#D1FAE5] border-[#A7F3D0] text-[#047857]'
+                    : 'bg-[#FFFBEB] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#B45309]'
+                }`}
               >
-                <Crosshair className="w-3.5 h-3.5" />
+                <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {personalModelActive
+                    ? lang === 'ar'
+                      ? 'ذكاء شخصي ✓'
+                      : 'AI Calibrated ✓'
+                    : lang === 'ar'
+                    ? 'معايرة 15ث'
+                    : '15s Calibrate'}
+                </span>
               </button>
             )}
 
