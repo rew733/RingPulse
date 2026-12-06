@@ -12,7 +12,7 @@ interface UseCameraTrackerOptions {
   onGuardDropAlert?: () => void;
 }
 
-type Landmark3D = { x: number; y: number; z: number; visibility?: number };
+type Landmark3D = { x: number; y: number; z: number; visibility?: number; presence?: number };
 
 type PoseLandmarkerInstance = {
   detectForVideo: (
@@ -636,6 +636,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       }
 
       const nose = lm[0];
+      const lEye = lm[2];
+      const rEye = lm[5];
       const lShoulder = lm[11];
       const rShoulder = lm[12];
       const lElbow = lm[13];
@@ -645,16 +647,21 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       const lHip = lm[23];
       const rHip = lm[24];
 
-      const bodyVisible =
-        (nose.visibility ?? 0.8) >= 0.25 &&
-        (lShoulder.visibility ?? 0.8) >= 0.25 &&
-        (rShoulder.visibility ?? 0.8) >= 0.25;
+      const faceVisible =
+        (nose.visibility ?? 0.8) >= 0.35 &&
+        (nose.presence ?? 1) >= 0.5 &&
+        nose.x >= 0.02 &&
+        nose.x <= 0.98 &&
+        nose.y >= 0.02 &&
+        nose.y <= 0.98;
 
-      if (!bodyVisible) {
+      if (!faceVisible) {
         if (uiMirrorRef.current.framingMode !== 'searching') {
           uiMirrorRef.current.framingMode = 'searching';
           setState((prev) => ({ ...prev, framingMode: 'searching' }));
         }
+        const ov = overlayCanvasRef.current;
+        if (ov) ov.getContext('2d')?.clearRect(0, 0, ov.width, ov.height);
         return;
       }
 
@@ -663,13 +670,36 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       const aspect =
         vid.videoHeight > 0 && vid.videoWidth > 0 ? vid.videoHeight / vid.videoWidth : 0.75;
 
+      // Anatomical check: verify real shoulders are actually visible BELOW and WIDER than the face.
+      // Without this, BlazePose hallucinates miniature shoulders & arms right over the eyes/nose when zoomed in on a face!
+      const eyeSpan = Math.max(
+        0.02,
+        Math.hypot(lEye.x - rEye.x, (lEye.y - rEye.y) * aspect)
+      );
+      const rawShoulderSpan = Math.hypot(
+        lShoulder.x - rShoulder.x,
+        (lShoulder.y - rShoulder.y) * aspect
+      );
+      const shoulderY = (lShoulder.y + rShoulder.y) * 0.5;
+      const shouldersConfident =
+        (lShoulder.visibility ?? 0) >= 0.5 &&
+        (rShoulder.visibility ?? 0) >= 0.5 &&
+        (lShoulder.presence ?? 1) >= 0.55 &&
+        (rShoulder.presence ?? 1) >= 0.55 &&
+        lShoulder.y <= 0.98 &&
+        rShoulder.y <= 0.98;
+      const shouldersAnatomical =
+        shoulderY > nose.y + eyeSpan * 0.65 &&
+        rawShoulderSpan > eyeSpan * 1.95 &&
+        eyeSpan < 0.22;
+      const shouldersReal = shouldersConfident && shouldersAnatomical;
+
       // 1. Head tracking (fast light EMA, zero lag)
       const rawX = 1 - nose.x;
       const rawY = nose.y;
-      const rawSpan = Math.max(
-        0.1,
-        Math.hypot(lShoulder.x - rShoulder.x, (lShoulder.y - rShoulder.y) * aspect)
-      );
+      const rawSpan = shouldersReal
+        ? Math.max(0.1, rawShoulderSpan)
+        : Math.max(0.16, eyeSpan * 3.4);
 
       if (tr.prevTs === 0) {
         tr.smoothX = rawX;
@@ -701,14 +731,17 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       }
 
       const hipsVisible =
+        shouldersReal &&
         Boolean(lHip && rHip) &&
-        (lHip.visibility ?? 0) > 0.35 &&
-        (rHip.visibility ?? 0) > 0.35 &&
+        (lHip.visibility ?? 0) > 0.45 &&
+        (rHip.visibility ?? 0) > 0.45 &&
+        (lHip.presence ?? 1) > 0.5 &&
+        (rHip.presence ?? 1) > 0.5 &&
         lHip.y < 0.96 &&
         rHip.y < 0.96;
 
       const framingMode: CameraFramingMode =
-        tr.smoothSpan > 0.76
+        !shouldersReal || tr.smoothSpan > 0.76
           ? 'too_close'
           : hipsVisible && tr.smoothSpan < 0.36
           ? 'full_body'
@@ -716,13 +749,13 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
       const dxHead = tr.smoothX - tr.baseX;
       const dyHead = tr.smoothY - tr.baseY;
-      const spanRatio = tr.smoothSpan / Math.max(0.1, tr.baseSpan);
+      const spanRatio = shouldersReal ? tr.smoothSpan / Math.max(0.1, tr.baseSpan) : 1;
       const slipThresh = Math.max(0.06, Math.min(0.13, tr.smoothSpan * 0.26));
       const duckThresh = Math.max(0.07, Math.min(0.145, tr.smoothSpan * 0.30));
 
       let zone: 'center' | 'left' | 'right' | 'duck' | 'pull' = 'center';
       if (dyHead > duckThresh) zone = 'duck';
-      else if (spanRatio < 0.83 && dyHead < 0.045) zone = 'pull';
+      else if (shouldersReal && spanRatio < 0.83 && dyHead < 0.045) zone = 'pull';
       else if (dxHead < -slipThresh) zone = 'left';
       else if (dxHead > slipThresh) zone = 'right';
 
@@ -734,18 +767,26 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         optionsRef.current.onHeadZoneChange?.(zone);
       }
 
-      // 2. Guard status
-      const shoulderY = (lShoulder.y + rShoulder.y) * 0.5;
+      // 2. Per-arm real presence & visibility check (eliminates ghost wrists when arms are off-screen!)
+      const isRealArmVisible = (e: Landmark3D, w: Landmark3D): boolean => {
+        if (!shouldersReal) return false;
+        const wristInView = w.x >= 0.01 && w.x <= 0.99 && w.y >= 0.01 && w.y <= 0.97;
+        if (!wristInView) return false;
+        const wVis = w.visibility ?? 0;
+        const wPres = w.presence ?? 1;
+        const eVis = e.visibility ?? 0;
+        const ePres = e.presence ?? 1;
+        return wVis >= 0.42 && wPres >= 0.55 && eVis >= 0.35 && ePres >= 0.5;
+      };
+
       const guardBand = Math.max(0.13, tr.smoothSpan * 0.5);
-      const inFrameLoose = (p: Landmark3D) =>
-        p.x >= -0.05 && p.x <= 1.05 && p.y >= -0.05 && p.y <= 1.05;
-      const lVis = (lWrist.visibility ?? 0) >= 0.25 && inFrameLoose(lWrist);
-      const rVis = (rWrist.visibility ?? 0) >= 0.25 && inFrameLoose(rWrist);
+      const lVis = isRealArmVisible(lElbow, lWrist);
+      const rVis = isRealArmVisible(rElbow, rWrist);
       const wristsUp =
         (lVis && lWrist.y < shoulderY + guardBand) ||
         (rVis && rWrist.y < shoulderY + guardBand);
       const guardStatus: 'high' | 'low' | 'unknown' =
-        !lVis && !rVis ? 'unknown' : wristsUp ? 'high' : 'low';
+        !shouldersReal || (!lVis && !rVis) ? 'unknown' : wristsUp ? 'high' : 'low';
 
       if (guardStatus === 'low') {
         if (tr.guardLowSince === 0) tr.guardLowSince = now;
@@ -885,7 +926,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         optionsRef.current.onPunchImpulse?.('right', rRes.punchType, rRes.speed);
       }
 
-      // 4. Direct <canvas> skeleton drawing (zero React re-renders)
+      // 4. Direct <canvas> skeleton drawing (aligned with object-cover video; only draws truly visible arms!)
       const ov = overlayCanvasRef.current;
       if (ov) {
         const octx = ov.getContext('2d');
@@ -899,51 +940,74 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
               : 'rgba(16,185,129,0.8)';
           drawFramingBrackets(octx, ov.width, ov.height, bracketColor);
 
-          const pt = (p: { x: number; y: number }) => ({
-            x: (1 - p.x) * ov.width,
-            y: p.y * ov.height,
+          // Exact object-cover projection matching <video className="object-cover scale-x-[-1]" />
+          const vw = vid.videoWidth || ov.width;
+          const vh = vid.videoHeight || ov.height;
+          const coverScale = Math.max(ov.width / vw, ov.height / vh);
+          const drawW = vw * coverScale;
+          const drawH = vh * coverScale;
+          const offX = (ov.width - drawW) * 0.5;
+          const offY = (ov.height - drawH) * 0.5;
+
+          const ptMirrored = (mx: number, y: number) => ({
+            x: offX + mx * drawW,
+            y: offY + y * drawH,
           });
-          const ls = pt(lShoulder);
-          const rs = pt(rShoulder);
-          const le = pt(lElbow);
-          const re = pt(rElbow);
-          const lw = pt(lWrist);
-          const rw = pt(rWrist);
+          const pt = (p: { x: number; y: number }) => ptMirrored(1 - p.x, p.y);
 
-          octx.strokeStyle = guardStatus === 'low' ? '#EF4444' : '#38BDF8';
-          octx.lineWidth = 2.2;
-          octx.beginPath();
-          octx.moveTo(ls.x, ls.y);
-          octx.lineTo(rs.x, rs.y);
-          octx.moveTo(ls.x, ls.y);
-          octx.lineTo(le.x, le.y);
-          octx.lineTo(lw.x, lw.y);
-          octx.moveTo(rs.x, rs.y);
-          octx.lineTo(re.x, re.y);
-          octx.lineTo(rw.x, rw.y);
-          octx.stroke();
+          if (shouldersReal) {
+            const ls = pt(lShoulder);
+            const rs = pt(rShoulder);
+            octx.strokeStyle = guardStatus === 'low' ? '#EF4444' : '#38BDF8';
+            octx.lineWidth = 2.2;
+            octx.beginPath();
+            octx.moveTo(ls.x, ls.y);
+            octx.lineTo(rs.x, rs.y);
+            if (lVis) {
+              const le = pt(lElbow);
+              const lw = pt(lWrist);
+              octx.moveTo(ls.x, ls.y);
+              octx.lineTo(le.x, le.y);
+              octx.lineTo(lw.x, lw.y);
+            }
+            if (rVis) {
+              const re = pt(rElbow);
+              const rw = pt(rWrist);
+              octx.moveTo(rs.x, rs.y);
+              octx.lineTo(re.x, re.y);
+              octx.lineTo(rw.x, rw.y);
+            }
+            octx.stroke();
 
+            const lFlash = now - tr.left.lastPunchAt < 220;
+            const rFlash = now - tr.right.lastPunchAt < 220;
+            if (lVis) {
+              const lw = pt(lWrist);
+              octx.fillStyle = lFlash ? '#10B981' : '#38BDF8';
+              octx.beginPath();
+              octx.arc(lw.x, lw.y, lFlash ? 5.5 : 4, 0, Math.PI * 2);
+              octx.fill();
+            }
+            if (rVis) {
+              const rw = pt(rWrist);
+              octx.fillStyle = rFlash ? '#10B981' : '#38BDF8';
+              octx.beginPath();
+              octx.arc(rw.x, rw.y, rFlash ? 5.5 : 4, 0, Math.PI * 2);
+              octx.fill();
+            }
+          }
+
+          const headBase = ptMirrored(tr.baseX, tr.baseY);
+          const headCur = ptMirrored(tr.smoothX, tr.smoothY);
           octx.strokeStyle = zone === 'center' ? 'rgba(248,250,252,0.5)' : '#10B981';
           octx.lineWidth = 1.5;
           octx.beginPath();
-          octx.ellipse(tr.baseX * ov.width, tr.baseY * ov.height, 14, 18, 0, 0, Math.PI * 2);
+          octx.ellipse(headBase.x, headBase.y, 14, 18, 0, 0, Math.PI * 2);
           octx.stroke();
 
           octx.fillStyle = zone === 'center' ? '#F59E0B' : '#10B981';
           octx.beginPath();
-          octx.arc(tr.smoothX * ov.width, tr.smoothY * ov.height, 4.2, 0, Math.PI * 2);
-          octx.fill();
-
-          const lFlash = now - tr.left.lastPunchAt < 220;
-          const rFlash = now - tr.right.lastPunchAt < 220;
-          octx.fillStyle = lFlash ? '#10B981' : '#38BDF8';
-          octx.beginPath();
-          octx.arc(lw.x, lw.y, lFlash ? 5.5 : 4, 0, Math.PI * 2);
-          octx.fill();
-
-          octx.fillStyle = rFlash ? '#10B981' : '#38BDF8';
-          octx.beginPath();
-          octx.arc(rw.x, rw.y, rFlash ? 5.5 : 4, 0, Math.PI * 2);
+          octx.arc(headCur.x, headCur.y, 4.2, 0, Math.PI * 2);
           octx.fill();
         }
       }
