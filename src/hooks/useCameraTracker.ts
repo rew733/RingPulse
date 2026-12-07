@@ -64,8 +64,33 @@ const SENSITIVITY_PRESETS: Record<
     minHandVel: number;
     minFwdZ: number;
     cooldownMs: number;
+    altGapMs: number;
+    snapMult: number;
+    resetDelayMs: number;
   }
 > = {
+  ultra: {
+    minReach3D: 0.5,
+    minElbow3D: 82,
+    minReachGain: 0.038,
+    minHandVel: 0.42,
+    minFwdZ: 0.058,
+    cooldownMs: 90,
+    altGapMs: 50,
+    snapMult: 1.0,
+    resetDelayMs: 45,
+  },
+  very_high: {
+    minReach3D: 0.56,
+    minElbow3D: 90,
+    minReachGain: 0.055,
+    minHandVel: 0.58,
+    minFwdZ: 0.085,
+    cooldownMs: 115,
+    altGapMs: 70,
+    snapMult: 1.12,
+    resetDelayMs: 65,
+  },
   high: {
     minReach3D: 0.62,
     minElbow3D: 98,
@@ -73,6 +98,9 @@ const SENSITIVITY_PRESETS: Record<
     minHandVel: 0.78,
     minFwdZ: 0.12,
     cooldownMs: 145,
+    altGapMs: 95,
+    snapMult: 1.25,
+    resetDelayMs: 90,
   },
   balanced: {
     minReach3D: 0.69,
@@ -81,6 +109,9 @@ const SENSITIVITY_PRESETS: Record<
     minHandVel: 1.05,
     minFwdZ: 0.16,
     cooldownMs: 175,
+    altGapMs: 95,
+    snapMult: 1.25,
+    resetDelayMs: 90,
   },
   low: {
     minReach3D: 0.76,
@@ -89,13 +120,24 @@ const SENSITIVITY_PRESETS: Record<
     minHandVel: 1.45,
     minFwdZ: 0.22,
     cooldownMs: 220,
+    altGapMs: 110,
+    snapMult: 1.25,
+    resetDelayMs: 95,
   },
 };
 
 function loadSavedSensitivity(): CameraSensitivity {
   try {
     const raw = localStorage.getItem(SENSITIVITY_STORAGE_KEY);
-    if (raw === 'low' || raw === 'balanced' || raw === 'high') return raw;
+    if (
+      raw === 'low' ||
+      raw === 'balanced' ||
+      raw === 'high' ||
+      raw === 'very_high' ||
+      raw === 'ultra'
+    ) {
+      return raw;
+    }
   } catch {
     // ignore storage errors
   }
@@ -857,7 +899,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         // Reset cooldown once fist pulls back or after short recovery window
         if (!track.ready) {
           const retracted = reach < preset.minReach3D - 0.06 && elbowDeg < preset.minElbow3D - 8;
-          const timedReset = now - track.lastPunchAt > preset.cooldownMs + 90 && dz <= 0.01;
+          const timedReset =
+            now - track.lastPunchAt > preset.cooldownMs + preset.resetDelayMs && dz <= 0.01;
           if (retracted || timedReset) {
             track.ready = true;
           }
@@ -889,7 +932,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
         // Signal B: Fast Hook / Uppercut / Speed Bag snap
         const snapPunch =
-          relVel >= preset.minHandVel * 1.25 &&
+          relVel >= preset.minHandVel * preset.snapMult &&
           (elbowDeg >= preset.minElbow3D - 14 || reach >= preset.minReach3D - 0.05) &&
           (wristFromNose2D >= 0.42 || fwdZ >= preset.minFwdZ * 0.85);
 
@@ -910,7 +953,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       let firedType: PunchClass | null = null;
 
       const gapFor = (side: 'left' | 'right') =>
-        tr.lastGlobalPunchSide === side ? preset.cooldownMs : 95;
+        tr.lastGlobalPunchSide === side ? preset.cooldownMs : preset.altGapMs;
 
       if (lRes.fired && now - tr.lastGlobalPunchAt > gapFor('left') && (!rRes.fired || lRes.speed >= rRes.speed)) {
         firedSide = 'left';

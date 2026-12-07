@@ -334,22 +334,31 @@ export function ControlDock({
                       { id: 'low', ar: 'دقيقة', en: 'Low' },
                       { id: 'balanced', ar: 'متوازنة', en: 'Mid' },
                       { id: 'high', ar: 'عالية', en: 'High' },
+                      { id: 'very_high', ar: 'عالية جداً', en: 'V.High' },
+                      { id: 'ultra', ar: 'عالية ألترا', en: 'Ultra' },
                     ] as const
-                  ).map((lvl) => (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      onClick={() => onChangeCameraSensitivity(lvl.id)}
-                      title={lang === 'ar' ? 'حساسية الكاميرا' : 'Camera Sensitivity'}
-                      className={`min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                        cameraSensitivity === lvl.id
-                          ? 'bg-[#0B0D11] text-white'
-                          : 'text-[#64748B] hover:text-[#0B0D11]'
-                      }`}
-                    >
-                      {lang === 'ar' ? lvl.ar : lvl.en}
-                    </button>
-                  ))}
+                  ).map((lvl) => {
+                    const active = cameraSensitivity === lvl.id;
+                    const activeStyle =
+                      lvl.id === 'ultra'
+                        ? 'bg-[#DC2626] text-white'
+                        : lvl.id === 'very_high'
+                        ? 'bg-[#E11D48] text-white'
+                        : 'bg-[#0B0D11] text-white';
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => onChangeCameraSensitivity(lvl.id)}
+                        title={lang === 'ar' ? 'حساسية الكاميرا' : 'Camera Sensitivity'}
+                        className={`min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          active ? activeStyle : 'text-[#64748B] hover:text-[#0B0D11]'
+                        }`}
+                      >
+                        {lang === 'ar' ? lvl.ar : lvl.en}
+                      </button>
+                    );
+                  })}
                 </div>
                 <button
                   type="button"

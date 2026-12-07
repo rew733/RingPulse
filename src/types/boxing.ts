@@ -614,7 +614,7 @@ export type BreathingPatternId = 'combat_exhale' | 'corner_reset' | 'box_recover
 
 export type CameraFramingMode = 'full_body' | 'upper_body' | 'too_close' | 'searching';
 
-export type CameraSensitivity = 'low' | 'balanced' | 'high';
+export type CameraSensitivity = 'low' | 'balanced' | 'high' | 'very_high' | 'ultra';
 
 export interface CameraTrackerState {
   active: boolean;

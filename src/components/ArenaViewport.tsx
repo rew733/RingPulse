@@ -1380,7 +1380,15 @@ export function ArenaViewport({
                 : 'Duck'}
               <span className="text-[#94A3B8] text-[9px] ms-1">
                 ·{' '}
-                {cameraState.sensitivity === 'high'
+                {cameraState.sensitivity === 'ultra'
+                  ? lang === 'ar'
+                    ? 'ألترا'
+                    : 'Ultra'
+                  : cameraState.sensitivity === 'very_high'
+                  ? lang === 'ar'
+                    ? 'عالية جداً'
+                    : 'V.High'
+                  : cameraState.sensitivity === 'high'
                   ? lang === 'ar'
                     ? 'عالية'
                     : 'High'
