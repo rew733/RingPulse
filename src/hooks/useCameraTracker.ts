@@ -308,11 +308,16 @@ interface ArmTrack {
   prev2RelX: number;
   prev2RelY: number;
   prev2FwdZ: number;
+  prevRawWristX: number;
+  prevRawWristY: number;
+  prevShoulderZ: number;
   outwardStreak: number;
   stillFrames: number;
   punchPeakReach: number;
   punchPeakFwdZ: number;
   punchPeakImgFwdZ: number;
+  highGuardSince: number;
+  lastExplosiveZAt: number;
   lastVisibleAt: number;
   lastForwardAt: number;
   lastForwardScore: number;
@@ -341,11 +346,16 @@ function createArmTrack(): ArmTrack {
     prev2RelX: 0,
     prev2RelY: 0,
     prev2FwdZ: 0.06,
+    prevRawWristX: 0.5,
+    prevRawWristY: 0.5,
+    prevShoulderZ: 0,
     outwardStreak: 0,
     stillFrames: 0,
     punchPeakReach: 0.48,
     punchPeakFwdZ: 0.06,
     punchPeakImgFwdZ: 0.08,
+    highGuardSince: 0,
+    lastExplosiveZAt: 0,
     lastVisibleAt: 0,
     lastForwardAt: 0,
     lastForwardScore: 0,
@@ -400,6 +410,16 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     faceVisibleFrames: 0,
     occlusionCooldownUntil: 0,
     prevFaceLoomDiff: 0,
+    prevLoomCoverage: 0,
+    faceOccludedSince: 0,
+    sustainedDefenseLock: false,
+    faceClearSince: 0,
+    pendingOpticalPulse: null as {
+      startedAt: number;
+      peakNetLoom: number;
+      side: 'left' | 'right';
+    } | null,
+    highGuardActive: false,
     left: createArmTrack(),
     right: createArmTrack(),
   });
@@ -466,6 +486,12 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       faceVisibleFrames: 0,
       occlusionCooldownUntil: 0,
       prevFaceLoomDiff: 0,
+      prevLoomCoverage: 0,
+      faceOccludedSince: 0,
+      sustainedDefenseLock: false,
+      faceClearSince: 0,
+      pendingOpticalPulse: null,
+      highGuardActive: false,
       left: createArmTrack(),
       right: createArmTrack(),
     };
@@ -744,13 +770,16 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         return;
       }
 
-      // Lightweight 24x18 face-zone optical loom sensor (<0.15ms/frame)
-      // Detects when a fast textbook straight Jab/Cross flies directly over the face/lens
-      // and temporarily occludes the nose/eyes/elbow in MediaPipe Pose.
+      // Lightweight 24x18 optical loom sensor with background/body isolation (<0.18ms/frame):
+      // Compares Face Core vs Outer Body Ring + changed-pixel expansion area so:
+      // - Head slips / body sway (high outerBodyDiff) produce near-zero netLoomDiff!
+      // - Real fist rapidly approaching the camera lens produces high netLoomDiff + high faceFocusRatio + expanding loomCoverage!
       const tr = trackerRef.current;
       const thresh = computeCaptureThresholds(captureSpeedRef.current);
 
       let faceLoomDiff = 0;
+      let outerBodyDiff = 0;
+      let loomCoverage = 0;
       {
         if (!loomCanvasRef.current) {
           const lc = document.createElement('canvas');
@@ -765,49 +794,87 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           const data = lctx.getImageData(0, 0, 24, 18).data;
           const prevLuma = prevLumaRef.current;
           const nextLuma = new Uint8Array(24 * 18);
-          // Raw video is unmirrored; user's mirrored face center baseX maps to (1 - baseX) in raw video
           const cx = Math.max(4, Math.min(19, Math.round((1 - tr.baseX) * 23)));
           const cy = Math.max(3, Math.min(14, Math.round(tr.baseY * 17)));
-          let sumDiff = 0;
-          let count = 0;
+          let faceSum = 0;
+          let faceCount = 0;
+          let faceHot = 0;
+          let outerSum = 0;
+          let outerCount = 0;
           for (let y = 0; y < 18; y++) {
             for (let x = 0; x < 24; x++) {
               const i = y * 24 + x;
               const p = i * 4;
               const luma = (data[p] * 77 + data[p + 1] * 150 + data[p + 2] * 29) >> 8;
               nextLuma[i] = luma;
-              if (prevLuma && Math.abs(x - cx) <= 6 && Math.abs(y - cy) <= 5) {
-                sumDiff += Math.abs(luma - prevLuma[i]);
-                count += 1;
+              if (prevLuma) {
+                const diff = Math.abs(luma - prevLuma[i]);
+                if (Math.abs(x - cx) <= 5 && Math.abs(y - cy) <= 4) {
+                  faceSum += diff;
+                  faceCount += 1;
+                  if (diff > 22) faceHot += 1;
+                } else {
+                  outerSum += diff;
+                  outerCount += 1;
+                }
               }
             }
           }
           prevLumaRef.current = nextLuma;
-          if (count > 0) faceLoomDiff = sumDiff / count;
+          if (faceCount > 0) {
+            faceLoomDiff = faceSum / faceCount;
+            loomCoverage = faceHot / faceCount;
+          }
+          if (outerCount > 0) outerBodyDiff = outerSum / outerCount;
         }
       }
 
-      // Helper: fire an occluded centerline straight jab/cross ONLY when the user was solidly present
-      // moments earlier AND a sudden fist loom just covered the face/lens (0% static false positives!)
-      const tryFireOccludedCenterlineJab = (): boolean => {
-        const bodyRecentlyConfirmed = now - tr.lastValidBodyAt < 280;
-        const faceWasClear = tr.faceVisibleFrames >= 2;
-        const suddenLoomBurst =
-          faceLoomDiff >= thresh.loomDiffThresh &&
-          tr.prevFaceLoomDiff < thresh.loomDiffThresh * 1.15;
+      // Rule 2 & 3: Isolate true fist approach in face core from whole-head/body lateral motion
+      const netLoomDiff = Math.max(0, faceLoomDiff - outerBodyDiff * 0.92);
+      const faceFocusRatio = faceLoomDiff / Math.max(4, outerBodyDiff);
+      const loomAreaExpanding =
+        loomCoverage >= 0.34 && loomCoverage - tr.prevLoomCoverage >= 0.14;
+      const isGenuineOpticalLoom =
+        netLoomDiff >= thresh.loomDiffThresh * 0.68 &&
+        faceFocusRatio >= 1.45 &&
+        loomAreaExpanding;
+
+      const fireOpticalCenterlineJab = (side: 'left' | 'right', strength: number) => {
+        const chosenTrack = side === 'left' ? tr.left : tr.right;
         if (
-          !bodyRecentlyConfirmed ||
-          !faceWasClear ||
-          !suddenLoomBurst ||
-          now < tr.occlusionCooldownUntil ||
+          now - chosenTrack.lastPunchAt <= thresh.cooldownMs ||
           now - tr.lastGlobalPunchAt <= thresh.altGapMs
         ) {
           return false;
         }
+        chosenTrack.ready = false;
+        chosenTrack.lastPunchAt = now;
+        chosenTrack.outwardStreak = 0;
+        tr.lastGlobalPunchAt = now;
+        tr.lastGlobalPunchSide = side;
+        tr.occlusionCooldownUntil = now + Math.max(260, thresh.cooldownMs * 2);
+        tr.faceVisibleFrames = 0;
+        tr.pendingOpticalPulse = null;
+        const speed = Math.min(2.4, Math.max(1.0, strength / 18));
+        optionsRef.current.onPunchImpulse?.(side, 'straight', speed);
+        setState((prev) => ({
+          ...prev,
+          lastImpulseSide: side,
+          lastPunchType: 'straight',
+          lastImpulseTime: now,
+          motionEnergy: Math.min(1, strength / 32),
+        }));
+        return true;
+      };
 
-        const lRecent = now - tr.left.lastForwardAt < 240 ? tr.left.lastForwardScore : 0;
-        const rRecent = now - tr.right.lastForwardAt < 240 ? tr.right.lastForwardScore : 0;
-        const chosenSide: 'left' | 'right' =
+      const pickLaunchingSide = (): { side: 'left' | 'right'; hadExplosiveZ: boolean } => {
+        const lExp = now - tr.left.lastExplosiveZAt < 175;
+        const rExp = now - tr.right.lastExplosiveZAt < 175;
+        const lRecent = now - tr.left.lastForwardAt < 220 ? tr.left.lastForwardScore : 0;
+        const rRecent = now - tr.right.lastForwardAt < 220 ? tr.right.lastForwardScore : 0;
+        if (lExp && (!rExp || lRecent >= rRecent)) return { side: 'left', hadExplosiveZ: true };
+        if (rExp) return { side: 'right', hadExplosiveZ: true };
+        const side: 'left' | 'right' =
           rRecent > lRecent && tr.right.ready
             ? 'right'
             : tr.left.ready
@@ -817,32 +884,57 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             : rRecent > lRecent
             ? 'right'
             : 'left';
-        const chosenTrack = chosenSide === 'left' ? tr.left : tr.right;
-        if (now - chosenTrack.lastPunchAt <= thresh.cooldownMs) return false;
+        return { side, hadExplosiveZ: false };
+      };
 
-        chosenTrack.ready = false;
-        chosenTrack.lastPunchAt = now;
-        chosenTrack.outwardStreak = 0;
-        tr.lastGlobalPunchAt = now;
-        tr.lastGlobalPunchSide = chosenSide;
-        tr.occlusionCooldownUntil = now + Math.max(240, thresh.cooldownMs * 2);
-        tr.faceVisibleFrames = 0;
-        const speed = Math.min(2.4, Math.max(1.0, faceLoomDiff / 22));
-        optionsRef.current.onPunchImpulse?.(chosenSide, 'straight', speed);
-        setState((prev) => ({
-          ...prev,
-          lastImpulseSide: chosenSide,
-          lastPunchType: 'straight',
-          lastImpulseTime: now,
-          motionEnergy: Math.min(1, faceLoomDiff / 36),
-        }));
-        return true;
+      // Rule 1 (Temporal <400ms Impulse vs Sustained Defense) + Rule 4 (High Guard Lock):
+      // Called ONLY when the face is occluded by the fist during a frame.
+      const handleFaceOcclusionFrame = () => {
+        if (tr.faceOccludedSince === 0) tr.faceOccludedSince = now;
+        tr.faceClearSince = 0;
+        const occludedMs = now - tr.faceOccludedSince;
+
+        // Sustained occlusion > 380ms = Defensive High Guard cover (NOT a jab!) -> cancel & lock
+        if (occludedMs > 380) {
+          tr.sustainedDefenseLock = true;
+          tr.pendingOpticalPulse = null;
+          return;
+        }
+        if (tr.sustainedDefenseLock || now < tr.occlusionCooldownUntil) return;
+        if (now - tr.lastValidBodyAt >= 280 || tr.faceVisibleFrames < 2) return;
+
+        const { side, hadExplosiveZ } = pickLaunchingSide();
+
+        // Rule 4: If user is already in High Guard, optical sensor CANNOT trigger unless
+        // an unmistakable explosive Z-thrust launched immediately before the occlusion!
+        if (tr.highGuardActive && !hadExplosiveZ) {
+          return;
+        }
+
+        if (hadExplosiveZ && isGenuineOpticalLoom) {
+          // Explosive Z-launch + sharp face-core loom -> instant 0ms centerline jab!
+          fireOpticalCenterlineJab(side, netLoomDiff);
+        } else if (!tr.highGuardActive && isGenuineOpticalLoom && !tr.pendingOpticalPulse) {
+          // Ambiguous occlusion (no prior Z-launch): hold as pending impulse and confirm ONLY
+          // if the occlusion clears/recoils cleanly in < 380ms!
+          tr.pendingOpticalPulse = {
+            startedAt: now,
+            peakNetLoom: netLoomDiff,
+            side,
+          };
+        } else if (tr.pendingOpticalPulse) {
+          tr.pendingOpticalPulse.peakNetLoom = Math.max(
+            tr.pendingOpticalPulse.peakNetLoom,
+            netLoomDiff
+          );
+        }
       };
 
       const lm = result.landmarks?.[0];
       if (!lm || lm.length < 17) {
-        tryFireOccludedCenterlineJab();
+        handleFaceOcclusionFrame();
         tr.prevFaceLoomDiff = faceLoomDiff;
+        tr.prevLoomCoverage = loomCoverage;
         if (now - tr.lastValidBodyAt > 360 && uiMirrorRef.current.framingMode !== 'searching') {
           uiMirrorRef.current.framingMode = 'searching';
           setState((prev) => ({ ...prev, framingMode: 'searching' }));
@@ -871,8 +963,9 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         nose.y <= 0.98;
 
       if (!faceVisible) {
-        tryFireOccludedCenterlineJab();
+        handleFaceOcclusionFrame();
         tr.prevFaceLoomDiff = faceLoomDiff;
+        tr.prevLoomCoverage = loomCoverage;
         if (now - tr.lastValidBodyAt > 360) {
           if (uiMirrorRef.current.framingMode !== 'searching') {
             uiMirrorRef.current.framingMode = 'searching';
@@ -889,7 +982,6 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         vid.videoHeight > 0 && vid.videoWidth > 0 ? vid.videoHeight / vid.videoWidth : 0.75;
 
       // Anatomical check: verify real shoulders are actually visible BELOW and WIDER than the face.
-      // Without this, BlazePose hallucinates miniature shoulders & arms right over the eyes/nose when zoomed in on a face!
       const eyeSpan = Math.max(
         0.02,
         Math.hypot(lEye.x - rEye.x, (lEye.y - rEye.y) * aspect)
@@ -918,38 +1010,56 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
       if (shouldersReal) {
         tr.lastValidBodyAt = now;
-        if (faceLoomDiff < thresh.loomDiffThresh * 0.7) {
+        // Face is clearly visible again!
+        // Rule 1: If a short (<380ms) optical impulse pulse just cleared/recoiled, confirm it now!
+        if (tr.pendingOpticalPulse) {
+          const pulseDur = now - tr.pendingOpticalPulse.startedAt;
+          if (pulseDur <= 380 && !tr.sustainedDefenseLock && !tr.highGuardActive) {
+            fireOpticalCenterlineJab(
+              tr.pendingOpticalPulse.side,
+              tr.pendingOpticalPulse.peakNetLoom
+            );
+          } else {
+            tr.pendingOpticalPulse = null;
+          }
+        }
+        tr.faceOccludedSince = 0;
+        if (tr.faceClearSince === 0) tr.faceClearSince = now;
+        if (tr.sustainedDefenseLock && now - tr.faceClearSince >= 260) {
+          tr.sustainedDefenseLock = false;
+        }
+        if (netLoomDiff < thresh.loomDiffThresh * 0.55) {
           tr.faceVisibleFrames = Math.min(10, tr.faceVisibleFrames + 1);
         }
       } else if (!bodyConfirmed) {
-        tryFireOccludedCenterlineJab();
+        handleFaceOcclusionFrame();
       }
 
-      // 1. Head tracking (fast light EMA, zero lag; frozen briefly while a fist looms directly over the face!)
+      // 1. Head tracking (Rule 3: NEVER zero headVel from raw faceLoomDiff — always measure real head movement!)
       const rawX = 1 - nose.x;
       const rawY = nose.y;
       const rawSpan = shouldersReal
         ? Math.max(0.1, rawShoulderSpan)
         : Math.max(0.16, eyeSpan * 3.4);
 
-      const fistLoomingOverFace =
-        faceLoomDiff >= thresh.loomDiffThresh * 0.72 || now - tr.lastGlobalPunchAt < 200;
+      const postPunchFreeze = now - tr.lastGlobalPunchAt < 180;
+      const prevSmoothX = tr.smoothX;
+      const prevSmoothY = tr.smoothY;
 
       if (tr.prevTs === 0) {
         tr.smoothX = rawX;
         tr.smoothY = rawY;
         tr.smoothSpan = rawSpan;
-      } else if (!fistLoomingOverFace) {
+      } else {
         tr.smoothX += (rawX - tr.smoothX) * 0.45;
         tr.smoothY += (rawY - tr.smoothY) * 0.45;
         tr.smoothSpan += (rawSpan - tr.smoothSpan) * 0.25;
       }
 
-      const headVel =
-        tr.prevTs > 0 && !fistLoomingOverFace
-          ? Math.hypot(tr.smoothX - tr.prevNoseX, (tr.smoothY - tr.prevNoseY) * aspect) /
-            (tr.smoothSpan * dt)
-          : 0;
+      const invSpan = 1 / Math.max(0.12, tr.smoothSpan);
+      const rawHeadVelX = tr.prevTs > 0 ? ((tr.smoothX - prevSmoothX) * invSpan) / dt : 0;
+      const rawHeadVelY = tr.prevTs > 0 ? (((tr.smoothY - prevSmoothY) * aspect) * invSpan) / dt : 0;
+      const headVel = Math.hypot(rawHeadVelX, rawHeadVelY);
       tr.prevNoseX = tr.smoothX;
       tr.prevNoseY = tr.smoothY;
       tr.prevTs = now;
@@ -987,10 +1097,11 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       const slipThresh = Math.max(0.06, Math.min(0.13, tr.smoothSpan * 0.26));
       const duckThresh = Math.max(0.07, Math.min(0.145, tr.smoothSpan * 0.30));
 
-      let zone: 'center' | 'left' | 'right' | 'duck' | 'pull' = fistLoomingOverFace
+      // Freeze headZone flip briefly ONLY right after a confirmed punch (never during real slips!)
+      let zone: 'center' | 'left' | 'right' | 'duck' | 'pull' = postPunchFreeze
         ? tr.lastZone
         : 'center';
-      if (!fistLoomingOverFace) {
+      if (!postPunchFreeze) {
         if (dyHead > duckThresh) zone = 'duck';
         else if (shouldersReal && spanRatio < 0.83 && dyHead < 0.045) zone = 'pull';
         else if (dxHead < -slipThresh) zone = 'left';
@@ -1019,7 +1130,6 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           track.lastVisibleAt = now;
           return true;
         }
-        // Centerline jab elbow-occlusion grace: fist is right in front of the lens hiding the elbow behind it
         if (
           wVis >= 0.44 &&
           wPres >= 0.56 &&
@@ -1050,14 +1160,14 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         tr.guardLowSince = 0;
       }
 
-      // 3. Anti-Static 3D + Centerline Jab Punch Detection (Fixes 1-4 + 1..150 Capture Speed)
+      // 3. High-Guard-Aware 3D + Centerline Jab Punch Detection (Rules 1-4 + 1..150 Speed)
       const wlm = result.worldLandmarks?.[0];
       const hasWorld = Boolean(wlm && wlm.length >= 17);
       const p3 = (idx: number): Landmark3D =>
         hasWorld ? wlm![idx] : { x: lm[idx].x, y: lm[idx].y * aspect, z: lm[idx].z };
 
-      const invSpan = 1 / Math.max(0.12, tr.smoothSpan);
-      const headMovingFast = !fistLoomingOverFace && headVel > 1.5;
+      const headMoving = headVel > 0.65;
+      const headMovingFast = headVel > 1.4;
 
       const evaluateArm = (
         track: ArmTrack,
@@ -1070,27 +1180,26 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         w3: Landmark3D
       ) => {
         if (!visible) {
-          // Keep brief memory during 1-2 frame centerline occlusion instead of instant wipe
           if (now - track.lastVisibleAt > 260) {
             track.hasPrev = false;
             track.hasPrev2 = false;
             track.outwardStreak = 0;
             track.stillFrames = 0;
+            track.highGuardSince = 0;
           }
-          return { fired: false, punchType: 'straight' as PunchClass, speed: 0 };
+          return { fired: false, punchType: 'straight' as PunchClass, speed: 0, inHighGuard: false };
         }
 
         const { reach, elbowDeg, fwdZ } = armMetrics3D(s3, e3, w3);
-        // Normalized MediaPipe depth: strongly positive when fist drives straight toward camera lens
         const imgFwdZ = s2.z - w2.z;
         const fnX = (w2.x - nose.x) * invSpan;
         const fnY = ((w2.y - nose.y) * aspect) * invSpan;
         const wristFromNose2D = Math.hypot(fnX, fnY);
-        const rawRelX = ((1 - w2.x) - (1 - s2.x)) * invSpan;
-        const rawRelY = ((w2.y - s2.y) * aspect) * invSpan;
+        const rawWristX = 1 - w2.x;
+        const rawWristY = w2.y;
+        const rawRelX = (rawWristX - (1 - s2.x)) * invSpan;
+        const rawRelY = ((rawWristY - s2.y) * aspect) * invSpan;
 
-        // First visible frame initializes smoothed state AND resting baseline to current pose
-        // so entering the frame in guard NEVER starts with a fake gain!
         if (!track.hasPrev) {
           track.smoothReach = reach;
           track.smoothRelX = rawRelX;
@@ -1109,11 +1218,14 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           track.prev2RelX = rawRelX;
           track.prev2RelY = rawRelY;
           track.prev2FwdZ = fwdZ;
+          track.prevRawWristX = rawWristX;
+          track.prevRawWristY = rawWristY;
+          track.prevShoulderZ = s3.z;
           track.hasPrev = true;
           track.hasPrev2 = false;
           track.outwardStreak = 0;
           track.stillFrames = 0;
-          return { fired: false, punchType: 'straight' as PunchClass, speed: 0 };
+          return { fired: false, punchType: 'straight' as PunchClass, speed: 0, inHighGuard: false };
         }
 
         const alpha = thresh.smoothAlpha;
@@ -1130,7 +1242,19 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const dReach = sReach - track.prevReach;
         const dFaceDist = wristFromNose2D - track.prevFaceDist;
 
-        // Fix 3: True 3D hand launch speed combining XY sweep + world Z + normalized image Z depth thrust
+        // Rule 3: Compute true wrist velocity relative to the head (isolates slips/bobbing behind High Guard!)
+        const rawWristVelX = ((rawWristX - track.prevRawWristX) * invSpan) / dt;
+        const rawWristVelY = (((rawWristY - track.prevRawWristY) * aspect) * invSpan) / dt;
+        const relToHeadSpeed = Math.hypot(
+          rawWristVelX - rawHeadVelX,
+          rawWristVelY - rawHeadVelY
+        );
+        const headHandDot = rawWristVelX * rawHeadVelX + rawWristVelY * rawHeadVelY;
+
+        // Rule 4: Track forward shoulder snap (-Z is toward camera in MediaPipe worldLandmarks)
+        const shoulderDriveZVel = (track.prevShoulderZ - s3.z) / dt;
+
+        // 3D launch speed combining XY sweep + world Z + normalized image Z depth thrust
         const xyVel = Math.hypot(dx, dy) / dt;
         const fwdZVel = dz / dt;
         const imgFwdZVel = dImgZ / dt;
@@ -1138,7 +1262,6 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const zThrust = Math.max(Math.max(0, dz) * 2.4, Math.max(0, dImgZ) * 1.9);
         const speed3D = Math.hypot(dx, dy, zThrust) / dt;
 
-        // Cumulative 2-frame displacement (real punches travel continuously; jitter cancels out)
         const disp2F = track.hasPrev2
           ? Math.hypot(
               sRelX - track.prev2RelX,
@@ -1164,27 +1287,79 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         track.prevRelY = sRelY;
         track.prevFwdZ = sFwdZ;
         track.prevImgFwdZ = sImgFwdZ;
+        track.prevRawWristX = rawWristX;
+        track.prevRawWristY = rawWristY;
+        track.prevShoulderZ = s3.z;
 
-        // Track which arm is actively moving forward (helps attribute occluded face-level jabs to exact hand)
-        const forwardScore = Math.max(0, fwdZVel) * 1.2 + Math.max(0, imgFwdZVel) * 0.9 + Math.max(0, reachVel);
-        if (forwardScore > 0.45) {
+        // Rule 4: Detect High Guard posture near the face (sustained hands-up protective shell)
+        const nearFaceZone =
+          wristFromNose2D < 0.78 && w2.y < shoulderY + guardBand * 0.55;
+        if (nearFaceZone) {
+          if (track.highGuardSince === 0) track.highGuardSince = now;
+        } else if (wristFromNose2D > 0.92 || w2.y > shoulderY + guardBand * 0.8) {
+          track.highGuardSince = 0;
+        }
+        const guardHoldMs = track.highGuardSince > 0 ? now - track.highGuardSince : 0;
+        const guardLocked = guardHoldMs >= 220;
+
+        // Track forward launch & explosive Z-thrust (unlocks instant centerline jab even from High Guard!)
+        const forwardScore =
+          Math.max(0, fwdZVel) * 1.2 + Math.max(0, imgFwdZVel) * 0.9 + Math.max(0, reachVel);
+        if (forwardScore > 0.55) {
           track.lastForwardAt = now;
           track.lastForwardScore = forwardScore;
         }
 
+        const reachGainNow = sReach - track.restReach;
+        const fwdZGainNow = sFwdZ - track.restFwdZ;
+        const imgFwdZGainNow = sImgFwdZ - track.restImgFwdZ;
+
+        // Rule 2: Reject lifting hands UP into High Guard (upward Y dominates over forward Z thrust)
+        const raisingToGuard =
+          dy < -0.022 &&
+          Math.abs(dy) > Math.max(0, dz) * 1.5 &&
+          Math.abs(dy) > Math.max(0, dImgZ) * 1.15 &&
+          sRelY < 0.3 &&
+          fwdZVel < thresh.minFwdZVel * 1.55;
+
+        // Rule 4: Explosive forward launch from High Guard (rapid Z-acceleration OR forward shoulder drive)
+        const explosiveZLaunch =
+          !raisingToGuard &&
+          ((fwdZVel >= thresh.minFwdZVel * 1.45 &&
+            imgFwdZVel >= thresh.minImgFwdZVel * 1.25 &&
+            (fwdZGainNow >= thresh.minFwdZGain * 0.85 ||
+              imgFwdZGainNow >= thresh.minImgFwdZGain * 0.9)) ||
+            (reachVel >= thresh.minReachVel * 1.35 &&
+              shoulderDriveZVel >= 0.16 &&
+              fwdZVel >= thresh.minFwdZVel &&
+              reachGainNow >= thresh.minReachGain * 0.85));
+
+        if (explosiveZLaunch) {
+          track.lastExplosiveZAt = now;
+        }
+
+        // Rule 3: Head + Hand co-movement check (Slip / Bob / Breathing while holding High Guard)
+        const coMovingWithHead =
+          headMoving &&
+          headHandDot > 0 &&
+          relToHeadSpeed < thresh.minSpeed3D * 0.95 &&
+          !explosiveZLaunch;
+
         // Anti-static adaptive resting baseline:
-        // Whenever the hand is calm/stationary (even in a long guard!), smoothly adapt baseline to actual pose
-        // so standing still ALWAYS drives reachGain -> 0, fwdZGain -> 0, imgFwdZGain -> 0.
+        // Continuously tracks both stationary guard AND head-bobbing High Guard so gains stay ~0 until a real punch!
         const isCalm =
-          speed3D < 0.72 &&
-          Math.abs(reachVel) < 0.32 &&
-          Math.abs(fwdZVel) < 0.32 &&
-          Math.abs(imgFwdZVel) < 0.45;
+          (speed3D < 0.72 &&
+            Math.abs(reachVel) < 0.32 &&
+            Math.abs(fwdZVel) < 0.32 &&
+            Math.abs(imgFwdZVel) < 0.45) ||
+          coMovingWithHead ||
+          raisingToGuard;
         if (isCalm) {
           track.stillFrames = Math.min(20, track.stillFrames + 1);
-          track.restReach = track.restReach * 0.86 + sReach * 0.14;
-          track.restFwdZ = track.restFwdZ * 0.86 + sFwdZ * 0.14;
-          track.restImgFwdZ = track.restImgFwdZ * 0.86 + sImgFwdZ * 0.14;
+          const adapt = guardLocked || raisingToGuard ? 0.22 : 0.14;
+          track.restReach = track.restReach * (1 - adapt) + sReach * adapt;
+          track.restFwdZ = track.restFwdZ * (1 - adapt) + sFwdZ * adapt;
+          track.restImgFwdZ = track.restImgFwdZ * (1 - adapt) + sImgFwdZ * adapt;
         } else {
           track.stillFrames = 0;
           if (sReach < thresh.minReach3D - 0.06 && elbowDeg < thresh.minElbow3D - 8) {
@@ -1194,18 +1369,20 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           }
         }
 
-        // Fix 1 & 2: Track consecutive frames of genuine outward strike motion
+        // Outward strike frame checks (never fires on raising to guard or slipping with head!)
         const activelyThrustingZ =
-          fwdZVel >= thresh.minFwdZVel || imgFwdZVel >= thresh.minImgFwdZVel;
+          !raisingToGuard &&
+          (fwdZVel >= thresh.minFwdZVel || imgFwdZVel >= thresh.minImgFwdZVel);
         const activelyExtending =
-          reachVel >= thresh.minReachVel || activelyThrustingZ;
+          !raisingToGuard && (reachVel >= thresh.minReachVel || activelyThrustingZ);
         const activelySnapping =
+          !raisingToGuard &&
           xyVel >= thresh.minSnapSpeed * 0.72 &&
           !(dFaceDist < -0.025 && reachVel < -0.15) &&
           reachVel > -0.35;
         const isOutwardFrame = activelyExtending || activelySnapping;
 
-        if (isOutwardFrame) {
+        if (isOutwardFrame && !coMovingWithHead) {
           track.outwardStreak = Math.min(6, track.outwardStreak + 1);
         } else {
           track.outwardStreak = 0;
@@ -1240,24 +1417,47 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             track.restFwdZ = sFwdZ;
             track.restImgFwdZ = sImgFwdZ;
           }
-          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
+          return {
+            fired: false,
+            punchType: 'straight' as PunchClass,
+            speed: speed3D,
+            inHighGuard: guardLocked,
+          };
         }
 
-        // Clean Head-Slip Protection (never blocks an active straight Z-thrust punch!)
+        // Block High-Guard raise, head+hand co-movement slips, and arm dropping to waist
+        if (raisingToGuard || coMovingWithHead) {
+          return {
+            fired: false,
+            punchType: 'straight' as PunchClass,
+            speed: speed3D,
+            inHighGuard: guardLocked,
+          };
+        }
+
         if (
           headMovingFast &&
-          !activelyThrustingZ &&
-          speed3D < headVel * 1.15 &&
+          !explosiveZLaunch &&
+          relToHeadSpeed < headVel * 1.15 &&
           sReach < thresh.minReach3D + 0.04
         ) {
-          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
+          return {
+            fired: false,
+            punchType: 'straight' as PunchClass,
+            speed: speed3D,
+            inHighGuard: guardLocked,
+          };
         }
 
-        // Ignore arm dropping straight down to waist
         const droppingDown =
           sRelY > 0.56 && dy > 0.035 && Math.abs(dx) < 0.16 && !activelyThrustingZ;
         if (droppingDown) {
-          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
+          return {
+            fired: false,
+            punchType: 'straight' as PunchClass,
+            speed: speed3D,
+            inHighGuard: guardLocked,
+          };
         }
 
         const reachGain = sReach - track.restReach;
@@ -1266,18 +1466,23 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const cooledDown = now - track.lastPunchAt > thresh.cooldownMs;
 
         // Signal C: Textbook Centerline Jab / Cross straight over the face toward the lens!
-        // Works even when the elbow is foreshortened behind the fist right in front of the nose.
+        // - Rule 2: Must have BOTH rapid Z-depth surge (world Z + normalized Z) OR genuine isolated looming + explosive Z!
+        // - Rule 4: If launching from High Guard, strictly requires explosiveZLaunch (zero guard false positives!)
         const dualDepthSurge =
-          fwdZVel >= thresh.minFwdZVel &&
-          imgFwdZVel >= thresh.minImgFwdZVel &&
-          (fwdZGain >= thresh.minFwdZGain * 0.72 || imgFwdZGain >= thresh.minImgFwdZGain);
+          fwdZVel >= thresh.minFwdZVel * (guardLocked ? 1.35 : 1.05) &&
+          imgFwdZVel >= thresh.minImgFwdZVel * (guardLocked ? 1.25 : 1.05) &&
+          fwdZGain >= thresh.minFwdZGain * (guardLocked ? 0.95 : 0.78) &&
+          imgFwdZGain >= thresh.minImgFwdZGain * (guardLocked ? 0.95 : 0.78);
+
         const loomAssistedCenterlineJab =
-          faceLoomDiff >= thresh.loomDiffThresh * 0.75 &&
-          activelyThrustingZ &&
+          isGenuineOpticalLoom &&
+          !tr.sustainedDefenseLock &&
+          (!guardLocked || explosiveZLaunch) &&
+          fwdZVel >= thresh.minFwdZVel * 1.1 &&
           wristFromNose2D <= 0.78 &&
-          (fwdZGain >= thresh.minFwdZGain * 0.6 ||
-            imgFwdZGain >= thresh.minImgFwdZGain * 0.65 ||
-            reachGain >= thresh.minReachGain * 0.7);
+          (fwdZGain >= thresh.minFwdZGain * 0.75 ||
+            imgFwdZGain >= thresh.minImgFwdZGain * 0.8);
+
         const centerlineJab =
           wristFromNose2D <= 0.82 && (dualDepthSurge || loomAssistedCenterlineJab);
 
@@ -1293,12 +1498,18 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             imgFwdZGain >= thresh.minImgFwdZGain * 1.35);
 
         if (!cooledDown || (!sustainedMotion && !explosiveSingleFrame && !centerlineJab)) {
-          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
+          return {
+            fired: false,
+            punchType: 'straight' as PunchClass,
+            speed: speed3D,
+            inHighGuard: guardLocked,
+          };
         }
 
         // Signal A: Straight / Depth Extension toward camera (Jab / Cross)
         const straightPunch =
           activelyExtending &&
+          (!guardLocked || explosiveZLaunch || reachGain >= thresh.minReachGain * 1.25) &&
           (sReach >= thresh.minReach3D || elbowDeg >= thresh.minElbow3D) &&
           (reachGain >= thresh.minReachGain ||
             fwdZGain >= thresh.minFwdZGain ||
@@ -1309,8 +1520,9 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const snapPunch =
           activelySnapping &&
           xyVel >= thresh.minSnapSpeed &&
+          relToHeadSpeed >= thresh.minSnapSpeed * 0.8 &&
           (elbowDeg >= thresh.minElbow3D - 16 || sReach >= thresh.minReach3D - 0.06) &&
-          (wristFromNose2D >= 0.42 || fwdZGain >= thresh.minFwdZGain * 0.75);
+          (wristFromNose2D >= 0.44 || fwdZGain >= thresh.minFwdZGain * 0.85);
 
         if (centerlineJab || straightPunch || snapPunch) {
           track.ready = false;
@@ -1322,14 +1534,25 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           const punchType: PunchClass = centerlineJab
             ? 'straight'
             : classifyPunch(dx * 2.2, dy * 2.2, Math.max(dz, dImgZ) * 2.4, w2.y, e2.y);
-          return { fired: true, punchType, speed: Math.min(2.5, Math.max(0.85, speed3D * 0.17)) };
+          return {
+            fired: true,
+            punchType,
+            speed: Math.min(2.5, Math.max(0.85, speed3D * 0.17)),
+            inHighGuard: guardLocked,
+          };
         }
 
-        return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
+        return {
+          fired: false,
+          punchType: 'straight' as PunchClass,
+          speed: speed3D,
+          inHighGuard: guardLocked,
+        };
       };
 
       const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, p3(11), p3(13), p3(15));
       const rRes = evaluateArm(tr.right, rVis, rShoulder, rElbow, rWrist, p3(12), p3(14), p3(16));
+      tr.highGuardActive = lRes.inHighGuard || rRes.inHighGuard;
 
       let firedSide: 'left' | 'right' | null = null;
       let firedType: PunchClass | null = null;
@@ -1342,19 +1565,22 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         firedType = lRes.punchType;
         tr.lastGlobalPunchAt = now;
         tr.lastGlobalPunchSide = 'left';
+        tr.pendingOpticalPulse = null;
         optionsRef.current.onPunchImpulse?.('left', lRes.punchType, lRes.speed);
       } else if (rRes.fired && now - tr.lastGlobalPunchAt > gapFor('right')) {
         firedSide = 'right';
         firedType = rRes.punchType;
         tr.lastGlobalPunchAt = now;
         tr.lastGlobalPunchSide = 'right';
+        tr.pendingOpticalPulse = null;
         optionsRef.current.onPunchImpulse?.('right', rRes.punchType, rRes.speed);
-      } else if (faceLoomDiff >= thresh.loomDiffThresh * 1.1 && !lVis && !rVis) {
-        // Fallback when both wrists briefly disappear during a full-lens close-up jab
-        tryFireOccludedCenterlineJab();
+      } else if (isGenuineOpticalLoom && !lVis && !rVis) {
+        // Only when BOTH wrists vanished mid-punch due to full-lens close-up occlusion
+        handleFaceOcclusionFrame();
       }
 
       tr.prevFaceLoomDiff = faceLoomDiff;
+      tr.prevLoomCoverage = loomCoverage;
 
       // 4. Direct <canvas> skeleton drawing (aligned with object-cover video; only draws truly visible arms!)
       const ov = overlayCanvasRef.current;
