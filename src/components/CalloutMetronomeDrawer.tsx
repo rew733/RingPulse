@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Filter, Hand, Music, Play, Volume2 } from 'lucide-react';
+import { Check, Filter, Flame, Hand, Music, Play, Volume2 } from 'lucide-react';
 import { BOXING_MOVES } from '../data/boxingData';
 import type { Lang, MoveId, TrainingSettings } from '../types/boxing';
 import { audioEngine } from '../utils/audioEngine';
@@ -40,6 +40,7 @@ const BPM_PRESETS: { bpm: number; ar: string; en: string }[] = [
   { bpm: 96, ar: 'إيقاع الظل', en: 'Shadow Flow' },
   { bpm: 118, ar: 'حركة قدمين', en: 'Footwork' },
   { bpm: 138, ar: 'ضغط عالٍ', en: 'High Pace' },
+  { bpm: 156, ar: 'انفجار', en: 'Sprint' },
 ];
 
 export function CalloutMetronomeDrawer({
@@ -48,10 +49,13 @@ export function CalloutMetronomeDrawer({
   onUpdateSettings,
 }: CalloutMetronomeDrawerProps) {
   const isAr = lang === 'ar';
-  const [tab, setTab] = useState<'callouts' | 'metronome'>('callouts');
+  const [tab, setTab] = useState<'callouts' | 'metronome'>(() =>
+    settings.metronomeEnabled && !settings.calloutFilterEnabled ? 'metronome' : 'callouts'
+  );
   const tapTimesRef = useRef<number[]>([]);
   const previewTimerRef = useRef<number | null>(null);
   const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewBeat, setPreviewBeat] = useState(-1);
 
   useEffect(() => {
     return () => {
@@ -100,9 +104,20 @@ export function CalloutMetronomeDrawer({
     audioEngine.speakCombo(sample, settings.voiceCoachLang);
   };
 
+  const finisherEnabled = settings.championshipFinisherEnabled ?? true;
+  const finisherBoost: 15 | 25 | 35 = settings.championshipFinisherBoost ?? 25;
+  const surgePreviewBpm = Math.min(
+    185,
+    Math.round(Math.max(60, Math.min(160, settings.metronomeBpm)) * (1 + finisherBoost / 100))
+  );
+
   const handleTapTempo = () => {
     audioEngine.unlock();
     audioEngine.playMetronomeTick(true);
+    setPreviewBeat(0);
+    window.setTimeout(() => {
+      if (previewTimerRef.current === null) setPreviewBeat(-1);
+    }, 180);
     const now = performance.now();
     const recent = tapTimesRef.current.filter((t) => now - t < 2600);
     recent.push(now);
@@ -128,6 +143,7 @@ export function CalloutMetronomeDrawer({
       window.clearInterval(previewTimerRef.current);
       previewTimerRef.current = null;
       setPreviewPlaying(false);
+      setPreviewBeat(-1);
       return;
     }
 
@@ -140,6 +156,7 @@ export function CalloutMetronomeDrawer({
     );
 
     audioEngine.playMetronomeTick(true);
+    setPreviewBeat(0);
     beat += 1;
 
     previewTimerRef.current = window.setInterval(() => {
@@ -149,9 +166,12 @@ export function CalloutMetronomeDrawer({
           previewTimerRef.current = null;
         }
         setPreviewPlaying(false);
+        setPreviewBeat(-1);
         return;
       }
-      audioEngine.playMetronomeTick(beat % beatsPerBar === 0);
+      const beatIdx = beat % beatsPerBar;
+      audioEngine.playMetronomeTick(beatIdx === 0);
+      setPreviewBeat(beatIdx);
       beat += 1;
     }, intervalMs);
   };
@@ -442,6 +462,98 @@ export function CalloutMetronomeDrawer({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Live Visual Beat Step Indicator + Championship Final-30s Speed Finisher */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[#E2E8F0]">
+            {/* Championship Final-30s Speed Finisher Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !finisherEnabled;
+                  onUpdateSettings({ championshipFinisherEnabled: next });
+                  if (next) {
+                    audioEngine.unlock();
+                    audioEngine.playFinisherSurgeCue();
+                  }
+                }}
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                  finisherEnabled
+                    ? 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C]'
+                    : 'bg-white border-[#CBD5E1] text-[#64748B] hover:text-[#0B0D11]'
+                }`}
+              >
+                <Flame className={`w-3.5 h-3.5 ${finisherEnabled ? 'text-[#EF1F1F]' : 'text-[#94A3B8]'}`} />
+                <span>
+                  {finisherEnabled
+                    ? isAr
+                      ? 'انفجار آخر 30 ثانية: مفعّل'
+                      : 'Final 30s Finisher: ON'
+                    : isAr
+                    ? 'انفجار آخر 30 ثانية: متوقف'
+                    : 'Final 30s Finisher: OFF'}
+                </span>
+              </button>
+
+              {finisherEnabled && (
+                <div className="flex items-center gap-1 bg-white border border-[#E2E8F0] rounded-xl p-0.5">
+                  <span className="px-2 text-[11px] font-semibold text-[#64748B]">
+                    {isAr ? 'الاندفاع' : 'Surge'}
+                  </span>
+                  {([15, 25, 35] as const).map((pct) => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => onUpdateSettings({ championshipFinisherBoost: pct })}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-mono-tabular font-bold cursor-pointer transition-colors ${
+                        finisherBoost === pct
+                          ? 'bg-[#EF1F1F] text-white'
+                          : 'text-[#475569] hover:text-[#0B0D11]'
+                      }`}
+                    >
+                      +{pct}%
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Visual Beat Steps + Surge Preview Readout */}
+            <div className="flex items-center gap-3">
+              {finisherEnabled && (
+                <span className="text-[11px] font-mono-tabular font-bold text-[#B45309]">
+                  {isAr
+                    ? `آخر 30ث: ${settings.metronomeBpm} → ${surgePreviewBpm} BPM`
+                    : `Last 30s: ${settings.metronomeBpm} → ${surgePreviewBpm} BPM`}
+                </span>
+              )}
+              <div
+                className="flex items-center gap-1"
+                aria-label={isAr ? 'مؤشر نبضات الإيقاع' : 'Beat step indicator'}
+              >
+                {Array.from({ length: beatsPerBar }).map((_, idx) => {
+                  const isLit = previewBeat === idx;
+                  const isAccent = idx === 0;
+                  return (
+                    <span
+                      key={idx}
+                      className={`w-6 h-5 rounded-md border text-[10px] font-mono-tabular font-extrabold inline-flex items-center justify-center transition-colors ${
+                        isLit
+                          ? isAccent
+                            ? 'bg-[#EF1F1F] border-[#EF1F1F] text-white'
+                            : 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                          : isAccent
+                          ? 'bg-white border-[#FECACA] text-[#B91C1C]'
+                          : 'bg-white border-[#CBD5E1] text-[#64748B]'
+                      }`}
+                    >
+                      {idx + 1}
+                    </span>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

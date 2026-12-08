@@ -59,10 +59,14 @@ export const DEFAULT_SETTINGS: TrainingSettings = {
   weightKg: 75,
   sparringArchetype: 'outboxer',
   sparringPace: 'realistic',
+  sparringRangeMode: 'auto',
+  shadowRangeMastery: false,
   sparringVoiceHint: false,
   videoSyncOffsetMs: 0,
   tenSecondClapperEnabled: true,
   formCheckAlertsEnabled: true,
+  championshipFinisherEnabled: true,
+  championshipFinisherBoost: 25,
 };
 
 export function buildCustomFilteredMoves(
@@ -117,6 +121,10 @@ export function makeInitialSparringHud(
     oppRoundScore: 10,
     archetype,
     range: prof.preferredRange,
+    rangeAccuracy: 100,
+    rangeOptimalHits: 0,
+    rangeTotalStrikes: 0,
+    lastRangeQuality: null,
     phase: live ? 'guard' : 'idle',
     adaptNoteAr: live ? `${prof.nameAr}: ${prof.tagAr}` : 'اختر أسلوب الخصم واضغط ابدأ',
     adaptNoteEn: live ? `${prof.nameEn}: ${prof.tagEn}` : 'Pick opponent style and press Start',

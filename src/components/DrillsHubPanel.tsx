@@ -1,17 +1,26 @@
 import { useState } from 'react';
-import { BookOpen, Brain, Flame, Play, Shield, Zap } from 'lucide-react';
+import { BookOpen, Brain, Check, Flame, Play, Shield, Trophy, Zap } from 'lucide-react';
 import type {
   DrillsSubTab,
   FightIqScenarioId,
+  FighterStyleId,
   Lang,
   MoveId,
   WarmupRoutineId,
 } from '../types/boxing';
+import { BOXING_MOVES } from '../data/boxingData';
 import {
   ACADEMY_TECHNIQUES,
   FIGHT_IQ_SCENARIOS,
   WARMUP_ROUTINES,
 } from '../data/newDrillsData';
+import {
+  LEGEND_BLUEPRINTS,
+  LEGEND_BLUEPRINT_LIST,
+  type LegendBlueprint,
+  type LegendId,
+} from '../data/legendBlueprints';
+import { RANGE_PROFILES } from '../engine/sparringAI';
 
 interface DrillsHubPanelProps {
   lang: Lang;
@@ -23,6 +32,10 @@ interface DrillsHubPanelProps {
   onSelectFightIqScenario: (id: FightIqScenarioId) => void;
   onTriggerFightIqAction: (action: string) => void;
   onPreviewAcademyMove: (move: Exclude<MoveId, 'idle'>, speed: number) => void;
+  activeFighterStyle: FighterStyleId;
+  onPreviewLegendCombo: (moves: Exclude<MoveId, 'idle'>[], title: string, speed: number) => void;
+  onLaunchLegendBlueprint: (blueprint: LegendBlueprint) => void;
+  onApplyLegendStyle: (blueprint: LegendBlueprint) => void;
   sessionRunning: boolean;
   onStartSession: () => void;
 }
@@ -37,6 +50,10 @@ export function DrillsHubPanel({
   onSelectFightIqScenario,
   onTriggerFightIqAction,
   onPreviewAcademyMove,
+  activeFighterStyle,
+  onPreviewLegendCombo,
+  onLaunchLegendBlueprint,
+  onApplyLegendStyle,
   sessionRunning,
   onStartSession,
 }: DrillsHubPanelProps) {
@@ -44,6 +61,8 @@ export function DrillsHubPanel({
     'all' | 'punch' | 'defense' | 'footwork' | 'tactics'
   >('all');
   const [selectedTechId, setSelectedTechId] = useState<string>(ACADEMY_TECHNIQUES[0].id);
+  const [selectedLegendId, setSelectedLegendId] = useState<LegendId>('tyson');
+  const activeLegend = LEGEND_BLUEPRINTS[selectedLegendId];
 
   const filteredTechs =
     academyFilter === 'all'
@@ -75,9 +94,15 @@ export function DrillsHubPanel({
               icon: Brain,
             },
             {
+              id: 'legends',
+              ar: 'أساليب الأبطال',
+              en: 'Legends',
+              icon: Trophy,
+            },
+            {
               id: 'academy',
               ar: 'أكاديمية التكنيك',
-              en: 'Technique Academy',
+              en: 'Academy',
               icon: BookOpen,
             },
           ] as const
@@ -286,7 +311,200 @@ export function DrillsHubPanel({
         </div>
       )}
 
-      {/* SUB-TAB 3: BOXING TECHNIQUE ACADEMY */}
+      {/* SUB-TAB 3: LEGEND STYLE BLUEPRINTS (Tyson, Mayweather, Lomachenko, Canelo) */}
+      {drillsSubTab === 'legends' && (
+        <div className="flex flex-col gap-2.5">
+          {/* Champion Selector Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            {LEGEND_BLUEPRINT_LIST.map((leg) => {
+              const active = selectedLegendId === leg.id;
+              return (
+                <button
+                  key={leg.id}
+                  type="button"
+                  onClick={() => setSelectedLegendId(leg.id)}
+                  className={`min-h-[46px] px-3 py-2 rounded-xl border text-start transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                      : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#0B0D11]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-bold truncate">
+                      {lang === 'ar' ? leg.nameAr : leg.nameEn}
+                    </span>
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: leg.accentHex }}
+                    />
+                  </div>
+                  <div
+                    className={`text-[10px] mt-0.5 truncate ${
+                      active ? 'text-white/75' : 'text-[#64748B]'
+                    }`}
+                  >
+                    {lang === 'ar' ? leg.styleTitleAr : leg.styleTitleEn}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Legend Blueprint Detail Card */}
+          <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-2xl p-3 space-y-2.5 max-h-[300px] overflow-y-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-black text-[#0B0D11]">
+                    {lang === 'ar' ? activeLegend.nameAr : activeLegend.nameEn}
+                  </span>
+                  <span
+                    className="text-[10px] font-bold px-2 py-0.5 rounded-md text-white"
+                    style={{ backgroundColor: activeLegend.accentHex }}
+                  >
+                    {lang === 'ar' ? activeLegend.nicknameAr : activeLegend.nicknameEn}
+                  </span>
+                  <span className="text-[10px] font-bold text-[#475569] bg-white border border-[#E2E8F0] px-2 py-0.5 rounded-md">
+                    {lang === 'ar' ? 'المسافة:' : 'Range:'}{' '}
+                    {lang === 'ar'
+                      ? RANGE_PROFILES[activeLegend.preferredRange].shortAr
+                      : RANGE_PROFILES[activeLegend.preferredRange].shortEn}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#475569] mt-1 leading-relaxed">
+                  {lang === 'ar' ? activeLegend.dnaAr : activeLegend.dnaEn}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onApplyLegendStyle(activeLegend)}
+                  className={`min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer transition-colors ${
+                    activeFighterStyle === activeLegend.id
+                      ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                      : 'bg-white hover:bg-[#F1F5F9] border-[#CBD5E1] text-[#0B0D11]'
+                  }`}
+                >
+                  {activeFighterStyle === activeLegend.id && <Check className="w-3.5 h-3.5" />}
+                  <span>
+                    {activeFighterStyle === activeLegend.id
+                      ? lang === 'ar'
+                        ? 'الأسلوب مفعّل'
+                        : 'Style Active'
+                      : lang === 'ar'
+                      ? 'تفعيل الأسلوب'
+                      : 'Use Style'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLaunchLegendBlueprint(activeLegend)}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#EF1F1F] hover:bg-[#DC2626] text-[11px] font-bold text-white shadow-sm cursor-pointer transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>
+                    {lang === 'ar' ? 'ابدأ برنامج البطل (4 جولات)' : 'Start 4-Round Blueprint'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* 3 Signature Combos with Live 0.6x Slow-Mo & 1.0x Stage Preview */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-[#334155]">
+                {lang === 'ar'
+                  ? 'الكومبوهات المميّزة (اضغط للمعاينة المباشرة على الملاكم 3D):'
+                  : 'Signature Combos (Tap to preview live on 3D boxer):'}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                {activeLegend.signatureCombos.map((combo) => (
+                  <div
+                    key={combo.id}
+                    className="bg-white border border-[#E2E8F0] rounded-xl p-2.5 flex flex-col justify-between gap-2"
+                  >
+                    <div>
+                      <div className="text-[11px] font-bold text-[#0B0D11] leading-snug">
+                        {lang === 'ar' ? combo.nameAr : combo.nameEn}
+                      </div>
+                      <div className="text-[11px] font-display font-bold text-[#EF1F1F] mt-1 tracking-wide">
+                        {combo.moves.map((m) => BOXING_MOVES[m].code).join(' → ')}
+                      </div>
+                      <p className="text-[10px] text-[#64748B] mt-0.5 leading-snug">
+                        {lang === 'ar' ? combo.noteAr : combo.noteEn}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPreviewLegendCombo(
+                            combo.moves,
+                            lang === 'ar' ? combo.nameAr : combo.nameEn,
+                            0.6
+                          )
+                        }
+                        className="flex-1 min-h-[30px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-[#F8FAFC] hover:bg-[#F1F5F9] border border-[#CBD5E1] text-[10px] font-bold text-[#0B0D11] cursor-pointer"
+                      >
+                        <Play className="w-2.5 h-2.5 fill-current text-[#0284C7]" />
+                        <span>0.6x</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPreviewLegendCombo(
+                            combo.moves,
+                            lang === 'ar' ? combo.nameAr : combo.nameEn,
+                            1.0
+                          )
+                        }
+                        className="flex-1 min-h-[30px] inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-[#0B0D11] hover:bg-[#1E293B] text-[10px] font-bold text-white cursor-pointer"
+                      >
+                        <Zap className="w-2.5 h-2.5 fill-current text-[#FACC15]" />
+                        <span>{lang === 'ar' ? 'عرض 1.0x' : 'Live 1.0x'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 3 Core Tactical Ring Rules + 4-Round Roadmap */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-2.5 space-y-1">
+                <div className="font-bold text-[#0B0D11]">
+                  {lang === 'ar' ? 'قواعد الأسلوب داخل الحلبة:' : 'Core Ring Rules:'}
+                </div>
+                {(lang === 'ar' ? activeLegend.keyRulesAr : activeLegend.keyRulesEn).map(
+                  (rule, idx) => (
+                    <div key={idx} className="text-[10px] text-[#475569] leading-snug">
+                      • {rule}
+                    </div>
+                  )
+                )}
+              </div>
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-2.5 space-y-1">
+                <div className="font-bold text-[#0B0D11]">
+                  {lang === 'ar' ? 'خريطة برنامج البطل (4 جولات):' : '4-Round Blueprint Roadmap:'}
+                </div>
+                {activeLegend.camp.rounds.map((rd, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between gap-2 text-[10px] text-[#334155]"
+                  >
+                    <span className="truncate">{lang === 'ar' ? rd.titleAr : rd.titleEn}</span>
+                    <span className="font-mono-tabular font-bold text-[#64748B] shrink-0">
+                      {Math.round(rd.durationSec / 60)}m
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 4: BOXING TECHNIQUE ACADEMY */}
       {drillsSubTab === 'academy' && (
         <div className="flex flex-col gap-2">
           {/* Category Filter + Technique Selector Strip */}

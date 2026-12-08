@@ -236,6 +236,27 @@ class BoxingAudioEngine {
     }
   }
 
+  /** Crisp acoustic pip for Eyes-Closed Audio Reaction Coach sudden defense/flurry cues */
+  public playReactionPip(urgent = false) {
+    if (!this.shouldPlayEffect('reaction_pip', 90)) return;
+    this.runWithAudio((ctx, now) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = urgent ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(urgent ? 1040 : 780, now);
+      if (urgent) {
+        osc.frequency.exponentialRampToValueAtTime(1480, now + 0.065);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(urgent ? 0.22 : 0.14, now + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (urgent ? 0.095 : 0.065));
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    });
+  }
+
   public stopSpeech() {
     this.ttsQueue = [];
     this.isSpeaking = false;
@@ -260,19 +281,57 @@ class BoxingAudioEngine {
     }
   }
 
-  public playMetronomeTick(accent = false) {
+  public playMetronomeTick(accent = false, urgent = false) {
     this.runWithAudio((ctx, now) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(accent ? 1320 : 880, now);
-      osc.frequency.exponentialRampToValueAtTime(accent ? 640 : 420, now + 0.045);
-      gain.gain.setValueAtTime(accent ? 0.24 : 0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
-      osc.connect(gain);
+      osc.type = urgent ? 'sawtooth' : 'triangle';
+
+      const startFreq = urgent ? (accent ? 1620 : 1060) : accent ? 1320 : 880;
+      const endFreq = urgent ? (accent ? 780 : 520) : accent ? 640 : 420;
+      const peakGain = urgent ? (accent ? 0.22 : 0.13) : accent ? 0.24 : 0.14;
+
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.042);
+
+      if (urgent) {
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(accent ? 3200 : 2100, now);
+        gain.gain.setValueAtTime(peakGain, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+        osc.connect(filter);
+        filter.connect(gain);
+      } else {
+        gain.gain.setValueAtTime(peakGain, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+        osc.connect(gain);
+      }
+
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.06);
+      osc.stop(now + 0.058);
+    });
+  }
+
+  /** Crisp energizing double-chime + clapper hit for the Final 30s Championship Speed Finisher */
+  public playFinisherSurgeCue() {
+    this.vibrate([50, 40, 85]);
+    this.runWithAudio((ctx, now) => {
+      [0, 0.11].forEach((offset, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(idx === 0 ? 1175 : 1568, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(idx === 0 ? 1318 : 1760, now + offset + 0.09);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.linearRampToValueAtTime(0.28, now + offset + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.16);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.17);
+      });
     });
   }
 

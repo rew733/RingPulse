@@ -10,6 +10,7 @@ import type {
   DoubleEndTension,
   MittColorTone,
   MoveId,
+  SparringRange,
   SparringVisualAction,
   Stance,
   StickAttackType,
@@ -367,6 +368,10 @@ export class BoxingSceneEngine {
     this.boxer.setSparringRangeDepth(zOffset);
   }
 
+  public setTacticalRangeZone(range: SparringRange | null) {
+    this.ringStage.setActiveRange(range);
+  }
+
   public setCameraPreset(preset: CameraPreset) {
     const cfg = CAMERA_PRESETS[preset];
     _camGoalPos.set(...cfg.pos);
@@ -414,6 +419,7 @@ export class BoxingSceneEngine {
 
     if (this.isPovPropMode) {
       this.boxer.root.visible = false;
+      this.ringStage.setActiveRange(null);
       if (this.customModel) this.customModel.visible = false;
       this.setCameraPreset('pov');
     } else {
@@ -645,6 +651,7 @@ export class BoxingSceneEngine {
       }
 
       this.controls.update();
+      this.ringStage.update(delta);
       if (this.boxer.root.visible) {
         this.boxer.update(delta, elapsed);
       }

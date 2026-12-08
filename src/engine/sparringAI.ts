@@ -1,10 +1,159 @@
 import type {
   MoveId,
+  RangeMasteryMode,
+  RangeMatchQuality,
   SparringArchetype,
   SparringPace,
   SparringRange,
   SparringVisualAction,
 } from '../types/boxing';
+
+export interface RangeProfile {
+  id: SparringRange;
+  nameAr: string;
+  nameEn: string;
+  shortAr: string;
+  shortEn: string;
+  weaponsAr: string;
+  weaponsEn: string;
+  cueAr: string;
+  cueEn: string;
+  voiceAr: string;
+  voiceEn: string;
+  colorHex: string;
+  ringHex: number;
+  depthZ: number;
+}
+
+export const RANGE_PROFILES: Record<SparringRange, RangeProfile> = {
+  long: {
+    id: 'long',
+    nameAr: 'مسافة بعيدة',
+    nameEn: 'Long Range',
+    shortAr: 'بعيد',
+    shortEn: 'LONG',
+    weaponsAr: '1-2 مستقيمة وجاب استطلاعي',
+    weaponsEn: 'Long Jabs & Straight 1-2',
+    cueAr: 'مسافة بعيدة — استعمل الجاب والكروس (1-2)!',
+    cueEn: 'Long Range — Snappy Jabs & Crosses (1-2)!',
+    voiceAr: 'مسافة بعيدة! جاب كروس!',
+    voiceEn: 'Long range! Snap the one two!',
+    colorHex: '#38BDF8',
+    ringHex: 0x38bdf8,
+    depthZ: -0.34,
+  },
+  mid: {
+    id: 'mid',
+    nameAr: 'مسافة متوسطة',
+    nameEn: 'Mid Pocket',
+    shortAr: 'متوسط',
+    shortEn: 'MID',
+    weaponsAr: 'كروس وهوكات وكاونتر سريع',
+    weaponsEn: 'Cross, Hooks & Sharp Counters',
+    cueAr: 'مسافة متوسطة — كومبو 1-2-3 وانزلاق كاونتر!',
+    cueEn: 'Mid Pocket — 1-2-3 & Slip Counters!',
+    voiceAr: 'مسافة متوسطة! اضرب الكومبو!',
+    voiceEn: 'Mid pocket! Fire the combinations!',
+    colorHex: '#F59E0B',
+    ringHex: 0xf59e0b,
+    depthZ: 0.08,
+  },
+  close: {
+    id: 'close',
+    nameAr: 'مسافة قريبة',
+    nameEn: 'Inside Range',
+    shortAr: 'قريب',
+    shortEn: 'CLOSE',
+    weaponsAr: 'أبركت، هوك قصير، وضربات الجسم',
+    weaponsEn: 'Uppercuts, Tight Hooks & Body Rips',
+    cueAr: 'اشتباك قريب — هوك قصير وأبركت وجسم!',
+    cueEn: 'Inside Range — Tight Hooks, Uppercuts & Body!',
+    voiceAr: 'مسافة قريبة! هوك وأبركت وجسم!',
+    voiceEn: 'Close range! Hooks, uppercuts and body!',
+    colorHex: '#EF4444',
+    ringHex: 0xef4444,
+    depthZ: 0.42,
+  },
+};
+
+export function evaluateRangeMatch(
+  range: SparringRange,
+  move: Exclude<MoveId, 'idle'>
+): RangeMatchQuality {
+  if (range === 'long') {
+    if (move === 'jab' || move === 'cross') return 'optimal';
+    if (move === 'lead_hook' || move === 'rear_hook') return 'viable';
+    if (
+      move === 'lead_uppercut' ||
+      move === 'rear_uppercut' ||
+      move === 'body_left' ||
+      move === 'body_right'
+    ) {
+      return 'out_of_reach';
+    }
+    return 'viable';
+  }
+  if (range === 'mid') {
+    if (
+      move === 'cross' ||
+      move === 'lead_hook' ||
+      move === 'rear_hook' ||
+      move === 'jab' ||
+      move === 'body_left'
+    ) {
+      return 'optimal';
+    }
+    return 'viable';
+  }
+  // close range (inside fighting)
+  if (
+    move === 'lead_uppercut' ||
+    move === 'rear_uppercut' ||
+    move === 'lead_hook' ||
+    move === 'rear_hook' ||
+    move === 'body_left' ||
+    move === 'body_right'
+  ) {
+    return 'optimal';
+  }
+  if (move === 'jab' || move === 'cross') {
+    return 'smothered';
+  }
+  return 'viable';
+}
+
+const SHADOW_RANGE_COMBOS: Record<
+  SparringRange,
+  { titleAr: string; titleEn: string; moves: Exclude<MoveId, 'idle'>[] }[]
+> = {
+  long: [
+    { titleAr: 'مدى بعيد: جاب مزدوج وكروس', titleEn: 'Long Range: Double Jab Cross', moves: ['jab', 'jab', 'cross'] },
+    { titleAr: 'مدى بعيد: 1-2 وتراجع سريع', titleEn: 'Long Range: 1-2 Step Back', moves: ['jab', 'cross', 'step_back'] },
+    { titleAr: 'مدى بعيد: جاب وسحب وكروس', titleEn: 'Long Range: Jab Pull Cross', moves: ['jab', 'pull_back', 'cross'] },
+    { titleAr: 'مدى بعيد: دخول بـ 1-2 وجاب خروج', titleEn: 'Long Range: Step-In 1-2 Exit', moves: ['step_in', 'jab', 'cross', 'jab'] },
+  ],
+  mid: [
+    { titleAr: 'مدى متوسط: 1-2-3 كلاسيكي', titleEn: 'Mid Pocket: Classic 1-2-3', moves: ['jab', 'cross', 'lead_hook'] },
+    { titleAr: 'مدى متوسط: انزلاق وكروس وهوك', titleEn: 'Mid Pocket: Slip Cross Hook', moves: ['slip_right', 'cross', 'lead_hook'] },
+    { titleAr: 'مدى متوسط: 1-2-3-2 كامل', titleEn: 'Mid Pocket: Full 1-2-3-2', moves: ['jab', 'cross', 'lead_hook', 'cross'] },
+    { titleAr: 'مدى متوسط: جاب وهوك للجسم وهوك للرأس', titleEn: 'Mid Pocket: Jab Body-Head Hook', moves: ['jab', 'body_left', 'lead_hook'] },
+  ],
+  close: [
+    { titleAr: 'مدى قريب: هوك جسم ثم أبركت', titleEn: 'Inside: Body Hook to Uppercut', moves: ['body_left', 'rear_uppercut', 'lead_hook'] },
+    { titleAr: 'مدى قريب: أبركت مزدوج وهوك', titleEn: 'Inside: Double Uppercut Hook', moves: ['lead_uppercut', 'rear_uppercut', 'lead_hook'] },
+    { titleAr: 'مدى قريب: تدحرج وجسم يمين ويسار', titleEn: 'Inside: Roll & Rip Body', moves: ['roll_left', 'body_left', 'body_right', 'lead_hook'] },
+    { titleAr: 'مدى قريب: أبركت وهوك خلفي ودوران', titleEn: 'Inside: Uppercut Hook Pivot', moves: ['rear_uppercut', 'lead_hook', 'pivot_left'] },
+  ],
+};
+
+export function pickShadowComboForRange(range: SparringRange): {
+  titleAr: string;
+  titleEn: string;
+  moves: Exclude<MoveId, 'idle'>[];
+} {
+  const pool = SHADOW_RANGE_COMBOS[range];
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 export interface SparringPaceConfig {
   id: SparringPace;
@@ -169,6 +318,8 @@ export interface SparringMemory {
   consecutiveHitsOnOpp: number;
   oppGuardIntegrity: number; // 0..100
   range: SparringRange;
+  rangeOptimalHits: number;
+  rangeTotalStrikes: number;
   stunnedUntil: number;
   lastExchangeAt: number;
 }
@@ -192,15 +343,15 @@ export function createSparringMemory(archetype: SparringArchetype): SparringMemo
     consecutiveHitsOnOpp: 0,
     oppGuardIntegrity: 100,
     range: SPARRING_ARCHETYPES[archetype].preferredRange,
+    rangeOptimalHits: 0,
+    rangeTotalStrikes: 0,
     stunnedUntil: 0,
     lastExchangeAt: 0,
   };
 }
 
 export function getRangeDepthZ(range: SparringRange): number {
-  if (range === 'close') return 0.36;
-  if (range === 'long') return -0.26;
-  return 0.08;
+  return RANGE_PROFILES[range].depthZ;
 }
 
 export function getTopHabit(counts: Record<string, number>): { key: string; count: number } | null {
@@ -324,12 +475,15 @@ export function planAdaptiveExchange(
   mem: SparringMemory,
   guardStatus: 'high' | 'low' | 'unknown',
   tempoSpeed: number,
-  pace: SparringPace = 'realistic'
+  pace: SparringPace = 'realistic',
+  rangeLock: RangeMasteryMode = 'auto'
 ): PlannedExchange {
   const profile = SPARRING_ARCHETYPES[mem.archetype];
   const paceCfg = SPARRING_PACE_CONFIG[pace];
   const roundBoost = 1 + Math.min(0.18, (mem.roundNumber - 1) * 0.05 + mem.aggressionBonus);
   const topDodge = getTopHabit(mem.dodgeCounts);
+  const resolveRange = (preferred: SparringRange): SparringRange =>
+    rangeLock === 'auto' ? preferred : rangeLock;
 
   // 1. IMMEDIATE PUNISH if camera sees player's hands dropped!
   if (guardStatus === 'low') {
@@ -340,7 +494,7 @@ export function planAdaptiveExchange(
     ];
     return {
       steps,
-      targetRange: 'close',
+      targetRange: resolveRange('close'),
       adaptNoteAr: 'الخصم رصد انخفاض حراستك ويهجم للرأس!',
       adaptNoteEn: 'AI spotted low guard — attacking head!',
       cornerTipAr: 'ارفع يديك فوراً! الخصم يستغل ذقنك المكشوف!',
@@ -365,7 +519,7 @@ export function planAdaptiveExchange(
         makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, true, roundBoost, pace),
         makeStep(trapKey, profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
-      targetRange: 'mid',
+      targetRange: resolveRange('mid'),
       adaptNoteAr: 'الخصم قرأ تكرار تفاديك — ينصب لك فخ خدعة!',
       adaptNoteEn: 'AI read your dodge habit — setting a feint trap!',
       cornerTipAr: 'انتبه للخدعة ولا تنزلق مبكراً!',
@@ -377,22 +531,31 @@ export function planAdaptiveExchange(
   if (feintRoll < profile.feintChance) {
     return {
       steps: [makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, true, roundBoost, pace)],
-      targetRange: mem.archetype === 'pressure' ? 'mid' : 'long',
+      targetRange: resolveRange(mem.archetype === 'pressure' ? 'mid' : 'long'),
       adaptNoteAr: 'الخصم يختبر رد فعلك بخدعة سريعة',
       adaptNoteEn: 'Opponent probing your reaction with a feint',
     };
   }
 
-  // 4. ARCHETYPE-SPECIFIC REAL COMBINATIONS (respecting human pace limits)
+  // 4. ARCHETYPE & RANGE-SPECIFIC REAL COMBINATIONS (respecting human pace limits)
   const comboRoll = Math.random();
-  if (mem.archetype === 'pressure') {
+  const effectiveStyle: SparringArchetype =
+    rangeLock === 'close'
+      ? 'pressure'
+      : rangeLock === 'long'
+      ? 'outboxer'
+      : rangeLock === 'mid'
+      ? 'counter'
+      : mem.archetype;
+
+  if (effectiveStyle === 'pressure') {
     if (comboRoll < 0.44) {
       return {
         steps: [
           makeStep('body_left', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
           makeStep('rear_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         ],
-        targetRange: 'close',
+        targetRange: resolveRange('close'),
         adaptNoteAr: 'ضغط قريب: تغيير مستوى من الجسم للرأس',
         adaptNoteEn: 'Close pressure: level change body-to-head',
       };
@@ -404,7 +567,7 @@ export function planAdaptiveExchange(
           makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
           makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         ],
-        targetRange: 'close',
+        targetRange: resolveRange('close'),
         adaptNoteAr: 'سلسلة ضغط ثلاثية — اثبت بحراستك وتدحرج!',
         adaptNoteEn: '3-punch pressure flurry — shell up & roll!',
       };
@@ -414,20 +577,20 @@ export function planAdaptiveExchange(
         makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         makeStep('rear_uppercut', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
-      targetRange: 'close',
+      targetRange: resolveRange('close'),
       adaptNoteAr: 'هجوم داخلي قريب: هوك ثم أبركت',
       adaptNoteEn: 'Inside brawl: hook into uppercut',
     };
   }
 
-  if (mem.archetype === 'counter') {
+  if (effectiveStyle === 'counter') {
     if (comboRoll < 0.5) {
       return {
         steps: [
           makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
           makeStep('lead_hook', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         ],
-        targetRange: 'mid',
+        targetRange: resolveRange('mid'),
         adaptNoteAr: 'قناص الكاونتر يباغتك بكروس ثم هوك',
         adaptNoteEn: 'Counter-puncher firing sharp 2-3 combo',
       };
@@ -437,27 +600,27 @@ export function planAdaptiveExchange(
         makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         makeStep('rear_uppercut', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
-      targetRange: 'mid',
+      targetRange: resolveRange('mid'),
       adaptNoteAr: 'تمهيد بالجاب ثم أبركت دقيق للذقن',
       adaptNoteEn: 'Jab setup into precision uppercut',
     };
   }
 
-  // Out-Boxer
+  // Out-Boxer / Long Range
   if (comboRoll < profile.comboChance) {
     return {
       steps: [
         makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
         makeStep('cross', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace),
       ],
-      targetRange: 'long',
+      targetRange: resolveRange('long'),
       adaptNoteAr: 'الملاكم التقني يدير المسافة بـ 1-2 سريعة',
       adaptNoteEn: 'Out-boxer managing distance with fast 1-2',
     };
   }
   return {
     steps: [makeStep('jab', profile.baseDamage, tempoSpeed, profile.tempoFactor, false, roundBoost, pace)],
-    targetRange: 'long',
+    targetRange: resolveRange('long'),
     adaptNoteAr: 'جاب استطلاعي لقياس المسافة',
     adaptNoteEn: 'Range-finding snap jab',
   };
@@ -471,13 +634,17 @@ export function planNextOpponentTurn(
   mem: SparringMemory,
   guardStatus: 'high' | 'low' | 'unknown',
   tempoSpeed: number,
-  pace: SparringPace = 'realistic'
+  pace: SparringPace = 'realistic',
+  rangeLock: RangeMasteryMode = 'auto'
 ): OpponentTurnPlan {
   const paceCfg = SPARRING_PACE_CONFIG[pace];
   const archBonus =
     mem.archetype === 'outboxer' ? 0.1 : mem.archetype === 'counter' ? 0.08 : -0.08;
   const maneuverProb =
     guardStatus === 'low' ? 0.08 : Math.min(0.68, Math.max(0.18, paceCfg.maneuverChance + archBonus));
+
+  const resolveManeuverRange = (preferred: SparringRange): SparringRange =>
+    rangeLock === 'auto' ? preferred : rangeLock;
 
   if (Math.random() < maneuverProb) {
     // Recover opponent guard integrity when resetting / shelling up!
@@ -491,7 +658,7 @@ export function planNextOpponentTurn(
         kind: 'maneuver',
         maneuver: {
           action: 'shell_guard',
-          targetRange: mem.archetype === 'pressure' ? 'close' : 'mid',
+          targetRange: resolveManeuverRange(mem.archetype === 'pressure' ? 'close' : 'mid'),
           durationMs: scaleDur(1100),
           statusAr: 'الخصم يغلق الصدّة العالية — اضرب الجسم لكسر دفاعه!',
           statusEn: 'Opponent shelled up high — rip body shots to crack guard!',
@@ -506,7 +673,7 @@ export function planNextOpponentTurn(
         kind: 'maneuver',
         maneuver: {
           action: 'step_back',
-          targetRange: 'long',
+          targetRange: resolveManeuverRange('long'),
           durationMs: scaleDur(1000),
           statusAr: 'الخصم يتراجع للخلف لإعادة ضبط المسافة — لاحقه بالجاب!',
           statusEn: 'Opponent steps back to reset range — pursue with jab!',
@@ -522,7 +689,7 @@ export function planNextOpponentTurn(
         kind: 'maneuver',
         maneuver: {
           action: dir,
-          targetRange: mem.archetype === 'outboxer' ? 'long' : 'mid',
+          targetRange: resolveManeuverRange(mem.archetype === 'outboxer' ? 'long' : 'mid'),
           durationMs: scaleDur(1050),
           statusAr:
             dir === 'circle_left'
@@ -544,7 +711,7 @@ export function planNextOpponentTurn(
         kind: 'maneuver',
         maneuver: {
           action: dir,
-          targetRange: 'mid',
+          targetRange: resolveManeuverRange('mid'),
           durationMs: scaleDur(980),
           statusAr: 'الخصم يدور حولك (Pivot) لفتح زاوية جديدة!',
           statusEn: 'Opponent pivots off centerline to steal an angle!',
@@ -558,7 +725,7 @@ export function planNextOpponentTurn(
       kind: 'maneuver',
       maneuver: {
         action: 'feint',
-        targetRange: 'mid',
+        targetRange: resolveManeuverRange('mid'),
         durationMs: scaleDur(820),
         statusAr: 'الخصم يموّه بالكتف ويراقب حراستك — حافظ على هدوئك!',
         statusEn: 'Opponent feints & reads your guard — stay composed!',
@@ -570,7 +737,7 @@ export function planNextOpponentTurn(
 
   return {
     kind: 'exchange',
-    plan: planAdaptiveExchange(mem, guardStatus, tempoSpeed, pace),
+    plan: planAdaptiveExchange(mem, guardStatus, tempoSpeed, pace, rangeLock),
   };
 }
 
@@ -580,6 +747,7 @@ export interface PlayerInitiativeResult {
   points: number;
   visualAction: SparringVisualAction;
   comboChain: number;
+  rangeQuality: RangeMatchQuality;
   statusAr: string;
   statusEn: string;
   flashAr: string;
@@ -608,6 +776,12 @@ export function evaluatePlayerInitiativeStrike(
   mem.punchCounts[move] = (mem.punchCounts[move] ?? 0) + 1;
   mem.recentPunches = [...mem.recentPunches.slice(-4), move];
 
+  const rangeQuality = evaluateRangeMatch(mem.range, move);
+  mem.rangeTotalStrikes += 1;
+  if (rangeQuality === 'optimal') {
+    mem.rangeOptimalHits += 1;
+  }
+
   const isBodyShot = move === 'body_left' || move === 'body_right';
   const isPower =
     move === 'cross' ||
@@ -615,11 +789,59 @@ export function evaluatePlayerInitiativeStrike(
     move === 'rear_hook' ||
     move === 'rear_uppercut' ||
     move === 'lead_uppercut';
-  const baseDmg = move === 'jab' ? 7 : isBodyShot ? 10 : isPower ? 12 : 8;
+  const rawBaseDmg = move === 'jab' ? 7 : isBodyShot ? 10 : isPower ? 12 : 8;
+  const baseDmg = rangeQuality === 'optimal' ? Math.round(rawBaseDmg * 1.2) : rawBaseDmg;
 
   // Check if player spammed the exact same move 3 times in a row
   const lastThree = mem.recentPunches.slice(-3);
   const isPredictableSpam = lastThree.length === 3 && lastThree.every((m) => m === move);
+
+  // 0. TACTICAL RANGE DISCIPLINE: Out-of-reach short punches at Long Range, or smothered straight punches jammed Close!
+  if (
+    rangeQuality === 'out_of_reach' &&
+    currentPhase !== 'stunned' &&
+    Math.random() < 0.72
+  ) {
+    mem.consecutiveHitsOnOpp = 0;
+    return {
+      outcome: 'opp_slipped_counter',
+      damage: 0,
+      points: 0,
+      visualAction: 'step_back',
+      comboChain: 0,
+      rangeQuality,
+      statusAr: 'خارج المدى! المسافة بعيدة — افتح بالجاب والكروس (1-2)!',
+      statusEn: 'Out of reach! Long range — lead with Jab/Cross (1-2)!',
+      flashAr: 'خارج المدى! استعمل 1-2',
+      flashEn: 'Out of Reach! Use 1-2',
+      adaptNoteAr: 'المسافة بعيدة للكمات القصيرة — ادخل بالجاب أولاً',
+      adaptNoteEn: 'Too far for short shots — close distance with the jab',
+    };
+  }
+
+  if (
+    rangeQuality === 'smothered' &&
+    currentPhase !== 'stunned' &&
+    currentPhase !== 'counter_window' &&
+    Math.random() < 0.65
+  ) {
+    mem.oppBlocks += 1;
+    const chip = 2;
+    return {
+      outcome: 'opp_blocked',
+      damage: chip,
+      points: 4,
+      visualAction: 'shell_guard',
+      comboChain: mem.consecutiveHitsOnOpp,
+      rangeQuality,
+      statusAr: 'لكمة مستقيمة مكتومة عن قرب! استخدم الهوك والأبركت والجسم!',
+      statusEn: 'Straight punch smothered inside! Rip hooks, uppercuts & body!',
+      flashAr: 'قريب جداً! اضرب هوك/أبركت',
+      flashEn: 'Smothered! Use Hooks/Uppercuts',
+      adaptNoteAr: 'المسافة القريبة تخنق اللكمات الطويلة — بدّل للأبركت والهوك',
+      adaptNoteEn: 'Inside range jams long straights — switch to hooks/uppercuts',
+    };
+  }
 
   // 1. Opponent is STUNNED -> clean follow-up combo, then opponent recovers guard after 3 hits!
   if (currentPhase === 'stunned' || nowMs < mem.stunnedUntil) {
@@ -640,6 +862,7 @@ export function evaluatePlayerInitiativeStrike(
       points: dmg * 3,
       visualAction: 'hit_react',
       comboChain: chain,
+      rangeQuality,
       statusAr: `الخصم مترنّح! سلسلة هجوم ×${chain} (-${dmg})`,
       statusEn: `Opponent rocked! Combo x${chain} (-${dmg})`,
       flashAr: `كومبو قوي ×${chain}! -${dmg}`,
@@ -663,6 +886,7 @@ export function evaluatePlayerInitiativeStrike(
         points: (dmg + 4) * 3,
         visualAction: 'stunned',
         comboChain: mem.consecutiveHitsOnOpp,
+        rangeQuality,
         statusAr: 'الخصم يترنّح! واصل الضغط بكومبو متواصل!',
         statusEn: 'OPPONENT ROCKED! Pour on the combination!',
         flashAr: 'ترنّح الخصم! اضغط الآن!',
@@ -676,10 +900,17 @@ export function evaluatePlayerInitiativeStrike(
       points: dmg * 2.5,
       visualAction: 'hit_react',
       comboChain: mem.consecutiveHitsOnOpp,
+      rangeQuality,
       statusAr: `كاونتر نظيف ×${mem.comboHitsInWindow}! تابع بلكمة أخرى!`,
       statusEn: `Clean Counter x${mem.comboHitsInWindow}! Follow up!`,
-      flashAr: `كاونتر ×${mem.comboHitsInWindow}! -${dmg}`,
-      flashEn: `Counter x${mem.comboHitsInWindow}! -${dmg}`,
+      flashAr:
+        rangeQuality === 'optimal'
+          ? `مدى مثالي! كاونتر ×${mem.comboHitsInWindow} (-${dmg})`
+          : `كاونتر ×${mem.comboHitsInWindow}! -${dmg}`,
+      flashEn:
+        rangeQuality === 'optimal'
+          ? `Optimal Range! Counter x${mem.comboHitsInWindow} (-${dmg})`
+          : `Counter x${mem.comboHitsInWindow}! -${dmg}`,
     };
   }
 
@@ -695,6 +926,7 @@ export function evaluatePlayerInitiativeStrike(
         points: dmg * 2.5,
         visualAction: 'hit_react',
         comboChain: mem.consecutiveHitsOnOpp,
+        rangeQuality,
         statusAr: 'أوقفت هجومه بضربة استباقية رائعة!',
         statusEn: 'Sharp intercept stopped his attack cold!',
         flashAr: `إيقاف استباقي! -${dmg}`,
@@ -753,6 +985,7 @@ export function evaluatePlayerInitiativeStrike(
       points: 0,
       visualAction: evadeVisual,
       comboChain: 0,
+      rangeQuality,
       statusAr: isPredictableSpam ? 'الخصم قرأ تكرارك وتفادى ضربتك — نوّع!' : evadeAr,
       statusEn: isPredictableSpam ? 'AI read your repeated punch & evaded — mix it up!' : evadeEn,
       flashAr:
@@ -786,6 +1019,7 @@ export function evaluatePlayerInitiativeStrike(
       points: 5,
       visualAction: 'block',
       comboChain: mem.consecutiveHitsOnOpp,
+      rangeQuality,
       statusAr: 'صدّ الخصم بقفازيه — غيّر المستوى للجسم أو واصل الكومبو!',
       statusEn: 'Blocked on his gloves — switch to body or double up!',
       flashAr: 'صدّ الخصم — غيّر للجسم!',
@@ -806,6 +1040,7 @@ export function evaluatePlayerInitiativeStrike(
       points: (baseDmg + 3) * 2.5,
       visualAction: 'stunned',
       comboChain: mem.consecutiveHitsOnOpp,
+      rangeQuality,
       statusAr: 'كومبو نظيف هزّ الخصم! افتح هجومك الآن!',
       statusEn: 'Clean combo rattled opponent! Press the attack!',
       flashAr: `هزّيت الخصم! ×${mem.consecutiveHitsOnOpp}`,
@@ -819,9 +1054,22 @@ export function evaluatePlayerInitiativeStrike(
     points: baseDmg * 2,
     visualAction: 'hit_react',
     comboChain: mem.consecutiveHitsOnOpp,
-    statusAr: `مبادرة هجومية ناجحة! اخترقت دفاعه (-${baseDmg})`,
-    statusEn: `Clean lead initiative landed (-${baseDmg})!`,
-    flashAr: `إصابة نظيفة! -${baseDmg}`,
-    flashEn: `Clean Lead Hit! -${baseDmg}`,
+    rangeQuality,
+    statusAr:
+      rangeQuality === 'optimal'
+        ? `سلاح مثالي للمسافة (${RANGE_PROFILES[mem.range].shortAr})! إصابة نظيفة (-${baseDmg})`
+        : `مبادرة هجومية ناجحة! اخترقت دفاعه (-${baseDmg})`,
+    statusEn:
+      rangeQuality === 'optimal'
+        ? `Optimal ${RANGE_PROFILES[mem.range].shortEn} weapon! Clean hit (-${baseDmg})`
+        : `Clean lead initiative landed (-${baseDmg})!`,
+    flashAr:
+      rangeQuality === 'optimal'
+        ? `مدى مثالي! -${baseDmg}`
+        : `إصابة نظيفة! -${baseDmg}`,
+    flashEn:
+      rangeQuality === 'optimal'
+        ? `Optimal Range! -${baseDmg}`
+        : `Clean Lead Hit! -${baseDmg}`,
   };
 }

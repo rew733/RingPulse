@@ -9,6 +9,7 @@ import type {
   MoveId,
   SlipBagHudState,
   SparringHudState,
+  SparringRange,
   SpeedBagHudState,
   TimingRopeHudState,
   TrainingMode,
@@ -16,6 +17,8 @@ import type {
 } from '../types/boxing';
 import { BOXING_MOVES } from '../data/boxingData';
 import { formatRoundClock } from '../data/appConfig';
+import { RANGE_PROFILES } from '../engine/sparringAI';
+import type { MicPunchCounterState } from '../hooks/useMicPunchCounter';
 
 interface ActiveRoundHeaderProps {
   lang: Lang;
@@ -38,6 +41,15 @@ interface ActiveRoundHeaderProps {
   timingRopeHud: TimingRopeHudState;
   fightIqHud: FightIqHudState;
   warmupHud: WarmupHudState;
+  micCounter?: MicPunchCounterState;
+  shadowRangeMastery?: boolean;
+  shadowActiveRange?: SparringRange;
+  metronomeEnabled?: boolean;
+  metronomeBeat?: number;
+  metronomeBeatsPerBar?: 2 | 3 | 4;
+  effectiveMetronomeBpm?: number;
+  isChampionshipFinisherActive?: boolean;
+  championshipFinisherBoost?: 15 | 25 | 35;
   onStop: () => void;
   onCancel: () => void;
 }
@@ -67,10 +79,21 @@ export const ActiveRoundHeader = memo(function ActiveRoundHeader({
   timingRopeHud,
   fightIqHud,
   warmupHud,
+  micCounter,
+  shadowRangeMastery = false,
+  shadowActiveRange = 'mid',
+  metronomeEnabled = false,
+  metronomeBeat = -1,
+  metronomeBeatsPerBar = 4,
+  effectiveMetronomeBpm = 96,
+  isChampionshipFinisherActive = false,
+  championshipFinisherBoost = 25,
   onStop,
   onCancel,
 }: ActiveRoundHeaderProps) {
   const isAr = lang === 'ar';
+  const activeRangeProfile = RANGE_PROFILES[activeMode === 'sparring' ? sparringHud.range : shadowActiveRange];
+  const beatsPerBar = metronomeBeatsPerBar === 2 || metronomeBeatsPerBar === 3 ? metronomeBeatsPerBar : 4;
 
   return (
     <div className="shrink-0 bg-black border-b border-white/[0.1] px-2.5 sm:px-4 py-1.5 space-y-1 z-30">
@@ -100,6 +123,13 @@ export const ActiveRoundHeader = memo(function ActiveRoundHeader({
         <div className="flex items-center gap-2.5 text-xs font-mono-tabular overflow-x-auto">
           {activeMode === 'sparring' ? (
             <>
+              <span
+                className="whitespace-nowrap font-bold text-xs"
+                style={{ color: activeRangeProfile.colorHex }}
+              >
+                {isAr ? activeRangeProfile.shortAr : activeRangeProfile.shortEn}
+              </span>
+              <span className="text-white/20">·</span>
               <span className="whitespace-nowrap text-[#94A3B8]">
                 {isAr ? 'إصاباتك' : 'You'}{' '}
                 <strong className="text-[#10B981] text-sm">{sparringHud.playerHits}</strong>
@@ -109,6 +139,15 @@ export const ActiveRoundHeader = memo(function ActiveRoundHeader({
                 {isAr ? 'إصاباته' : 'Opp'}{' '}
                 <strong className="text-[#EF4444] text-sm">{sparringHud.oppHits}</strong>
               </span>
+              {sparringHud.rangeTotalStrikes > 0 && (
+                <>
+                  <span className="hidden sm:inline text-white/20">·</span>
+                  <span className="hidden sm:inline whitespace-nowrap text-[#94A3B8]">
+                    {isAr ? 'مدى' : 'Rng'}{' '}
+                    <strong className="text-[#38BDF8] text-sm">{sparringHud.rangeAccuracy}%</strong>
+                  </span>
+                </>
+              )}
               <span className="hidden sm:inline text-white/20">·</span>
               <span className="hidden sm:inline whitespace-nowrap text-[#94A3B8]">
                 {isAr ? 'الحكام' : 'Judges'}{' '}
@@ -210,8 +249,52 @@ export const ActiveRoundHeader = memo(function ActiveRoundHeader({
                 <strong className="text-[#F59E0B] text-sm">{fightIqHud.streak}</strong>
               </span>
             </>
+          ) : activeMode === 'heavybag' && micCounter?.active ? (
+            <>
+              <span className="whitespace-nowrap text-[#94A3B8]">
+                {isAr ? 'الهدف' : 'Goal'}{' '}
+                <strong
+                  className={`text-sm ${
+                    micCounter.goalReached ? 'text-[#10B981]' : 'text-white'
+                  }`}
+                >
+                  {micCounter.roundStrikes}/{micCounter.roundGoal}
+                </strong>
+              </span>
+              <span className="text-white/20">·</span>
+              <span className="whitespace-nowrap text-[#94A3B8]">
+                {isAr ? 'وتيرة' : 'SPM'}{' '}
+                <strong className="text-[#38BDF8] text-sm">{micCounter.strikesPerMin}</strong>
+              </span>
+              <span className="text-white/20">·</span>
+              <span className="whitespace-nowrap text-[#94A3B8]">
+                {isAr ? 'قوة' : 'Pwr'}{' '}
+                <strong className="text-[#F59E0B] text-sm">
+                  {micCounter.lastPower > 0 ? `${micCounter.lastPower}%` : '--'}
+                </strong>
+              </span>
+              {!isRestPhase && secondsLeft <= 30 && (
+                <>
+                  <span className="text-white/20">·</span>
+                  <span className="whitespace-nowrap font-bold text-[#EF4444]">
+                    {isAr ? 'انفجار 30ث' : 'FINAL 30s'}
+                  </span>
+                </>
+              )}
+            </>
           ) : (
             <>
+              {activeMode === 'shadow' && shadowRangeMastery && (
+                <>
+                  <span
+                    className="whitespace-nowrap font-bold text-xs"
+                    style={{ color: activeRangeProfile.colorHex }}
+                  >
+                    {isAr ? activeRangeProfile.nameAr : activeRangeProfile.nameEn}
+                  </span>
+                  <span className="text-white/20">·</span>
+                </>
+              )}
               <span className="whitespace-nowrap text-[#94A3B8]">
                 {isAr ? 'اللكمات' : 'Hits'}{' '}
                 <strong className="text-[#10B981] text-sm">{liveStats.strikes}</strong>
@@ -225,8 +308,13 @@ export const ActiveRoundHeader = memo(function ActiveRoundHeader({
           )}
         </div>
 
-        {/* Round Clock */}
+        {/* Round Clock + Championship Final-30s Surge Indicator */}
         <div className="flex items-baseline gap-1.5 shrink-0 font-mono-tabular">
+          {isChampionshipFinisherActive && (
+            <span className="px-1.5 py-0.5 rounded bg-[#EF1F1F]/20 border border-[#EF1F1F]/50 text-[10px] font-extrabold text-[#FCA5A5] whitespace-nowrap">
+              {isAr ? `انفجار +${championshipFinisherBoost}%` : `SURGE +${championshipFinisherBoost}%`}
+            </span>
+          )}
           <span className="text-[11px] text-[#94A3B8]">
             {isRestPhase ? (isAr ? 'راحة' : 'Rest') : `${currentRound}/${activeRoundTotal}`}
           </span>
@@ -236,6 +324,8 @@ export const ActiveRoundHeader = memo(function ActiveRoundHeader({
                 ? 'text-[#38BDF8]'
                 : secondsLeft <= 10
                 ? 'text-[#EF4444]'
+                : isChampionshipFinisherActive
+                ? 'text-[#F59E0B]'
                 : 'text-white'
             }`}
           >
@@ -270,25 +360,62 @@ export const ActiveRoundHeader = memo(function ActiveRoundHeader({
             : activeCueTitle || (isAr ? 'ركّز وتابع الإيقاع' : 'Stay sharp')}
         </span>
 
-        {activeComboMoves.length > 0 && (
-          <div className="flex items-center gap-1 shrink-0 font-display text-sm font-bold">
-            {activeComboMoves.slice(0, 6).map((mv, idx) => (
+        <div className="flex items-center gap-2.5 shrink-0">
+          {metronomeEnabled && !isRestPhase && (
+            <div
+              className="flex items-center gap-1.5 shrink-0"
+              aria-label={`${effectiveMetronomeBpm} BPM`}
+            >
+              <div className="flex items-center gap-0.5">
+                {Array.from({ length: beatsPerBar }).map((_, idx) => {
+                  const lit = metronomeBeat === idx;
+                  const isAccent = idx === 0;
+                  return (
+                    <span
+                      key={idx}
+                      className={`inline-block w-1.5 rounded-sm transition-colors ${
+                        isAccent ? 'h-3.5' : 'h-2.5'
+                      } ${
+                        lit
+                          ? isAccent || isChampionshipFinisherActive
+                            ? 'bg-[#EF1F1F]'
+                            : 'bg-[#F59E0B]'
+                          : 'bg-white/20'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
               <span
-                key={`${mv}-${idx}`}
-                className={
-                  idx === activeStepIndex
-                    ? 'text-[#F59E0B]'
-                    : idx < activeStepIndex
-                    ? 'text-[#10B981]'
-                    : 'text-[#64748B]'
-                }
+                className={`font-mono-tabular text-[11px] font-bold ${
+                  isChampionshipFinisherActive ? 'text-[#F59E0B]' : 'text-[#94A3B8]'
+                }`}
               >
-                {BOXING_MOVES[mv].code}
-                {idx < Math.min(activeComboMoves.length, 6) - 1 ? '-' : ''}
+                {effectiveMetronomeBpm}
               </span>
-            ))}
-          </div>
-        )}
+            </div>
+          )}
+
+          {activeComboMoves.length > 0 && (
+            <div className="flex items-center gap-1 shrink-0 font-display text-sm font-bold">
+              {activeComboMoves.slice(0, 6).map((mv, idx) => (
+                <span
+                  key={`${mv}-${idx}`}
+                  className={
+                    idx === activeStepIndex
+                      ? 'text-[#F59E0B]'
+                      : idx < activeStepIndex
+                      ? 'text-[#10B981]'
+                      : 'text-[#64748B]'
+                  }
+                >
+                  {BOXING_MOVES[mv].code}
+                  {idx < Math.min(activeComboMoves.length, 6) - 1 ? '-' : ''}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

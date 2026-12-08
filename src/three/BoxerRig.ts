@@ -800,6 +800,14 @@ export class BoxerRig {
         p.headPitch -= this.hitRecoilImpulse * 0.34;
         p.headYaw += this.hitRecoilImpulse * 0.28;
       }
+    } else {
+      this.sparringCurrentDepthZ = THREE.MathUtils.damp(
+        this.sparringCurrentDepthZ,
+        this.sparringTargetDepthZ,
+        5.5,
+        dt
+      );
+      p.rootZ += this.sparringCurrentDepthZ;
     }
 
     this.leftGloveMat.emissive.setHex(leftGlowHex);

@@ -7,6 +7,7 @@ let xml = fs.readFileSync(manifestPath, 'utf8');
 
 const perms = [
   'android.permission.CAMERA',
+  'android.permission.RECORD_AUDIO',
   'android.permission.VIBRATE',
   'android.permission.WAKE_LOCK',
   'android.permission.MODIFY_AUDIO_SETTINGS',

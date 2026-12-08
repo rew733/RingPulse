@@ -11,6 +11,7 @@ import {
   Dumbbell,
   Eye,
   Flame,
+  Headphones,
   Mic,
   MicOff,
   Music,
@@ -42,6 +43,7 @@ import type {
   MainSection,
   MoveId,
   ProgramDaySpec,
+  RangeMasteryMode,
   ReactionHudState,
   SparringPace,
   Stance,
@@ -55,6 +57,7 @@ import type {
   WarmupRoutineId,
 } from '../types/boxing';
 import type { BagSensorState } from '../hooks/useBagAccelerometer';
+import type { MicPunchCounterState, MicPunchSensitivity } from '../hooks/useMicPunchCounter';
 import {
   BOXING_MOVES,
   FIGHTER_STYLE_PROFILES,
@@ -62,7 +65,8 @@ import {
   MOVE_LIST,
 } from '../data/boxingData';
 import { buildCampFromProgramDay } from '../data/trainingPrograms';
-import { SPARRING_ARCHETYPES, SPARRING_PACE_CONFIG } from '../engine/sparringAI';
+import { RANGE_PROFILES, SPARRING_ARCHETYPES, SPARRING_PACE_CONFIG } from '../engine/sparringAI';
+import type { LegendBlueprint } from '../data/legendBlueprints';
 import { DrillsHubPanel } from './DrillsHubPanel';
 
 interface ControlDockProps {
@@ -118,6 +122,12 @@ interface ControlDockProps {
   reactionHud: ReactionHudState;
   bagSensor: BagSensorState;
   onToggleBagSensor: () => void;
+  micCounter: MicPunchCounterState;
+  onToggleMicCounter: () => void;
+  onChangeMicSensitivity: (s: MicPunchSensitivity) => void;
+  onChangeMicGoal: (goal: number) => void;
+  onCalibrateMic: () => void;
+  onResetMicStats: () => void;
   // Drills Hub & New 3D Props callbacks
   drillsSubTab: DrillsSubTab;
   onSelectDrillsSubTab: (t: DrillsSubTab) => void;
@@ -127,6 +137,9 @@ interface ControlDockProps {
   onSelectFightIqScenario: (id: FightIqScenarioId) => void;
   onTriggerFightIqAction: (action: string) => void;
   onPreviewAcademyMove: (move: Exclude<MoveId, 'idle'>, speed: number) => void;
+  onPreviewLegendCombo: (moves: Exclude<MoveId, 'idle'>[], title: string, speed: number) => void;
+  onLaunchLegendBlueprint: (blueprint: LegendBlueprint) => void;
+  onApplyLegendStyle: (blueprint: LegendBlueprint) => void;
   sessionRunning: boolean;
   onStartSession: () => void;
 }
@@ -177,6 +190,12 @@ export function ControlDock({
   reactionHud,
   bagSensor,
   onToggleBagSensor,
+  micCounter,
+  onToggleMicCounter,
+  onChangeMicSensitivity,
+  onChangeMicGoal,
+  onCalibrateMic,
+  onResetMicStats,
   drillsSubTab,
   onSelectDrillsSubTab,
   warmupRoutineId,
@@ -185,6 +204,9 @@ export function ControlDock({
   onSelectFightIqScenario,
   onTriggerFightIqAction,
   onPreviewAcademyMove,
+  onPreviewLegendCombo,
+  onLaunchLegendBlueprint,
+  onApplyLegendStyle,
   sessionRunning,
   onStartSession,
 }: ControlDockProps) {
@@ -377,6 +399,29 @@ export function ControlDock({
             <button
               type="button"
               onClick={() =>
+                onUpdateSettings({
+                  audioOnlyMode: !settings.audioOnlyMode,
+                  ...(settings.audioOnlyMode ? {} : { voiceCoachEnabled: true, soundEnabled: true }),
+                })
+              }
+              title={
+                lang === 'ar'
+                  ? 'مدرب الاستجابة بالأذن فقط (بدون النظر للشاشة)'
+                  : 'Eyes-Closed Audio Reaction Coach'
+              }
+              className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                settings.audioOnlyMode
+                  ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                  : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#15803D] hover:bg-[#DCFCE7]'
+              }`}
+            >
+              <Headphones className="w-3.5 h-3.5 shrink-0" />
+              <span>{lang === 'ar' ? 'تدريب بالأذن' : 'Audio Coach'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
                 onUpdateSettings({ voiceCoachEnabled: !settings.voiceCoachEnabled })
               }
               title={lang === 'ar' ? 'صوت المدرب الناطق' : 'Voice Coach'}
@@ -422,15 +467,17 @@ export function ControlDock({
             >
               <Music className={`w-3.5 h-3.5 ${calloutDrawerOpen || settings.calloutFilterEnabled || settings.metronomeEnabled ? 'text-[#EF1F1F]' : 'text-[#64748B]'}`} />
               <span>
-                {settings.calloutFilterEnabled
+                {settings.metronomeEnabled && settings.calloutFilterEnabled
+                  ? `${settings.metronomeBpm} BPM · ${settings.calloutAllowedMoves?.length ?? 6}`
+                  : settings.metronomeEnabled
+                  ? `${settings.metronomeBpm} BPM`
+                  : settings.calloutFilterEnabled
                   ? lang === 'ar'
                     ? `نداء مخصص (${settings.calloutAllowedMoves?.length ?? 6})`
                     : `Filter (${settings.calloutAllowedMoves?.length ?? 6})`
-                  : settings.metronomeEnabled
-                  ? `${settings.metronomeBpm} BPM`
                   : lang === 'ar'
-                  ? 'نداء و BPM'
-                  : 'Callouts & BPM'}
+                  ? 'إيقاع BPM ونداء'
+                  : 'BPM & Callouts'}
               </span>
             </button>
 
@@ -806,6 +853,30 @@ export function ControlDock({
                         );
                       })}
                     </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !settings.shadowRangeMastery;
+                        onUpdateSettings({ shadowRangeMastery: next });
+                        if (next && selectedComboId !== 'auto') {
+                          onSelectCombo('auto');
+                        }
+                      }}
+                      className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                        settings.shadowRangeMastery
+                          ? 'bg-[#0B0D11] border-[#0B0D11] text-white shadow-sm'
+                          : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#E2E8F0] text-[#334155]'
+                      }`}
+                    >
+                      <Crosshair
+                        className={`w-3.5 h-3.5 ${
+                          settings.shadowRangeMastery ? 'text-[#38BDF8]' : 'text-[#64748B]'
+                        }`}
+                      />
+                      <span>
+                        {lang === 'ar' ? 'المسافات الثلاث' : '3-Range Drill'}
+                      </span>
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -826,6 +897,20 @@ export function ControlDock({
                     </div>
                   </div>
                 </div>
+                {settings.shadowRangeMastery && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0B0D11] text-white text-[11px]">
+                    <span className="font-bold text-[#38BDF8]">
+                      {lang === 'ar'
+                        ? 'نظام المسافات التكتيكي نشط'
+                        : '3-Range Tactical Mastery Active'}
+                    </span>
+                    <span className="text-[#CBD5E1]">
+                      {lang === 'ar'
+                        ? 'بعيد: 1-2 مستقيمة · متوسط: 1-2-3 وكاونتر · قريب: أبركت وهوك وجسم'
+                        : 'Long: 1-2 Straights · Mid: 1-2-3 Pocket · Close: Uppercuts & Body'}
+                    </span>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -972,6 +1057,31 @@ export function ControlDock({
                   <div className="flex items-center gap-1.5 flex-wrap text-xs">
                     <button
                       type="button"
+                      onClick={onToggleMicCounter}
+                      className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                        micCounter.active
+                          ? 'bg-[#DC2626] border-[#DC2626] text-white'
+                          : 'bg-[#FEF2F2] border-[#FECACA] text-[#B91C1C] hover:bg-[#FEE2E2]'
+                      }`}
+                    >
+                      {micCounter.active ? (
+                        <Mic className="w-3.5 h-3.5" />
+                      ) : (
+                        <MicOff className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {micCounter.active
+                          ? lang === 'ar'
+                            ? `الميكروفون: ${micCounter.roundStrikes}/${micCounter.roundGoal} (${micCounter.strikesPerMin}/د)`
+                            : `Mic Counter: ${micCounter.roundStrikes}/${micCounter.roundGoal} (${micCounter.strikesPerMin} SPM)`
+                          : lang === 'ar'
+                          ? 'عداد ضربات الميكروفون'
+                          : 'Mic Punch Counter'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={onToggleBagSensor}
                       className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
                         bagSensor.active
@@ -1008,6 +1118,176 @@ export function ControlDock({
                     </select>
                   </div>
                 </div>
+
+                {/* Live Audio Punch Impact Counter Dashboard (when active) */}
+                {micCounter.active && (
+                  <div className="mt-2 rounded-2xl bg-[#0B0D11] text-white border border-white/10 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <Mic className="w-4 h-4 text-[#EF4444]" />
+                        <span className="text-xs font-bold">
+                          {micCounter.calibrating
+                            ? lang === 'ar'
+                              ? 'جارٍ معايرة ضوضاء الغرفة...'
+                              : 'Calibrating room noise...'
+                            : lang === 'ar'
+                            ? 'عداد ضربات الكيس الصوتي (بدون كاميرا)'
+                            : 'Audio Heavy Bag Counter (No Camera)'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={onCalibrateMic}
+                          className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-bold text-[#E2E8F0] cursor-pointer"
+                        >
+                          {lang === 'ar' ? 'معايرة الهدوء' : 'Calibrate'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onResetMicStats}
+                          className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-bold text-[#E2E8F0] cursor-pointer"
+                        >
+                          {lang === 'ar' ? 'تصفير' : 'Reset'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Live Acoustic Impact Meter */}
+                    <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#10B981] via-[#F59E0B] to-[#EF4444] transition-all duration-75"
+                        style={{ width: `${Math.max(4, Math.round(micCounter.liveLevel * 100))}%` }}
+                      />
+                    </div>
+
+                    {/* 4 Tabular FightCamp-Style Output Metrics */}
+                    <div className="grid grid-cols-4 gap-2 text-center font-mono-tabular">
+                      <div className="rounded-xl bg-white/[0.05] px-2 py-1.5">
+                        <div className="text-[10px] text-[#94A3B8]">
+                          {lang === 'ar' ? 'الضربات' : 'Strikes'}
+                        </div>
+                        <div className="text-sm font-black text-white">
+                          {micCounter.roundStrikes}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white/[0.05] px-2 py-1.5">
+                        <div className="text-[10px] text-[#94A3B8]">
+                          {lang === 'ar' ? 'ضربة/د' : 'SPM'}
+                        </div>
+                        <div className="text-sm font-black text-[#38BDF8]">
+                          {micCounter.strikesPerMin}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white/[0.05] px-2 py-1.5">
+                        <div className="text-[10px] text-[#94A3B8]">
+                          {lang === 'ar' ? 'آخر قوة' : 'Power'}
+                        </div>
+                        <div className="text-sm font-black text-[#F59E0B]">
+                          {micCounter.lastPower > 0 ? `${micCounter.lastPower}%` : '--'}
+                        </div>
+                      </div>
+                      <div className="rounded-xl bg-white/[0.05] px-2 py-1.5">
+                        <div className="text-[10px] text-[#94A3B8]">
+                          {lang === 'ar' ? 'الأعلى' : 'Peak'}
+                        </div>
+                        <div className="text-sm font-black text-[#10B981]">
+                          {micCounter.peakPower > 0 ? `${micCounter.peakPower}%` : '--'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Round Output Goal Progress */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span className="text-[#CBD5E1]">
+                          {lang === 'ar' ? 'هدف الجولة (Output Goal)' : 'Round Output Goal'}
+                        </span>
+                        <span
+                          className={`font-mono-tabular ${
+                            micCounter.goalReached ? 'text-[#10B981]' : 'text-[#F59E0B]'
+                          }`}
+                        >
+                          {micCounter.roundStrikes} / {micCounter.roundGoal}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-200 ${
+                            micCounter.goalReached ? 'bg-[#10B981]' : 'bg-[#EF4444]'
+                          }`}
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (micCounter.roundStrikes / Math.max(1, micCounter.roundGoal)) * 100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Sensitivity & Goal Presets */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#94A3B8] font-semibold">
+                          {lang === 'ar' ? 'الحساسية:' : 'Sens:'}
+                        </span>
+                        {(
+                          [
+                            { id: 'low', ar: 'ثقيل', en: 'Heavy' },
+                            { id: 'balanced', ar: 'متوازن', en: 'Mid' },
+                            { id: 'high', ar: 'حساس', en: 'High' },
+                          ] as const
+                        ).map((lvl) => (
+                          <button
+                            key={lvl.id}
+                            type="button"
+                            onClick={() => onChangeMicSensitivity(lvl.id)}
+                            className={`px-2 py-0.5 rounded-lg font-bold cursor-pointer transition-colors ${
+                              micCounter.sensitivity === lvl.id
+                                ? 'bg-[#EF4444] text-white'
+                                : 'bg-white/10 text-[#CBD5E1] hover:bg-white/15'
+                            }`}
+                          >
+                            {lang === 'ar' ? lvl.ar : lvl.en}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <span className="text-[#94A3B8] font-semibold">
+                          {lang === 'ar' ? 'الهدف:' : 'Goal:'}
+                        </span>
+                        {[50, 80, 120, 160].map((g) => (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() => onChangeMicGoal(g)}
+                            className={`px-2 py-0.5 rounded-lg font-mono-tabular font-bold cursor-pointer transition-colors ${
+                              micCounter.roundGoal === g
+                                ? 'bg-[#F59E0B] text-black'
+                                : 'bg-white/10 text-[#CBD5E1] hover:bg-white/15'
+                            }`}
+                          >
+                            {g}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] text-[#94A3B8]">
+                      {lang === 'ar'
+                        ? 'ضع الهاتف بجانبك واضرب الكيس الحقيقي — يلتقط الميكروفون صوت ارتطام القفاز ويحسب العدد والقوة والوتيرة تلقائياً.'
+                        : 'Place phone nearby and strike your real heavy bag — the mic tracks impact count, power, and pace automatically.'}
+                    </p>
+                  </div>
+                )}
+
+                {micCounter.error && (
+                  <p className="text-[11px] font-semibold text-[#DC2626]">{micCounter.error}</p>
+                )}
                 {bagSensor.error && (
                   <p className="text-[11px] font-semibold text-[#DC2626]">{bagSensor.error}</p>
                 )}
@@ -1641,6 +1921,51 @@ export function ControlDock({
                 </div>
               </div>
             </div>
+
+            {/* 3-Range Tactical Mastery Strip (Dynamic vs Locked Long / Mid / Close) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl px-2.5 py-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#334155]">
+                  <Crosshair className="w-3.5 h-3.5 text-[#EF1F1F]" />
+                  {lang === 'ar' ? 'نظام المسافات' : 'Range Mastery'}
+                </span>
+                <div className="flex items-center gap-0.5 p-0.5 bg-white border border-[#E2E8F0] rounded-lg">
+                  {(
+                    [
+                      { id: 'auto', ar: 'ديناميكي', en: 'Dynamic', accent: '#0B0D11' },
+                      { id: 'long', ar: 'بعيد', en: 'Long', accent: '#0284C7' },
+                      { id: 'mid', ar: 'متوسط', en: 'Mid', accent: '#D97706' },
+                      { id: 'close', ar: 'قريب', en: 'Close', accent: '#DC2626' },
+                    ] as { id: RangeMasteryMode; ar: string; en: string; accent: string }[]
+                  ).map((rm) => {
+                    const active = (settings.sparringRangeMode ?? 'auto') === rm.id;
+                    return (
+                      <button
+                        key={rm.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ sparringRangeMode: rm.id })}
+                        style={active ? { backgroundColor: rm.accent } : undefined}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                          active ? 'text-white shadow-sm' : 'text-[#475569] hover:text-[#0B0D11]'
+                        }`}
+                      >
+                        {lang === 'ar' ? rm.ar : rm.en}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <span className="text-[11px] font-semibold text-[#475569]">
+                {(settings.sparringRangeMode ?? 'auto') === 'auto'
+                  ? lang === 'ar'
+                    ? 'بعيد: 1-2 · متوسط: 1-2-3 · قريب: أبركت وجسم'
+                    : 'Long: 1-2 · Mid: 1-2-3 · Close: Uppercuts & Body'
+                  : lang === 'ar'
+                  ? RANGE_PROFILES[settings.sparringRangeMode as 'long' | 'mid' | 'close'].cueAr
+                  : RANGE_PROFILES[settings.sparringRangeMode as 'long' | 'mid' | 'close'].cueEn}
+              </span>
+            </div>
           </div>
         )}
 
@@ -1706,7 +2031,7 @@ export function ControlDock({
           </div>
         )}
 
-        {/* SECTION: DRILLS HUB (Warmup & Jump Rope + Fight IQ Scenarios + Technique Academy) */}
+        {/* SECTION: DRILLS HUB (Warmup & Jump Rope + Fight IQ Scenarios + Legend Blueprints + Technique Academy) */}
         {section === 'drills' && (
           <DrillsHubPanel
             lang={lang}
@@ -1718,6 +2043,10 @@ export function ControlDock({
             onSelectFightIqScenario={onSelectFightIqScenario}
             onTriggerFightIqAction={onTriggerFightIqAction}
             onPreviewAcademyMove={onPreviewAcademyMove}
+            activeFighterStyle={settings.fighterStyle}
+            onPreviewLegendCombo={onPreviewLegendCombo}
+            onLaunchLegendBlueprint={onLaunchLegendBlueprint}
+            onApplyLegendStyle={onApplyLegendStyle}
             sessionRunning={sessionRunning}
             onStartSession={onStartSession}
           />

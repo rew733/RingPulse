@@ -31,8 +31,13 @@ interface UseDrillEnginesOptions {
   activeMode: TrainingMode;
   settings: Pick<
     TrainingSettings,
-    'metronomeEnabled' | 'metronomeBpm' | 'metronomeBeatsPerBar'
+    | 'metronomeEnabled'
+    | 'metronomeBpm'
+    | 'metronomeBeatsPerBar'
+    | 'championshipFinisherBoost'
   >;
+  isChampionshipFinisher?: boolean;
+  onMetronomeBeat?: (beatIndex: number, effectiveBpm: number) => void;
   settingsRef: MutableRefObject<TrainingSettings>;
   cameraActiveRef: MutableRefObject<boolean>;
   sceneRef: MutableRefObject<BoxingSceneEngine | null>;
@@ -75,6 +80,8 @@ export function useDrillEngines({
   isRestPhase,
   activeMode,
   settings,
+  isChampionshipFinisher = false,
+  onMetronomeBeat,
   settingsRef,
   cameraActiveRef,
   sceneRef,
@@ -267,29 +274,47 @@ export function useDrillEngines({
     settingsRef,
   ]);
 
-  // 3. Boxing BPM Rhythm Metronome Loop (60-160 BPM with 2/4, 3/4, or 4/4 accent)
+  // 3. Boxing BPM Rhythm Metronome Loop (60-160 BPM + Final-30s Championship Speed Finisher surge up to 185 BPM)
   useEffect(() => {
-    if (!sessionRunning || isRestPhase || !settings.metronomeEnabled) return;
+    const baseBpm = Math.max(60, Math.min(160, settings.metronomeBpm));
+    if (!sessionRunning || isRestPhase || !settings.metronomeEnabled) {
+      onMetronomeBeat?.(-1, baseBpm);
+      return;
+    }
+
     let beat = 0;
     const beatsPerBar =
       settings.metronomeBeatsPerBar === 2 || settings.metronomeBeatsPerBar === 3
         ? settings.metronomeBeatsPerBar
         : 4;
-    const intervalMs = Math.max(
-      340,
-      Math.round(60000 / Math.max(60, Math.min(160, settings.metronomeBpm)))
-    );
-    const id = window.setInterval(() => {
-      audioEngine.playMetronomeTick(beat % beatsPerBar === 0);
+    const boostPct = settings.championshipFinisherBoost ?? 25;
+    const effectiveBpm = isChampionshipFinisher
+      ? Math.min(185, Math.round(baseBpm * (1 + boostPct / 100)))
+      : baseBpm;
+    const intervalMs = Math.max(310, Math.round(60000 / effectiveBpm));
+
+    const fireBeat = () => {
+      const beatIndex = beat % beatsPerBar;
+      audioEngine.playMetronomeTick(beatIndex === 0, isChampionshipFinisher);
+      onMetronomeBeat?.(beatIndex, effectiveBpm);
       beat += 1;
-    }, intervalMs);
-    return () => window.clearInterval(id);
+    };
+
+    fireBeat();
+    const id = window.setInterval(fireBeat, intervalMs);
+    return () => {
+      window.clearInterval(id);
+      onMetronomeBeat?.(-1, baseBpm);
+    };
   }, [
     sessionRunning,
     isRestPhase,
     settings.metronomeEnabled,
     settings.metronomeBpm,
     settings.metronomeBeatsPerBar,
+    settings.championshipFinisherBoost,
+    isChampionshipFinisher,
+    onMetronomeBeat,
   ]);
 
   // 4. Warmup / Jump Rope / Cool-Down Guided Routine Engine

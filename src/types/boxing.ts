@@ -26,7 +26,7 @@ export type InteractiveSubMode =
   | 'tactics'
   | 'reaction';
 
-export type DrillsSubTab = 'warmup' | 'fightiq' | 'academy';
+export type DrillsSubTab = 'warmup' | 'fightiq' | 'legends' | 'academy';
 
 export type ExtrasSubTab = 'formcheck' | 'fightnight' | 'splitter' | 'analytics' | 'protimer' | 'fightcamp';
 
@@ -166,6 +166,10 @@ export type SparringPace = 'tactical' | 'realistic' | 'intense';
 
 export type SparringRange = 'long' | 'mid' | 'close';
 
+export type RangeMasteryMode = 'auto' | SparringRange;
+
+export type RangeMatchQuality = 'optimal' | 'viable' | 'smothered' | 'out_of_reach';
+
 export type SparringVisualAction =
   | 'idle'
   | 'shell_guard'
@@ -222,6 +226,10 @@ export interface SparringHudState {
   oppRoundScore: number;
   archetype: SparringArchetype;
   range: SparringRange;
+  rangeAccuracy: number;
+  rangeOptimalHits: number;
+  rangeTotalStrikes: number;
+  lastRangeQuality: RangeMatchQuality | null;
   phase:
     | 'idle'
     | 'guard'
@@ -458,7 +466,7 @@ export type VoiceCalloutFormat = 'names' | 'numbers';
 
 export type PunchClass = 'straight' | 'hook' | 'uppercut';
 
-export type FighterStyleId = 'balanced' | 'tyson' | 'mayweather' | 'lomachenko';
+export type FighterStyleId = 'balanced' | 'tyson' | 'mayweather' | 'lomachenko' | 'canelo';
 
 export type FighterTier = 'amateur' | 'contender' | 'pro' | 'champion' | 'legend';
 
@@ -546,10 +554,14 @@ export interface TrainingSettings {
   weightKg: number;
   sparringArchetype: SparringArchetype;
   sparringPace: SparringPace;
+  sparringRangeMode: RangeMasteryMode;
+  shadowRangeMastery: boolean;
   sparringVoiceHint: boolean;
   videoSyncOffsetMs: number;
   tenSecondClapperEnabled: boolean;
   formCheckAlertsEnabled: boolean;
+  championshipFinisherEnabled: boolean;
+  championshipFinisherBoost: 15 | 25 | 35;
 }
 
 export type FormFaultType = 'guard_drop' | 'repeat_punch' | 'no_head_movement';

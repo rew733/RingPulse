@@ -8,7 +8,9 @@ import {
   Film,
   Flame,
   FlipHorizontal2,
+  Headphones,
   Minimize2,
+  Moon,
   Play,
   Square,
   Trophy,
@@ -42,7 +44,12 @@ import type {
   WarmupHudState,
 } from '../types/boxing';
 import { BOXING_MOVES, BRAND_ASSETS, HEAVY_BAG_PHASES, TACTICS_SIGNALS } from '../data/boxingData';
-import { SPARRING_ARCHETYPES } from '../engine/sparringAI';
+import {
+  AUDIO_INTENSITY_CONFIG,
+  type AudioCoachFocus,
+  type AudioCoachIntensity,
+} from '../data/audioCoachCues';
+import { RANGE_PROFILES, SPARRING_ARCHETYPES } from '../engine/sparringAI';
 import { VideoFighterStage } from './VideoFighterStage';
 import { FootworkCompass } from './FootworkCompass';
 
@@ -92,6 +99,16 @@ interface ArenaViewportProps {
   customModelName: string | null;
   audioOnlyMode: boolean;
   onExitAudioOnly: () => void;
+  audioCoachIntensity: AudioCoachIntensity;
+  onChangeAudioCoachIntensity: (v: AudioCoachIntensity) => void;
+  audioCoachFocus: AudioCoachFocus;
+  onChangeAudioCoachFocus: (v: AudioCoachFocus) => void;
+  audioCoachPipEnabled: boolean;
+  onToggleAudioCoachPip: () => void;
+  audioCoachCueCode: string;
+  audioCoachCount: number;
+  audioPocketDim: boolean;
+  onToggleAudioPocketDim: () => void;
   mirrorView: boolean;
   onToggleMirror: () => void;
   cameraPreset: CameraPreset;
@@ -169,6 +186,16 @@ export function ArenaViewport({
   customModelName,
   audioOnlyMode,
   onExitAudioOnly,
+  audioCoachIntensity,
+  onChangeAudioCoachIntensity,
+  audioCoachFocus,
+  onChangeAudioCoachFocus,
+  audioCoachPipEnabled,
+  onToggleAudioCoachPip,
+  audioCoachCueCode,
+  audioCoachCount,
+  audioPocketDim,
+  onToggleAudioPocketDim,
   mirrorView,
   onToggleMirror,
   cameraPreset,
@@ -411,30 +438,200 @@ export function ArenaViewport({
         </div>
       )}
 
-      {/* Audio-Only Battery Saver Overlay */}
+      {/* Eyes-Closed Audio Reaction Coach (OLED Pure-Black Battery Saver + Pocket Dim) */}
       {audioOnlyMode && (
-        <div className="absolute inset-0 z-20 bg-[#050608] flex flex-col items-center justify-center p-6 text-center gap-4">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#10B981]">
-            <BatteryCharging className="w-4 h-4" />
-            <span>
-              {lang === 'ar'
-                ? 'وضع التدريب الصوتي فقط (3D متوقف لتوفير البطارية)'
-                : 'Audio-Only Battery Saver Active (3D Paused)'}
-            </span>
-          </div>
-          <div className="font-mono-tabular text-6xl sm:text-7xl font-bold text-white tracking-tight">
-            {formatClock(secondsLeft)}
-          </div>
-          <div className="text-lg sm:text-2xl font-bold text-[#F59E0B] max-w-md">
-            {activeCueTitle}
-          </div>
-          <button
-            type="button"
-            onClick={onExitAudioOnly}
-            className="mt-2 px-4 py-2 rounded-lg bg-[#161B26] hover:bg-[#1E2534] border border-white/15 text-xs font-semibold text-white cursor-pointer"
+        <div
+          onClick={() => {
+            if (audioPocketDim) onToggleAudioPocketDim();
+          }}
+          className="absolute inset-0 z-20 bg-black flex flex-col items-center justify-between p-4 sm:p-6 text-center select-none overflow-y-auto"
+        >
+          {/* Top Status Row */}
+          <div
+            className={`w-full max-w-md flex items-center justify-between gap-2 transition-opacity duration-300 ${
+              audioPocketDim ? 'opacity-15 pointer-events-none' : 'opacity-100'
+            }`}
           >
-            {lang === 'ar' ? 'إعادة العرض المرئي' : 'Resume Visual Stage'}
-          </button>
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#10B981]">
+              <Headphones className="w-4 h-4" />
+              <span>
+                {lang === 'ar' ? 'مدرب الاستجابة بالأذن فقط' : 'Eyes-Closed Audio Coach'}
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-mono-tabular text-[#94A3B8]">
+              <BatteryCharging className="w-3.5 h-3.5 text-[#10B981]" />
+              <span>
+                {isRestPhase
+                  ? lang === 'ar'
+                    ? 'استراحة'
+                    : 'Rest'
+                  : `${lang === 'ar' ? 'جولة' : 'R'} ${currentRound}/${totalRounds}`}
+              </span>
+            </div>
+          </div>
+
+          {/* Center Giant Clock & Live Corner Callout */}
+          <div
+            className={`flex flex-col items-center gap-2.5 my-auto py-3 transition-opacity duration-300 ${
+              audioPocketDim ? 'opacity-20' : 'opacity-100'
+            }`}
+          >
+            <div
+              className={`font-mono-tabular text-6xl sm:text-7xl font-black tracking-tight ${
+                isRestPhase
+                  ? 'text-[#38BDF8]'
+                  : !isRestPhase && secondsLeft <= 30 && sessionRunning
+                  ? 'text-[#EF4444]'
+                  : 'text-white'
+              }`}
+            >
+              {formatClock(secondsLeft)}
+            </div>
+
+            {!isRestPhase && secondsLeft <= 30 && sessionRunning && (
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#7F1D1D]/60 border border-[#EF4444]/60 text-xs font-black text-[#FCA5A5]">
+                <Flame className="w-3.5 h-3.5 text-[#EF4444]" />
+                <span>
+                  {lang === 'ar' ? 'انفجار آخر 30 ثانية!' : 'FINAL 30s CHAMPIONSHIP FLURRY!'}
+                </span>
+              </div>
+            )}
+
+            {audioCoachCueCode && (
+              <div className="font-display text-3xl sm:text-5xl font-black tracking-wider text-[#F59E0B] mt-1">
+                {audioCoachCueCode}
+              </div>
+            )}
+
+            <div className="text-base sm:text-xl font-bold text-white/90 max-w-md">
+              {activeCueTitle}
+            </div>
+
+            <div className="text-xs font-mono-tabular text-[#64748B]">
+              {lang === 'ar' ? `عدد النداءات: ${audioCoachCount}` : `Callouts: ${audioCoachCount}`}
+            </div>
+
+            {audioPocketDim && (
+              <p className="mt-3 text-xs font-semibold text-[#94A3B8]">
+                {lang === 'ar'
+                  ? 'وضع التعتيم نشط — المس الشاشة لإعادة الإضاءة'
+                  : 'Pocket Dim Active — Tap anywhere to wake'}
+              </p>
+            )}
+          </div>
+
+          {/* Bottom Controls (Hidden when Pocket Dimmed) */}
+          <div
+            className={`w-full max-w-md space-y-2.5 transition-opacity duration-300 ${
+              audioPocketDim ? 'opacity-0 pointer-events-none' : 'opacity-100'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Intensity & Focus Selectors */}
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.06] border border-white/10">
+                {(['steady', 'sharp', 'war'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => onChangeAudioCoachIntensity(lvl)}
+                    className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                      audioCoachIntensity === lvl
+                        ? lvl === 'war'
+                          ? 'bg-[#DC2626] text-white'
+                          : 'bg-white text-black'
+                        : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    {lang === 'ar'
+                      ? AUDIO_INTENSITY_CONFIG[lvl].nameAr
+                      : AUDIO_INTENSITY_CONFIG[lvl].nameEn}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.06] border border-white/10">
+                {(
+                  [
+                    { id: 'all', ar: 'شامل', en: 'All' },
+                    { id: 'combos', ar: 'كومبو', en: 'Combos' },
+                    { id: 'defense', ar: 'دفاع وكاونتر', en: 'Defense' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => onChangeAudioCoachFocus(f.id)}
+                    className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer transition-colors ${
+                      audioCoachFocus === f.id
+                        ? 'bg-[#F59E0B] text-black'
+                        : 'text-[#94A3B8] hover:text-white'
+                    }`}
+                  >
+                    {lang === 'ar' ? f.ar : f.en}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Action Buttons Row */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onToggleSession}
+                className={`min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                  sessionRunning
+                    ? 'bg-[#DC2626] hover:bg-[#B91C1C] text-white'
+                    : 'bg-[#10B981] hover:bg-[#059669] text-black'
+                }`}
+              >
+                {sessionRunning ? (
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                )}
+                <span>
+                  {sessionRunning
+                    ? lang === 'ar'
+                      ? 'إيقاف الجولة'
+                      : 'Pause'
+                    : lang === 'ar'
+                    ? 'ابدأ التدريب الصوتي'
+                    : 'Start Audio Round'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleAudioCoachPip}
+                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                  audioCoachPipEnabled
+                    ? 'bg-[#1E293B] border-[#38BDF8]/50 text-[#38BDF8]'
+                    : 'bg-white/[0.05] border-white/10 text-[#94A3B8]'
+                }`}
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'نغمة التنبيه' : 'Alert Pip'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleAudioPocketDim}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/[0.06] hover:bg-white/10 border border-white/12 text-xs font-bold text-[#E2E8F0] cursor-pointer"
+              >
+                <Moon className="w-3.5 h-3.5" />
+                <span>{lang === 'ar' ? 'تعتيم للجيب' : 'Pocket Dim'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onExitAudioOnly}
+                className="min-h-[40px] px-3 py-2 rounded-xl bg-[#161B26] hover:bg-[#1E2534] border border-white/15 text-xs font-semibold text-white cursor-pointer"
+              >
+                {lang === 'ar' ? 'العودة للعرض المرئي' : 'Visual Stage'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -1043,20 +1240,32 @@ export function ArenaViewport({
       {/* Slim Bottom Sparring Chin & Tactical Strip (hidden during active full-screen round) */}
       {mode === 'sparring' && !isRestPhase && !audioOnlyMode && !immersiveActiveRound && (
         <div className="absolute bottom-12 md:bottom-14 inset-x-3 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg z-10 pointer-events-none">
-          <div className="bg-[#0B0F17]/82 backdrop-blur-md border border-white/[0.1] rounded-xl px-3 py-1.5 space-y-1.5 shadow-lg">
+          <div className="bg-[#0B0F17]/92 border border-white/[0.12] rounded-xl px-3 py-1.5 space-y-1.5 shadow-lg">
             <div className="flex items-center justify-between gap-2 text-[10px]">
-              <div className="flex items-center gap-1.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                 <span className="px-1.5 py-0.5 rounded bg-[#DC2626]/20 border border-[#DC2626]/35 font-bold text-[#FCA5A5] shrink-0">
                   {lang === 'ar'
                     ? SPARRING_ARCHETYPES[sparringHud.archetype].nameAr
                     : SPARRING_ARCHETYPES[sparringHud.archetype].nameEn}
                 </span>
+                <span
+                  className="px-1.5 py-0.5 rounded border font-bold shrink-0"
+                  style={{
+                    color: RANGE_PROFILES[sparringHud.range].colorHex,
+                    borderColor: `${RANGE_PROFILES[sparringHud.range].colorHex}55`,
+                    backgroundColor: `${RANGE_PROFILES[sparringHud.range].colorHex}1A`,
+                  }}
+                >
+                  {lang === 'ar'
+                    ? RANGE_PROFILES[sparringHud.range].nameAr
+                    : RANGE_PROFILES[sparringHud.range].nameEn}
+                </span>
                 <span className="px-1.5 py-0.5 rounded bg-[#F59E0B]/15 border border-[#F59E0B]/35 font-mono-tabular font-bold text-[#FDE68A] shrink-0">
                   {lang === 'ar' ? 'الحكام' : 'Judges'} {sparringHud.playerRoundScore}-{sparringHud.oppRoundScore}
                 </span>
-                {sparringHud.playerBlocks > 0 && (
+                {sparringHud.rangeTotalStrikes > 0 && (
                   <span className="px-1.5 py-0.5 rounded bg-[#0C263B]/80 border border-[#38BDF8]/35 font-mono-tabular font-bold text-[#BAE6FD] shrink-0">
-                    {lang === 'ar' ? 'صدّ' : 'Blk'} {sparringHud.playerBlocks}
+                    {lang === 'ar' ? 'دقة المدى' : 'Range'} {sparringHud.rangeAccuracy}%
                   </span>
                 )}
                 {sparringHud.comboChain >= 2 && (

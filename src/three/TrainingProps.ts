@@ -3,6 +3,7 @@ import type {
   DoubleEndTension,
   MittColorTone,
   MoveId,
+  SparringRange,
   StickAttackType,
   TacticsSignalType,
   TimingRopeSpeed,
@@ -14,9 +15,13 @@ import {
   createRingCanvasTexture,
 } from './proceduralTextures';
 
-/** Grounded 3D Championship Ring floor, corner posts, and tensioned ropes */
+/** Grounded 3D Championship Ring floor, corner posts, tensioned ropes, and tactical range floor zones */
 export class BoxingRingStage {
   public readonly group = new THREE.Group();
+  private readonly rangeZonesGroup = new THREE.Group();
+  private readonly rangeFillMats: Record<SparringRange, THREE.MeshBasicMaterial>;
+  private readonly rangeBorderMats: Record<SparringRange, THREE.MeshBasicMaterial>;
+  private activeRange: SparringRange | null = null;
 
   constructor(maxAnisotropy: number) {
     const canvasTex = createRingCanvasTexture(maxAnisotropy);
@@ -110,6 +115,87 @@ export class BoxingRingStage {
       rightRope.position.set(3.25, y, 0);
       this.group.add(rightRope);
     });
+
+    // 3D Tactical Floor Range Zones centered on viewer's POV stance (z = 1.58)
+    // Arcs sweep across -Z (toward opponent): theta around Math.PI / 2 in local RingGeometry rotated -PI/2 around X
+    this.rangeZonesGroup.position.set(0, 0.028, 1.58);
+    this.rangeZonesGroup.visible = false;
+
+    const makeZoneMat = (hex: number, initialOpacity: number) =>
+      new THREE.MeshBasicMaterial({
+        color: hex,
+        transparent: true,
+        opacity: initialOpacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+
+    this.rangeFillMats = {
+      close: makeZoneMat(0xef4444, 0.06),
+      mid: makeZoneMat(0xf59e0b, 0.06),
+      long: makeZoneMat(0x38bdf8, 0.06),
+    };
+    this.rangeBorderMats = {
+      close: makeZoneMat(0xf87171, 0.2),
+      mid: makeZoneMat(0xfbbf24, 0.2),
+      long: makeZoneMat(0x7dd3fc, 0.2),
+    };
+
+    const arcStart = Math.PI * 0.24;
+    const arcLen = Math.PI * 0.52;
+    const zoneSpecs: { id: SparringRange; inner: number; outer: number }[] = [
+      { id: 'close', inner: 0.94, outer: 1.28 },
+      { id: 'mid', inner: 1.32, outer: 1.68 },
+      { id: 'long', inner: 1.72, outer: 2.14 },
+    ];
+
+    zoneSpecs.forEach(({ id, inner, outer }) => {
+      const fillGeo = new THREE.RingGeometry(inner, outer, 44, 1, arcStart, arcLen);
+      const fillMesh = new THREE.Mesh(fillGeo, this.rangeFillMats[id]);
+      fillMesh.rotation.x = -Math.PI / 2;
+      fillMesh.renderOrder = 2;
+      this.rangeZonesGroup.add(fillMesh);
+
+      const borderGeo = new THREE.RingGeometry(outer - 0.028, outer, 44, 1, arcStart, arcLen);
+      const borderMesh = new THREE.Mesh(borderGeo, this.rangeBorderMats[id]);
+      borderMesh.rotation.x = -Math.PI / 2;
+      borderMesh.position.y = 0.002;
+      borderMesh.renderOrder = 3;
+      this.rangeZonesGroup.add(borderMesh);
+    });
+
+    this.group.add(this.rangeZonesGroup);
+  }
+
+  public setActiveRange(range: SparringRange | null) {
+    this.activeRange = range;
+    this.rangeZonesGroup.visible = range !== null;
+  }
+
+  public update(delta: number) {
+    if (!this.rangeZonesGroup.visible) return;
+    const dt = Math.min(delta, 0.05);
+    const ranges: SparringRange[] = ['close', 'mid', 'long'];
+    for (const r of ranges) {
+      const isSelected = this.activeRange === r;
+      const targetFill = isSelected ? 0.3 : 0.055;
+      const targetBorder = isSelected ? 0.85 : 0.18;
+      this.rangeFillMats[r].opacity = THREE.MathUtils.damp(
+        this.rangeFillMats[r].opacity,
+        targetFill,
+        8,
+        dt
+      );
+      this.rangeBorderMats[r].opacity = THREE.MathUtils.damp(
+        this.rangeBorderMats[r].opacity,
+        targetBorder,
+        8,
+        dt
+      );
+    }
   }
 
   public dispose() {

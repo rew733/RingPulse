@@ -50,6 +50,7 @@ import type {
   SparringArchetype,
   SparringCornerAdvice,
   SparringHudState,
+  SparringRange,
   SpeedBagHudState,
   StickAttackType,
   StructuredCamp,
@@ -74,6 +75,12 @@ import {
   TACTICS_SIGNALS,
 } from './data/boxingData';
 import { FIGHT_IQ_SCENARIOS, WARMUP_ROUTINES } from './data/newDrillsData';
+import {
+  AUDIO_INTENSITY_CONFIG,
+  pickNextAudioCue,
+  type AudioCoachFocus,
+  type AudioCoachIntensity,
+} from './data/audioCoachCues';
 import { BoxingSceneEngine } from './three/BoxingSceneEngine';
 import { audioEngine } from './utils/audioEngine';
 import {
@@ -108,6 +115,7 @@ import {
 } from './utils/onboardingPlan';
 import { useCameraTracker } from './hooks/useCameraTracker';
 import { useBagAccelerometer } from './hooks/useBagAccelerometer';
+import { useMicPunchCounter } from './hooks/useMicPunchCounter';
 import { useWakeLockAndAudioSync } from './hooks/useWakeLockAndAudioSync';
 import { useVideoFighterPacks } from './hooks/useVideoFighterPacks';
 import { useDrillEngines } from './hooks/useDrillEngines';
@@ -152,12 +160,15 @@ import {
   evaluatePlayerInitiativeStrike,
   getRangeDepthZ,
   getTopHabit,
+  pickShadowComboForRange,
   planNextOpponentTurn,
+  RANGE_PROFILES,
   SPARRING_ARCHETYPES,
   SPARRING_PACE_CONFIG,
   type SparringMemory,
 } from './engine/sparringAI';
 import { requestCornerCoachAdvice } from './services/aiCoachClient';
+import type { LegendBlueprint } from './data/legendBlueprints';
 
 export function App() {
   const [settings, setSettings] = useState<TrainingSettings>(() =>
@@ -239,6 +250,34 @@ export function App() {
   const [isRestPhase, setIsRestPhase] = useState(false);
   const [currentRound, setCurrentRound] = useState(1);
   const [secondsLeft, setSecondsLeft] = useState(settings.roundSeconds);
+  const secondsLeftRef = useRef(secondsLeft);
+  secondsLeftRef.current = secondsLeft;
+
+  // Step 5: Live Rhythm BPM beat index & Final-30s Championship Speed Finisher
+  const [metronomeBeat, setMetronomeBeat] = useState(-1);
+  const [effectiveMetronomeBpm, setEffectiveMetronomeBpm] = useState(settings.metronomeBpm);
+  const championshipFinisherEnabled = settings.championshipFinisherEnabled ?? true;
+  const championshipFinisherBoost = settings.championshipFinisherBoost ?? 25;
+  const isChampionshipFinisherActive =
+    sessionRunning &&
+    !isRestPhase &&
+    championshipFinisherEnabled &&
+    secondsLeft <= 30 &&
+    secondsLeft > 0;
+  const isChampionshipFinisherRef = useRef(isChampionshipFinisherActive);
+  isChampionshipFinisherRef.current = isChampionshipFinisherActive;
+  const handleMetronomeBeat = useCallback((beatIndex: number, effectiveBpm: number) => {
+    setMetronomeBeat(beatIndex);
+    setEffectiveMetronomeBpm(effectiveBpm);
+  }, []);
+
+  // Step 2: Eyes-Closed Audio Reaction Coach (Bas Rutten / Precision Striking style)
+  const [audioCoachIntensity, setAudioCoachIntensity] = useState<AudioCoachIntensity>('sharp');
+  const [audioCoachFocus, setAudioCoachFocus] = useState<AudioCoachFocus>('all');
+  const [audioCoachPipEnabled, setAudioCoachPipEnabled] = useState(true);
+  const [audioCoachCueCode, setAudioCoachCueCode] = useState('');
+  const [audioCoachCount, setAudioCoachCount] = useState(0);
+  const [audioPocketDim, setAudioPocketDim] = useState(false);
 
   // Live Choreography & HUDs
   const [activeComboMoves, setActiveComboMoves] = useState<Exclude<MoveId, 'idle'>[]>([]);
@@ -310,6 +349,9 @@ export function App() {
   const [sparringHud, setSparringHud] = useState<SparringHudState>(() =>
     makeInitialSparringHud('outboxer', false)
   );
+  const [shadowActiveRange, setShadowActiveRange] = useState<SparringRange>('mid');
+  const shadowActiveRangeRef = useRef<SparringRange>('mid');
+  const shadowRangeCycleRef = useRef(0);
   const [cornerCoachAdvice, setCornerCoachAdvice] = useState<SparringCornerAdvice | null>(null);
   const [cornerCoachLoading, setCornerCoachLoading] = useState(false);
 
@@ -1330,6 +1372,10 @@ export function App() {
         const now = performance.now();
         const evalRes = evaluatePlayerInitiativeStrike(mem, move, sp.phase, now);
         const judges = computeTenPointScore(mem);
+        const rangeAccuracy =
+          mem.rangeTotalStrikes > 0
+            ? Math.round((mem.rangeOptimalHits / mem.rangeTotalStrikes) * 100)
+            : 100;
 
         const isPowerShot =
           move === 'cross' ||
@@ -1340,7 +1386,7 @@ export function App() {
 
         if (evalRes.outcome === 'opp_blocked') {
           sp.phase = 'opp_block';
-          sceneRef.current?.setSparringAction('block');
+          sceneRef.current?.setSparringAction(evalRes.visualAction);
           audioEngine.playSoftPunchImpact(false);
           setSparringHud((prev) => ({
             ...prev,
@@ -1349,7 +1395,13 @@ export function App() {
             score: prev.score + evalRes.points,
             playerRoundScore: judges.player,
             oppRoundScore: judges.opp,
+            rangeAccuracy,
+            rangeOptimalHits: mem.rangeOptimalHits,
+            rangeTotalStrikes: mem.rangeTotalStrikes,
+            lastRangeQuality: evalRes.rangeQuality,
             phase: 'opp_block',
+            adaptNoteAr: evalRes.adaptNoteAr ?? prev.adaptNoteAr,
+            adaptNoteEn: evalRes.adaptNoteEn ?? prev.adaptNoteEn,
             statusAr: evalRes.statusAr,
             statusEn: evalRes.statusEn,
           }));
@@ -1364,6 +1416,10 @@ export function App() {
             phase: 'opp_evade',
             playerRoundScore: judges.player,
             oppRoundScore: judges.opp,
+            rangeAccuracy,
+            rangeOptimalHits: mem.rangeOptimalHits,
+            rangeTotalStrikes: mem.rangeTotalStrikes,
+            lastRangeQuality: evalRes.rangeQuality,
             adaptNoteAr: evalRes.adaptNoteAr ?? prev.adaptNoteAr,
             adaptNoteEn: evalRes.adaptNoteEn ?? prev.adaptNoteEn,
             statusAr: evalRes.statusAr,
@@ -1408,6 +1464,10 @@ export function App() {
               comboChain: evalRes.comboChain,
               playerRoundScore: knockdown ? 10 : judges.player,
               oppRoundScore: knockdown ? 8 : judges.opp,
+              rangeAccuracy,
+              rangeOptimalHits: mem.rangeOptimalHits,
+              rangeTotalStrikes: mem.rangeTotalStrikes,
+              lastRangeQuality: evalRes.rangeQuality,
               phase: isStun && mem.stunnedUntil > now ? 'stunned' : 'guard',
               statusAr: knockdown
                 ? 'سقوط فني! (10-8) — الخصم ينهض ويعود للجولة!'
@@ -1935,6 +1995,48 @@ export function App() {
     },
   });
 
+  // Audio Punch Impact Counter (Heavy Bag microphone mode — FightCamp-style Output without camera/wearables)
+  const micActiveRef = useRef(false);
+  const {
+    micCounter,
+    startMicCounter,
+    stopMicCounter,
+    calibrateMicNoise,
+    setMicSensitivity,
+    setMicRoundGoal,
+    resetMicRound,
+    resetMicStats,
+  } = useMicPunchCounter({
+    onMicImpact: (powerPct, goalJustReached) => {
+      const s = settingsRef.current;
+      const power = Math.min(1.75, 0.55 + (powerPct / 100) * 1.15);
+      // Animate 3D heavy bag recoil silently (avoid speaker bag thud so mic never double-counts its own speaker!)
+      sceneRef.current?.strikeHeavyBag(power, Math.random() > 0.5 ? 0.45 : -0.45);
+      recordPunchMetric(powerPct >= 75 ? 'cross' : 'jab');
+      setLiveStats((prev) => ({ ...prev, strikes: prev.strikes + 1 }));
+      setHeavyBagHud((prev) => ({ ...prev, strikes: prev.strikes + 1 }));
+
+      if (goalJustReached) {
+        audioEngine.playSuccessChime();
+        showFlash(
+          s.lang === 'ar' ? 'تم تحقيق هدف الجولة! واصل 🔥' : 'Round Output Goal Reached! 🔥',
+          'success'
+        );
+      } else {
+        showFlash(
+          s.lang === 'ar' ? `ضربة كيس! القوة ${powerPct}%` : `Bag Impact! ${powerPct}% Power`,
+          powerPct >= 75 ? 'success' : 'neutral'
+        );
+      }
+    },
+  });
+  micActiveRef.current = micCounter.active;
+
+  // Reset per-round microphone Output Goal counter when moving to a new round
+  useEffect(() => {
+    resetMicRound();
+  }, [currentRound, resetMicRound]);
+
   // Mount Three.js BoxingSceneEngine once
   useEffect(() => {
     const mount = canvasMountRef.current;
@@ -1957,7 +2059,10 @@ export function App() {
     engine.setArenaTheme(settings.arena);
     engine.setStance(settings.stance);
     engine.setSkin(settings.skin);
-    engine.setSpeed(settings.tempoSpeed);
+    const liveSpeedMult = isChampionshipFinisherActive
+      ? 1 + championshipFinisherBoost / 100
+      : 1;
+    engine.setSpeed(Math.min(1.85, settings.tempoSpeed * liveSpeedMult));
     engine.setTimingRopeSpeed(settings.timingRopeSpeed);
     engine.setDoubleEndTension(settings.doubleEndTension ?? 'standard');
     engine.setMirrorView(settings.mirrorView);
@@ -1979,6 +2084,8 @@ export function App() {
     settings.stance,
     settings.skin,
     settings.tempoSpeed,
+    isChampionshipFinisherActive,
+    championshipFinisherBoost,
     settings.timingRopeSpeed,
     settings.doubleEndTension,
     settings.cameraPreset,
@@ -2187,6 +2294,25 @@ export function App() {
       }
 
       setSecondsLeft((prev) => {
+        if (prev === 31 && !isRestPhase && (settingsRef.current.championshipFinisherEnabled ?? true)) {
+          const boostPct = settingsRef.current.championshipFinisherBoost ?? 25;
+          audioEngine.playFinisherSurgeCue();
+          if (settingsRef.current.voiceCoachEnabled && !settingsRef.current.audioOnlyMode) {
+            audioEngine.speak(
+              'آخر ثلاثين ثانية! انفجار الأبطال — ارفع السرعة!',
+              'Final thirty seconds! Championship speed finisher!',
+              settingsRef.current.voiceCoachLang,
+              true
+            );
+          }
+          showFlash(
+            settingsRef.current.lang === 'ar'
+              ? `انفجار آخر 30 ثانية! +${boostPct}% سرعة`
+              : `FINAL 30s SURGE! +${boostPct}% Speed`,
+            'danger'
+          );
+        }
+
         if (prev === 11 && !isRestPhase) {
           if (settingsRef.current.tenSecondClapperEnabled) {
             audioEngine.playClapper();
@@ -2365,9 +2491,86 @@ export function App() {
     updateChallengeRecord,
   ]);
 
+  // Step 2: Eyes-Closed Audio Reaction Coach Driver (unpredictable Bas Rutten / Precision Striking callouts)
+  useEffect(() => {
+    if (!sessionRunning || isRestPhase || !settings.audioOnlyMode) return;
+
+    let cancelled = false;
+    let timerId = 0;
+    let lastCueId = '';
+    let announcedFinal30 = false;
+
+    const scheduleNext = (initialDelayMs?: number) => {
+      if (cancelled) return;
+      const cfg = AUDIO_INTENSITY_CONFIG[audioCoachIntensity];
+      const tempo = Math.max(0.65, Math.min(1.6, settingsRef.current.tempoSpeed));
+      const isFinal30 = secondsLeftRef.current <= 30;
+      const scale = (isFinal30 ? cfg.flurryScale : 1) / tempo;
+      const minMs = Math.max(650, Math.round(cfg.minGapMs * scale));
+      const maxMs = Math.max(minMs + 350, Math.round(cfg.maxGapMs * scale));
+      const waitMs =
+        initialDelayMs ?? Math.round(minMs + Math.random() * (maxMs - minMs));
+
+      timerId = window.setTimeout(() => {
+        if (cancelled) return;
+        const s = settingsRef.current;
+        const secLeft = secondsLeftRef.current;
+
+        if (secLeft <= 30 && !announcedFinal30) {
+          announcedFinal30 = true;
+          if (audioCoachPipEnabled) audioEngine.playReactionPip(true);
+          setAudioCoachCueCode('30s 🔥');
+          setActiveCueTitle(
+            s.lang === 'ar'
+              ? 'آخر ثلاثين ثانية! ارفع الإيقاع!'
+              : 'Final 30 seconds! Pick up the pace!'
+          );
+          audioEngine.speak(
+            'آخر ثلاثين ثانية! ارفع الإيقاع!',
+            'Final thirty seconds! Pick it up!',
+            s.voiceCoachLang,
+            true
+          );
+          scheduleNext(1500);
+          return;
+        }
+
+        const cue = pickNextAudioCue(audioCoachFocus, secLeft <= 30, lastCueId);
+        lastCueId = cue.id;
+
+        if (audioCoachPipEnabled) {
+          audioEngine.playReactionPip(Boolean(cue.urgent));
+        }
+        setAudioCoachCueCode(cue.code);
+        setActiveCueTitle(s.lang === 'ar' ? cue.titleAr : cue.titleEn);
+        setAudioCoachCount((prev) => prev + 1);
+
+        if (s.voiceCoachEnabled) {
+          audioEngine.speak(cue.speakAr, cue.speakEn, s.voiceCoachLang, true);
+        }
+
+        scheduleNext();
+      }, waitMs);
+    };
+
+    scheduleNext(550);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timerId);
+    };
+  }, [
+    sessionRunning,
+    isRestPhase,
+    settings.audioOnlyMode,
+    audioCoachIntensity,
+    audioCoachFocus,
+    audioCoachPipEnabled,
+  ]);
+
   // Choreography Driver: Shadowboxing, Combos (+ Drill Repeat Mode), Heavy Bag, Mitts
   useEffect(() => {
-    if (!sessionRunning || isRestPhase) return;
+    if (!sessionRunning || isRestPhase || settings.audioOnlyMode) return;
     if (
       activeMode !== 'shadow' &&
       activeMode !== 'combos' &&
@@ -2489,11 +2692,14 @@ export function App() {
             audioEngine.playBreathCue();
           }
 
-          // Coach pace is 100% independent of camera detections — steady rhythm governed strictly by tempoSpeed.
+          // Coach pace is 100% independent of camera detections — steady rhythm governed strictly by tempoSpeed (+ Final-30s surge).
           // Never play fake impact sounds or add fake punches when the mitt moves into position!
+          const finisherMult = isChampionshipFinisherRef.current
+            ? 1 + (curSettings.championshipFinisherBoost ?? 25) / 100
+            : 1;
           const stepDelay = Math.max(
-            540,
-            Math.round(920 / (curSettings.tempoSpeed * styleMult))
+            420,
+            Math.round(920 / (curSettings.tempoSpeed * styleMult * finisherMult))
           );
 
           timerId = window.setTimeout(() => {
@@ -2565,6 +2771,26 @@ export function App() {
         };
       }
 
+      if (activeMode === 'shadow' && curS.shadowRangeMastery && selectedComboId === 'auto') {
+        const cycle = shadowRangeCycleRef.current;
+        shadowRangeCycleRef.current += 1;
+        let activeR = shadowActiveRangeRef.current;
+        if (cycle === 0 || cycle % 2 === 0) {
+          const order: SparringRange[] = ['long', 'mid', 'close'];
+          const others = order.filter((r) => r !== activeR);
+          activeR = cycle === 0 ? 'long' : others[Math.floor(Math.random() * others.length)];
+          shadowActiveRangeRef.current = activeR;
+          setShadowActiveRange(activeR);
+          sceneRef.current?.setSparringRangeDepth(getRangeDepthZ(activeR));
+          sceneRef.current?.setTacticalRangeZone(activeR);
+          if (curS.voiceCoachEnabled) {
+            const rp = RANGE_PROFILES[activeR];
+            audioEngine.speak(rp.voiceAr, rp.voiceEn, curS.voiceCoachLang, true);
+          }
+        }
+        return pickShadowComboForRange(activeR);
+      }
+
       const pick = styledCombos[Math.floor(Math.random() * styledCombos.length)];
       return { titleAr: pick.nameAr, titleEn: pick.nameEn, moves: pick.moves };
     };
@@ -2583,12 +2809,16 @@ export function App() {
       }
 
       const baseMs = callEachMove ? 760 : 620;
+      const finisherMult = isChampionshipFinisherRef.current
+        ? 1 + (s.championshipFinisherBoost ?? 25) / 100
+        : 1;
       const stepDelay = Math.max(
-        callEachMove ? 460 : 320,
+        callEachMove ? 370 : 270,
         Math.round(
           baseMs /
             (s.tempoSpeed *
               styleMult *
+              finisherMult *
               (activeMode === 'heavybag' ? HEAVY_BAG_PHASES[heavyBagPhaseRef.current].tempoMultiplier : 1))
         )
       );
@@ -2654,7 +2884,7 @@ export function App() {
         if (settingsRef.current.breathCueEnabled) {
           audioEngine.playBreathCue();
         }
-        if (activeMode === 'heavybag' && !cameraActiveRef.current) {
+        if (activeMode === 'heavybag' && !cameraActiveRef.current && !micActiveRef.current) {
           sceneRef.current?.strikeHeavyBag(0.65, step % 2 === 0 ? 0.28 : -0.28);
         }
 
@@ -2673,6 +2903,7 @@ export function App() {
   }, [
     sessionRunning,
     isRestPhase,
+    settings.audioOnlyMode,
     activeMode,
     selectedComboId,
     allCombos,
@@ -2930,18 +3161,37 @@ export function App() {
     };
   }, [sessionRunning, isRestPhase, activeMode, showFlash]);
 
-  // Sync selected opponent archetype to HUD immediately when changed
+  // Sync selected opponent archetype & range lock to HUD and 3D floor zones immediately when changed
   useEffect(() => {
     const prof = SPARRING_ARCHETYPES[settings.sparringArchetype];
+    const rangeLock = settings.sparringRangeMode ?? 'auto';
+    const initialRange: SparringRange = rangeLock === 'auto' ? prof.preferredRange : rangeLock;
     sparringMemoryRef.current.archetype = settings.sparringArchetype;
+    if (!sessionRunning || rangeLock !== 'auto') {
+      sparringMemoryRef.current.range = initialRange;
+    }
     setSparringHud((prev) => ({
       ...prev,
       archetype: settings.sparringArchetype,
-      range: sessionRunning ? prev.range : prof.preferredRange,
+      range: sessionRunning && rangeLock === 'auto' ? prev.range : initialRange,
       adaptNoteAr: sessionRunning ? prev.adaptNoteAr : `${prof.nameAr}: ${prof.tagAr}`,
       adaptNoteEn: sessionRunning ? prev.adaptNoteEn : `${prof.nameEn}: ${prof.tagEn}`,
     }));
-  }, [settings.sparringArchetype, sessionRunning]);
+  }, [settings.sparringArchetype, settings.sparringRangeMode, sessionRunning]);
+
+  // Keep 3D Tactical Floor Range Zones & Boxer Depth cleanly synced for Sparring & Shadowboxing Range Mastery
+  useEffect(() => {
+    if (activeMode === 'sparring') {
+      sceneRef.current?.setTacticalRangeZone(sparringHud.range);
+      sceneRef.current?.setSparringRangeDepth(getRangeDepthZ(sparringHud.range));
+    } else if (activeMode === 'shadow' && settings.shadowRangeMastery) {
+      sceneRef.current?.setTacticalRangeZone(shadowActiveRange);
+      sceneRef.current?.setSparringRangeDepth(getRangeDepthZ(shadowActiveRange));
+    } else {
+      sceneRef.current?.setTacticalRangeZone(null);
+      sceneRef.current?.setSparringRangeDepth(0);
+    }
+  }, [activeMode, sparringHud.range, settings.shadowRangeMastery, shadowActiveRange]);
 
   // Live Hybrid Adaptive AI Sparring Loop (0ms local tactics + close-up POV combos, feints, range & high-guard blocks)
   useEffect(() => {
@@ -2978,11 +3228,13 @@ export function App() {
 
       const pace = settingsRef.current.sparringPace ?? 'realistic';
       const paceCfg = SPARRING_PACE_CONFIG[pace];
+      const rangeLock = settingsRef.current.sparringRangeMode ?? 'auto';
       const turn = planNextOpponentTurn(
         mem,
         cameraGuardRef.current,
         settingsRef.current.tempoSpeed,
-        pace
+        pace,
+        rangeLock
       );
 
       // REALISTIC HUMAN RING BEHAVIOR: Footwork, Pivots, Retreats, High Shell Guard & Feints!
@@ -2990,6 +3242,7 @@ export function App() {
         const mv = turn.maneuver;
         mem.range = mv.targetRange;
         sceneRef.current?.setSparringRangeDepth(getRangeDepthZ(mv.targetRange));
+        sceneRef.current?.setTacticalRangeZone(mv.targetRange);
         sceneRef.current?.setSparringAction(mv.action);
         const phaseKind =
           mv.action === 'shell_guard'
@@ -3040,6 +3293,7 @@ export function App() {
       const plan = turn.plan;
       mem.range = plan.targetRange;
       sceneRef.current?.setSparringRangeDepth(getRangeDepthZ(plan.targetRange));
+      sceneRef.current?.setTacticalRangeZone(plan.targetRange);
 
       // Corner coach tactical warning (real corner cue, NOT spoiling every attack!)
       if (
@@ -3593,6 +3847,8 @@ export function App() {
     isRestPhase,
     activeMode,
     settings,
+    isChampionshipFinisher: isChampionshipFinisherActive,
+    onMetronomeBeat: handleMetronomeBeat,
     settingsRef,
     cameraActiveRef,
     sceneRef,
@@ -3908,6 +4164,9 @@ export function App() {
     ironGuardCleanSecRef.current = 0;
     setIronGuardCleanSec(0);
     resetBagSensorStats();
+    resetMicRound();
+    setAudioCoachCount(0);
+    setAudioCoachCueCode('');
     resetSessionAnalytics();
     setSecondsLeft(settings.roundSeconds);
     setActiveComboMoves([]);
@@ -3957,6 +4216,9 @@ export function App() {
     reactionStateRef.current.samples = [];
     setTacticsHud({ activeSignal: null, correct: 0, streak: 0, points: 0 });
     sparringMemoryRef.current = createSparringMemory(settingsRef.current.sparringArchetype);
+    shadowRangeCycleRef.current = 0;
+    shadowActiveRangeRef.current = 'mid';
+    setShadowActiveRange('mid');
     setCornerCoachAdvice(null);
     setSparringHud(makeInitialSparringHud(settingsRef.current.sparringArchetype, false));
     setHeadFootHud({ activeMove: null, successCount: 0, streak: 0, points: 0, resolved: false });
@@ -4140,6 +4402,85 @@ export function App() {
       }, durationMs + 160);
     },
     [triggerFighterMove]
+  );
+
+  // Legend Style Blueprints: Live multi-move 3D sequence preview + Style Activation + 4-Round Camp Launcher
+  const legendPreviewTimersRef = useRef<number[]>([]);
+  const clearLegendPreviewTimers = useCallback(() => {
+    legendPreviewTimersRef.current.forEach((id) => clearTimeout(id));
+    legendPreviewTimersRef.current = [];
+  }, []);
+
+  useEffect(() => () => clearLegendPreviewTimers(), [clearLegendPreviewTimers]);
+
+  const handlePreviewLegendCombo = useCallback(
+    (moves: Exclude<MoveId, 'idle'>[], title: string, speed: number) => {
+      audioEngine.unlock();
+      clearLegendPreviewTimers();
+      const s = settingsRef.current;
+      sceneRef.current?.setSpeed(speed);
+      setActiveComboMoves(moves);
+      setActiveCueTitle(`${title} (${speed}x)`);
+
+      let elapsedMs = 0;
+      moves.forEach((mv, idx) => {
+        const def = BOXING_MOVES[mv];
+        const stepMs = Math.max(280, Math.round(def.durationMs / Math.max(0.4, speed)));
+        const tId = window.setTimeout(() => {
+          setActiveStepIndex(idx);
+          setActiveCueSub(
+            s.lang === 'ar'
+              ? `${def.code} · ${def.nameAr} (${def.nameEn})`
+              : `${def.code} · ${def.nameEn}`
+          );
+          triggerFighterMove(mv, stepMs);
+          audioEngine.playWhoosh();
+          if (s.voiceCoachEnabled) {
+            audioEngine.speakMove(mv, s.voiceCoachLang);
+          }
+        }, elapsedMs);
+        legendPreviewTimersRef.current.push(tId);
+        elapsedMs += stepMs + 110;
+      });
+
+      const restoreId = window.setTimeout(() => {
+        sceneRef.current?.setSpeed(settingsRef.current.tempoSpeed);
+      }, elapsedMs + 160);
+      legendPreviewTimersRef.current.push(restoreId);
+    },
+    [clearLegendPreviewTimers, triggerFighterMove]
+  );
+
+  const handleApplyLegendStyle = useCallback(
+    (blueprint: LegendBlueprint) => {
+      updateSettings({
+        fighterStyle: blueprint.id,
+        sparringArchetype: blueprint.sparringArchetype,
+        sparringRangeMode: blueprint.preferredRange,
+        tempoSpeed: blueprint.recommendedTempo,
+      });
+      showFlash(
+        settingsRef.current.lang === 'ar'
+          ? `تم تفعيل أسلوب ${blueprint.nameAr}!`
+          : `${blueprint.nameEn} Style Activated!`,
+        'success'
+      );
+    },
+    [updateSettings, showFlash]
+  );
+
+  const handleLaunchLegendBlueprint = useCallback(
+    (blueprint: LegendBlueprint) => {
+      clearLegendPreviewTimers();
+      updateSettings({
+        fighterStyle: blueprint.id,
+        sparringArchetype: blueprint.sparringArchetype,
+        sparringRangeMode: blueprint.preferredRange,
+        tempoSpeed: blueprint.recommendedTempo,
+      });
+      handleStartCamp(blueprint.camp, null);
+    },
+    [clearLegendPreviewTimers, updateSettings, handleStartCamp]
   );
 
   const handleSpeedBagHit = useCallback(
@@ -4536,6 +4877,15 @@ export function App() {
               timingRopeHud={timingRopeHud}
               fightIqHud={fightIqHud}
               warmupHud={warmupHud}
+              micCounter={micCounter}
+              shadowRangeMastery={settings.shadowRangeMastery}
+              shadowActiveRange={shadowActiveRange}
+              metronomeEnabled={settings.metronomeEnabled}
+              metronomeBeat={metronomeBeat}
+              metronomeBeatsPerBar={settings.metronomeBeatsPerBar}
+              effectiveMetronomeBpm={effectiveMetronomeBpm}
+              isChampionshipFinisherActive={isChampionshipFinisherActive}
+              championshipFinisherBoost={championshipFinisherBoost}
               onStop={handleToggleSession}
               onCancel={handleResetSession}
             />
@@ -4614,7 +4964,20 @@ export function App() {
             onStopCamera={stopCamera}
             customModelName={customModelName}
             audioOnlyMode={settings.audioOnlyMode}
-            onExitAudioOnly={() => updateSettings({ audioOnlyMode: false })}
+            onExitAudioOnly={() => {
+              setAudioPocketDim(false);
+              updateSettings({ audioOnlyMode: false });
+            }}
+            audioCoachIntensity={audioCoachIntensity}
+            onChangeAudioCoachIntensity={setAudioCoachIntensity}
+            audioCoachFocus={audioCoachFocus}
+            onChangeAudioCoachFocus={setAudioCoachFocus}
+            audioCoachPipEnabled={audioCoachPipEnabled}
+            onToggleAudioCoachPip={() => setAudioCoachPipEnabled((v) => !v)}
+            audioCoachCueCode={audioCoachCueCode}
+            audioCoachCount={audioCoachCount}
+            audioPocketDim={audioPocketDim}
+            onToggleAudioPocketDim={() => setAudioPocketDim((v) => !v)}
             mirrorView={settings.mirrorView}
             onToggleMirror={() => updateSettings({ mirrorView: !settings.mirrorView })}
             cameraPreset={settings.cameraPreset}
@@ -4845,6 +5208,12 @@ export function App() {
               reactionHud={reactionHud}
               bagSensor={bagSensor}
               onToggleBagSensor={() => (bagSensor.active ? stopBagSensor() : startBagSensor())}
+              micCounter={micCounter}
+              onToggleMicCounter={() => (micCounter.active ? stopMicCounter() : startMicCounter())}
+              onChangeMicSensitivity={setMicSensitivity}
+              onChangeMicGoal={setMicRoundGoal}
+              onCalibrateMic={calibrateMicNoise}
+              onResetMicStats={resetMicStats}
               drillsSubTab={drillsSubTab}
               onSelectDrillsSubTab={setDrillsSubTab}
               warmupRoutineId={warmupRoutineId}
@@ -4853,6 +5222,9 @@ export function App() {
               onSelectFightIqScenario={setFightIqScenarioId}
               onTriggerFightIqAction={handleFightIqAction}
               onPreviewAcademyMove={handlePreviewAcademyMove}
+              onPreviewLegendCombo={handlePreviewLegendCombo}
+              onLaunchLegendBlueprint={handleLaunchLegendBlueprint}
+              onApplyLegendStyle={handleApplyLegendStyle}
               sessionRunning={sessionRunning}
               onStartSession={() => {
                 if (!sessionRunning) handleToggleSession();

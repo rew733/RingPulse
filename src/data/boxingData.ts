@@ -614,6 +614,15 @@ export const FIGHTER_STYLE_PROFILES: Record<
     tempoMultiplier: 1.08,
     signatureMoves: ['pivot_left', 'pivot_right', 'step_in', 'step_back', 'slip_left', 'jab'],
   },
+  canelo: {
+    id: 'canelo',
+    nameAr: 'أسلوب كانيلو (Body Rip & Counter)',
+    nameEn: 'Canelo (Body Rip & Counter)',
+    taglineAr: 'انزلاق هادئ تحت الضغط، ضربات كبد ساحقة وهوك وكاونتر دقيق',
+    taglineEn: 'Calm pocket slips, crushing liver hooks & surgical counters',
+    tempoMultiplier: 0.98,
+    signatureMoves: ['slip_left', 'slip_right', 'roll_left', 'body_left', 'body_right', 'lead_hook', 'rear_uppercut'],
+  },
 };
 
 export function getCombosForStyle(
