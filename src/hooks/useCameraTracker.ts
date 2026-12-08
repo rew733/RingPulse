@@ -293,14 +293,20 @@ interface ArmTrack {
   ready: boolean;
   restReach: number;
   restFwdZ: number;
+  restImgFwdZ: number;
+  restWristToHead3D: number;
+  restElbowDeg: number;
   smoothReach: number;
   smoothRelX: number;
   smoothRelY: number;
   smoothFwdZ: number;
-  restImgFwdZ: number;
   smoothImgFwdZ: number;
+  smoothWristToHead3D: number;
+  smoothElbowDeg: number;
   prevImgFwdZ: number;
   prevFaceDist: number;
+  prevWristToHead3D: number;
+  prevElbowDeg: number;
   prevReach: number;
   prevRelX: number;
   prevRelY: number;
@@ -310,7 +316,6 @@ interface ArmTrack {
   prev2FwdZ: number;
   prevRawWristX: number;
   prevRawWristY: number;
-  prevShoulderZ: number;
   outwardStreak: number;
   stillFrames: number;
   punchPeakReach: number;
@@ -331,14 +336,20 @@ function createArmTrack(): ArmTrack {
     ready: true,
     restReach: 0.48,
     restFwdZ: 0.06,
+    restImgFwdZ: 0.08,
+    restWristToHead3D: 0.28,
+    restElbowDeg: 78,
     smoothReach: 0.48,
     smoothRelX: 0,
     smoothRelY: 0,
     smoothFwdZ: 0.06,
-    restImgFwdZ: 0.08,
     smoothImgFwdZ: 0.08,
+    smoothWristToHead3D: 0.28,
+    smoothElbowDeg: 78,
     prevImgFwdZ: 0.08,
     prevFaceDist: 0,
+    prevWristToHead3D: 0.28,
+    prevElbowDeg: 78,
     prevReach: 0.48,
     prevRelX: 0,
     prevRelY: 0,
@@ -348,7 +359,6 @@ function createArmTrack(): ArmTrack {
     prev2FwdZ: 0.06,
     prevRawWristX: 0.5,
     prevRawWristY: 0.5,
-    prevShoulderZ: 0,
     outwardStreak: 0,
     stillFrames: 0,
     punchPeakReach: 0.48,
@@ -393,6 +403,11 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     smoothX: 0.5,
     smoothY: 0.36,
     smoothSpan: 0.28,
+    smoothTorsoX: 0.5,
+    smoothTorsoY: 0.54,
+    prevShoulderDepthDiff: 0,
+    hasTorsoPrev: false,
+    slipRollUntil: 0,
     prevNoseX: 0.5,
     prevNoseY: 0.36,
     prevTs: 0,
@@ -469,6 +484,11 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       smoothX: 0.5,
       smoothY: 0.36,
       smoothSpan: 0.28,
+      smoothTorsoX: 0.5,
+      smoothTorsoY: 0.54,
+      prevShoulderDepthDiff: 0,
+      hasTorsoPrev: false,
+      slipRollUntil: 0,
       prevNoseX: 0.5,
       prevNoseY: 0.36,
       prevTs: 0,
@@ -624,6 +644,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     tr.baseSpan = Math.max(0.12, tr.smoothSpan);
     tr.calibFrames = 10;
     tr.lastZone = 'center';
+    tr.hasTorsoPrev = false;
+    tr.slipRollUntil = 0;
     tr.left = createArmTrack();
     tr.right = createArmTrack();
     uiMirrorRef.current.calibrated = true;
@@ -905,16 +927,17 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
         const { side, hadExplosiveZ } = pickLaunchingSide();
 
-        // Rule 4: If user is already in High Guard, optical sensor CANNOT trigger unless
-        // an unmistakable explosive Z-thrust launched immediately before the occlusion!
-        if (tr.highGuardActive && !hadExplosiveZ) {
+        // Rule 4 + Slip/Roll Brake: If user is in High Guard OR actively slipping/rolling,
+        // optical sensor CANNOT trigger unless an unmistakable explosive Z-thrust launched immediately before!
+        const opticalBlockedByDefense = tr.highGuardActive || now < tr.slipRollUntil;
+        if (opticalBlockedByDefense && !hadExplosiveZ) {
           return;
         }
 
         if (hadExplosiveZ && isGenuineOpticalLoom) {
           // Explosive Z-launch + sharp face-core loom -> instant 0ms centerline jab!
           fireOpticalCenterlineJab(side, netLoomDiff);
-        } else if (!tr.highGuardActive && isGenuineOpticalLoom && !tr.pendingOpticalPulse) {
+        } else if (!opticalBlockedByDefense && isGenuineOpticalLoom && !tr.pendingOpticalPulse) {
           // Ambiguous occlusion (no prior Z-launch): hold as pending impulse and confirm ONLY
           // if the occlusion clears/recoils cleanly in < 380ms!
           tr.pendingOpticalPulse = {
@@ -1014,7 +1037,12 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         // Rule 1: If a short (<380ms) optical impulse pulse just cleared/recoiled, confirm it now!
         if (tr.pendingOpticalPulse) {
           const pulseDur = now - tr.pendingOpticalPulse.startedAt;
-          if (pulseDur <= 380 && !tr.sustainedDefenseLock && !tr.highGuardActive) {
+          if (
+            pulseDur <= 380 &&
+            !tr.sustainedDefenseLock &&
+            !tr.highGuardActive &&
+            now >= tr.slipRollUntil
+          ) {
             fireOpticalCenterlineJab(
               tr.pendingOpticalPulse.side,
               tr.pendingOpticalPulse.peakNetLoom
@@ -1160,19 +1188,75 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         tr.guardLowSince = 0;
       }
 
-      // 3. High-Guard-Aware 3D + Centerline Jab Punch Detection (Rules 1-4 + 1..150 Speed)
+      // 3. Body-Relative 3D + Centerline Jab + Slip/Roll-Proof Punch Detection
       const wlm = result.worldLandmarks?.[0];
       const hasWorld = Boolean(wlm && wlm.length >= 17);
       const p3 = (idx: number): Landmark3D =>
         hasWorld ? wlm![idx] : { x: lm[idx].x, y: lm[idx].y * aspect, z: lm[idx].z };
 
-      const headMoving = headVel > 0.65;
-      const headMovingFast = headVel > 1.4;
+      const nose3 = p3(0);
+      const lShoulder3 = p3(11);
+      const rShoulder3 = p3(12);
+
+      // Rule 1: Torso / Shoulder-Midpoint Reference Frame (eliminates absolute screen-space & shoulder-yaw bias!)
+      const rawTorsoX = 1 - (lShoulder.x + rShoulder.x) * 0.5;
+      const rawTorsoY = (lShoulder.y + rShoulder.y) * 0.5;
+      const torsoMidZ2 = (lShoulder.z + rShoulder.z) * 0.5;
+      const torsoMidZ3 = (lShoulder3.z + rShoulder3.z) * 0.5;
+      const shoulderDepthDiff = lShoulder3.z - rShoulder3.z;
+
+      const hadTorsoPrev = tr.hasTorsoPrev;
+      const prevSmoothTorsoX = tr.smoothTorsoX;
+      const prevSmoothTorsoY = tr.smoothTorsoY;
+      if (!hadTorsoPrev) {
+        tr.smoothTorsoX = rawTorsoX;
+        tr.smoothTorsoY = rawTorsoY;
+        tr.prevShoulderDepthDiff = shoulderDepthDiff;
+        tr.hasTorsoPrev = true;
+      } else {
+        tr.smoothTorsoX += (rawTorsoX - tr.smoothTorsoX) * 0.48;
+        tr.smoothTorsoY += (rawTorsoY - tr.smoothTorsoY) * 0.48;
+      }
+
+      const torsoVelX = hadTorsoPrev ? ((tr.smoothTorsoX - prevSmoothTorsoX) * invSpan) / dt : 0;
+      const torsoVelY = hadTorsoPrev
+        ? (((tr.smoothTorsoY - prevSmoothTorsoY) * aspect) * invSpan) / dt
+        : 0;
+      const torsoSpeed = Math.hypot(torsoVelX, torsoVelY);
+      const shoulderYawVel = hadTorsoPrev
+        ? Math.abs(shoulderDepthDiff - tr.prevShoulderDepthDiff) / dt
+        : 0;
+      tr.prevShoulderDepthDiff = shoulderDepthDiff;
+
+      const bodyRefVelX = (rawHeadVelX + torsoVelX) * 0.5;
+      const bodyRefVelY = (rawHeadVelY + torsoVelY) * 0.5;
+      const bodyRefSpeed = Math.hypot(bodyRefVelX, bodyRefVelY);
+
+      // Rule 3: Slip & Roll Defensive Motion Brake
+      // Detects co-moving Head + Shoulders on X (Slip), Y/Arc (Roll), or torso pivot/bobbing
+      const slippingX =
+        Math.abs(rawHeadVelX) > 0.48 &&
+        Math.abs(torsoVelX) > 0.28 &&
+        rawHeadVelX * torsoVelX > 0;
+      const rollingY =
+        Math.abs(rawHeadVelY) > 0.45 &&
+        Math.abs(torsoVelY) > 0.26 &&
+        rawHeadVelY * torsoVelY > 0;
+      const torsoEvading =
+        torsoSpeed > 0.55 ||
+        (headVel > 0.68 && (torsoSpeed > 0.34 || shoulderYawVel > 0.38)) ||
+        (zone !== 'center' && (headVel > 0.42 || torsoSpeed > 0.32));
+
+      if (slippingX || rollingY || torsoEvading) {
+        tr.slipRollUntil = Math.max(tr.slipRollUntil, now + 220);
+      }
+      const defensiveMoveActive = slippingX || rollingY || torsoEvading || now < tr.slipRollUntil;
+      const headMoving = headVel > 0.58 || torsoSpeed > 0.42;
 
       const evaluateArm = (
         track: ArmTrack,
         visible: boolean,
-        s2: Landmark3D,
+        _s2: Landmark3D,
         e2: Landmark3D,
         w2: Landmark3D,
         s3: Landmark3D,
@@ -1190,15 +1274,21 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           return { fired: false, punchType: 'straight' as PunchClass, speed: 0, inHighGuard: false };
         }
 
-        const { reach, elbowDeg, fwdZ } = armMetrics3D(s3, e3, w3);
-        const imgFwdZ = s2.z - w2.z;
+        const { reach, elbowDeg } = armMetrics3D(s3, e3, w3);
+        // Rule 1: Anchor ALL forward depth & XY coordinates to the Torso/Shoulder Midpoint!
+        // Rotating one shoulder back during a Slip/Roll no longer creates fake fwdZ or XY motion!
+        const fwdZ = torsoMidZ3 - w3.z;
+        const imgFwdZ = torsoMidZ2 - w2.z;
+        const wristToHead3D = dist3D(w3, nose3);
+
         const fnX = (w2.x - nose.x) * invSpan;
         const fnY = ((w2.y - nose.y) * aspect) * invSpan;
         const wristFromNose2D = Math.hypot(fnX, fnY);
+
         const rawWristX = 1 - w2.x;
         const rawWristY = w2.y;
-        const rawRelX = (rawWristX - (1 - s2.x)) * invSpan;
-        const rawRelY = ((rawWristY - s2.y) * aspect) * invSpan;
+        const rawRelX = (rawWristX - tr.smoothTorsoX) * invSpan;
+        const rawRelY = ((rawWristY - tr.smoothTorsoY) * aspect) * invSpan;
 
         if (!track.hasPrev) {
           track.smoothReach = reach;
@@ -1206,10 +1296,16 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           track.smoothRelY = rawRelY;
           track.smoothFwdZ = fwdZ;
           track.smoothImgFwdZ = imgFwdZ;
+          track.smoothWristToHead3D = wristToHead3D;
+          track.smoothElbowDeg = elbowDeg;
           track.restReach = reach;
           track.restFwdZ = fwdZ;
           track.restImgFwdZ = imgFwdZ;
+          track.restWristToHead3D = wristToHead3D;
+          track.restElbowDeg = elbowDeg;
           track.prevFaceDist = wristFromNose2D;
+          track.prevWristToHead3D = wristToHead3D;
+          track.prevElbowDeg = elbowDeg;
           track.prevReach = reach;
           track.prevRelX = rawRelX;
           track.prevRelY = rawRelY;
@@ -1220,7 +1316,6 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           track.prev2FwdZ = fwdZ;
           track.prevRawWristX = rawWristX;
           track.prevRawWristY = rawWristY;
-          track.prevShoulderZ = s3.z;
           track.hasPrev = true;
           track.hasPrev2 = false;
           track.outwardStreak = 0;
@@ -1234,31 +1329,44 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const sRelY = track.smoothRelY + (rawRelY - track.smoothRelY) * alpha;
         const sFwdZ = track.smoothFwdZ + (fwdZ - track.smoothFwdZ) * alpha;
         const sImgFwdZ = track.smoothImgFwdZ + (imgFwdZ - track.smoothImgFwdZ) * alpha;
+        const sWristToHead3D =
+          track.smoothWristToHead3D + (wristToHead3D - track.smoothWristToHead3D) * alpha;
+        const sElbowDeg = track.smoothElbowDeg + (elbowDeg - track.smoothElbowDeg) * alpha;
 
+        // Body-relative displacements (relative to Torso Center, NOT screen space!)
         const dx = sRelX - track.prevRelX;
         const dy = sRelY - track.prevRelY;
         const dz = sFwdZ - track.prevFwdZ;
         const dImgZ = sImgFwdZ - track.prevImgFwdZ;
         const dReach = sReach - track.prevReach;
         const dFaceDist = wristFromNose2D - track.prevFaceDist;
+        const dWristToHead3D = sWristToHead3D - track.prevWristToHead3D;
+        const dElbowDeg = sElbowDeg - track.prevElbowDeg;
 
-        // Rule 3: Compute true wrist velocity relative to the head (isolates slips/bobbing behind High Guard!)
+        // Rule 1: True relative wrist velocities vs Head, Torso Center, and Rigid Body
         const rawWristVelX = ((rawWristX - track.prevRawWristX) * invSpan) / dt;
         const rawWristVelY = (((rawWristY - track.prevRawWristY) * aspect) * invSpan) / dt;
         const relToHeadSpeed = Math.hypot(
           rawWristVelX - rawHeadVelX,
           rawWristVelY - rawHeadVelY
         );
+        const relToTorsoSpeed = Math.hypot(
+          rawWristVelX - torsoVelX,
+          rawWristVelY - torsoVelY
+        );
+        const relToBodySpeed = Math.hypot(
+          rawWristVelX - bodyRefVelX,
+          rawWristVelY - bodyRefVelY
+        );
         const headHandDot = rawWristVelX * rawHeadVelX + rawWristVelY * rawHeadVelY;
 
-        // Rule 4: Track forward shoulder snap (-Z is toward camera in MediaPipe worldLandmarks)
-        const shoulderDriveZVel = (track.prevShoulderZ - s3.z) / dt;
-
-        // 3D launch speed combining XY sweep + world Z + normalized image Z depth thrust
+        // 3D body-relative launch speed (Torso-relative XY + Torso-relative world Z & image Z)
         const xyVel = Math.hypot(dx, dy) / dt;
         const fwdZVel = dz / dt;
         const imgFwdZVel = dImgZ / dt;
         const reachVel = dReach / dt;
+        const wristToHead3DVel = dWristToHead3D / dt;
+        const elbowVel = dElbowDeg / dt;
         const zThrust = Math.max(Math.max(0, dz) * 2.4, Math.max(0, dImgZ) * 1.9);
         const speed3D = Math.hypot(dx, dy, zThrust) / dt;
 
@@ -1281,7 +1389,11 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         track.smoothRelY = sRelY;
         track.smoothFwdZ = sFwdZ;
         track.smoothImgFwdZ = sImgFwdZ;
+        track.smoothWristToHead3D = sWristToHead3D;
+        track.smoothElbowDeg = sElbowDeg;
         track.prevFaceDist = wristFromNose2D;
+        track.prevWristToHead3D = sWristToHead3D;
+        track.prevElbowDeg = sElbowDeg;
         track.prevReach = sReach;
         track.prevRelX = sRelX;
         track.prevRelY = sRelY;
@@ -1289,9 +1401,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         track.prevImgFwdZ = sImgFwdZ;
         track.prevRawWristX = rawWristX;
         track.prevRawWristY = rawWristY;
-        track.prevShoulderZ = s3.z;
 
-        // Rule 4: Detect High Guard posture near the face (sustained hands-up protective shell)
+        // High Guard posture detection near face/chin
         const nearFaceZone =
           wristFromNose2D < 0.78 && w2.y < shoulderY + guardBand * 0.55;
         if (nearFaceZone) {
@@ -1302,7 +1413,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const guardHoldMs = track.highGuardSince > 0 ? now - track.highGuardSince : 0;
         const guardLocked = guardHoldMs >= 220;
 
-        // Track forward launch & explosive Z-thrust (unlocks instant centerline jab even from High Guard!)
+        // Track forward launch score for optical centerline-jab hand attribution
         const forwardScore =
           Math.max(0, fwdZVel) * 1.2 + Math.max(0, imgFwdZVel) * 0.9 + Math.max(0, reachVel);
         if (forwardScore > 0.55) {
@@ -1313,8 +1424,10 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const reachGainNow = sReach - track.restReach;
         const fwdZGainNow = sFwdZ - track.restFwdZ;
         const imgFwdZGainNow = sImgFwdZ - track.restImgFwdZ;
+        const wristToHead3DGainNow = sWristToHead3D - track.restWristToHead3D;
+        const elbowGainNow = sElbowDeg - track.restElbowDeg;
 
-        // Rule 2: Reject lifting hands UP into High Guard (upward Y dominates over forward Z thrust)
+        // Reject lifting hands UP into High Guard (upward Y dominates over forward Z thrust)
         const raisingToGuard =
           dy < -0.022 &&
           Math.abs(dy) > Math.max(0, dz) * 1.5 &&
@@ -1322,54 +1435,109 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           sRelY < 0.3 &&
           fwdZVel < thresh.minFwdZVel * 1.55;
 
-        // Rule 4: Explosive forward launch from High Guard (rapid Z-acceleration OR forward shoulder drive)
+        // Rule 2: True Anatomical Wrist-to-Shoulder / Face Separation Proof!
+        // Mere shoulder rotation/dipping while hands remain tucked at the chin NEVER satisfies this.
+        const armReachSeparating =
+          reachGainNow >= thresh.minReachGain * 0.82 &&
+          reachVel >= thresh.minReachVel * 0.72;
+        const elbowOpeningOut =
+          elbowGainNow >= 13 &&
+          elbowVel >= 70 &&
+          sElbowDeg >= thresh.minElbow3D - 10;
+        const forwardFaceSeparating =
+          fwdZVel >= thresh.minFwdZVel * 0.95 &&
+          fwdZGainNow >= thresh.minFwdZGain * 0.78 &&
+          (wristToHead3DVel >= 0.28 ||
+            wristToHead3DGainNow >= 0.055 ||
+            (imgFwdZVel >= thresh.minImgFwdZVel * 0.95 &&
+              imgFwdZGainNow >= thresh.minImgFwdZGain * 0.8));
+        const lateralSnapSeparating =
+          xyVel >= thresh.minSnapSpeed * 0.88 &&
+          relToTorsoSpeed >= thresh.minSnapSpeed * 0.82 &&
+          relToHeadSpeed >= thresh.minSnapSpeed * 0.8 &&
+          (wristFromNose2D >= 0.45 || wristToHead3DGainNow >= 0.06) &&
+          (dFaceDist >= 0.014 || wristToHead3DVel >= 0.24 || reachVel >= thresh.minReachVel * 0.55);
+
+        const hasTrueSeparation =
+          armReachSeparating ||
+          elbowOpeningOut ||
+          forwardFaceSeparating ||
+          lateralSnapSeparating;
+
+        // Explosive forward Z launch (from High Guard OR during Slip/Roll Counter):
+        // Uses torso-centered fwdZ + real 3D wrist-from-face separation (immune to shoulder rotation!)
         const explosiveZLaunch =
           !raisingToGuard &&
-          ((fwdZVel >= thresh.minFwdZVel * 1.45 &&
-            imgFwdZVel >= thresh.minImgFwdZVel * 1.25 &&
-            (fwdZGainNow >= thresh.minFwdZGain * 0.85 ||
-              imgFwdZGainNow >= thresh.minImgFwdZGain * 0.9)) ||
-            (reachVel >= thresh.minReachVel * 1.35 &&
-              shoulderDriveZVel >= 0.16 &&
-              fwdZVel >= thresh.minFwdZVel &&
-              reachGainNow >= thresh.minReachGain * 0.85));
+          fwdZVel >= thresh.minFwdZVel * 1.4 &&
+          fwdZGainNow >= thresh.minFwdZGain * 0.85 &&
+          (imgFwdZVel >= thresh.minImgFwdZVel * 1.2 ||
+            reachVel >= thresh.minReachVel * 1.25 ||
+            elbowOpeningOut) &&
+          (wristToHead3DVel >= 0.34 ||
+            wristToHead3DGainNow >= 0.065 ||
+            imgFwdZGainNow >= thresh.minImgFwdZGain * 0.9);
 
         if (explosiveZLaunch) {
           track.lastExplosiveZAt = now;
         }
 
-        // Rule 3: Head + Hand co-movement check (Slip / Bob / Breathing while holding High Guard)
-        const coMovingWithHead =
-          headMoving &&
-          headHandDot > 0 &&
-          relToHeadSpeed < thresh.minSpeed3D * 0.95 &&
-          !explosiveZLaunch;
+        // Rule 3: Counter-Punch Qualifier while actively Slipping or Rolling!
+        // Allows immediate real Counter Straight/Hook/Uppercut out of a Slip/Roll while blocking 100% of passive guard motion.
+        const counterStraightOut =
+          explosiveZLaunch &&
+          (wristToHead3DVel >= 0.38 ||
+            wristToHead3DGainNow >= 0.075 ||
+            (reachVel >= thresh.minReachVel * 1.15 && reachGainNow >= thresh.minReachGain * 0.9));
+        const counterHookUpperOut =
+          !raisingToGuard &&
+          relToTorsoSpeed >= Math.max(thresh.minSnapSpeed * 1.1, torsoSpeed * 1.55) &&
+          relToHeadSpeed >= Math.max(thresh.minSnapSpeed * 1.05, headVel * 1.4) &&
+          (wristFromNose2D >= 0.48 || wristToHead3DGainNow >= 0.075) &&
+          (reachVel >= thresh.minReachVel * 0.75 ||
+            elbowVel >= 68 ||
+            fwdZVel >= thresh.minFwdZVel * 0.95);
+        const counterPunchQualified = counterStraightOut || counterHookUpperOut;
 
-        // Anti-static adaptive resting baseline:
-        // Continuously tracks both stationary guard AND head-bobbing High Guard so gains stay ~0 until a real punch!
+        // Rule 1: Rigid-Body Motion Filter (Head + Shoulders + Wrists moving together as one defensive unit)
+        const rigidBodyMotion =
+          (headMoving || defensiveMoveActive) &&
+          !counterPunchQualified &&
+          ((relToTorsoSpeed < Math.max(thresh.minSpeed3D * 0.95, torsoSpeed * 1.15) &&
+            relToHeadSpeed < Math.max(thresh.minSpeed3D * 0.95, headVel * 1.15) &&
+            relToBodySpeed < Math.max(thresh.minSpeed3D * 0.95, bodyRefSpeed * 1.15)) ||
+            (headHandDot > 0 && relToHeadSpeed < thresh.minSpeed3D * 0.95) ||
+            !hasTrueSeparation);
+
+        // Adaptive resting baseline: tracks stationary guard, High Guard, AND Slip/Roll rigid-body posture
+        // so exiting a Slip/Roll never leaves residual fake reach/Z gains!
         const isCalm =
           (speed3D < 0.72 &&
             Math.abs(reachVel) < 0.32 &&
             Math.abs(fwdZVel) < 0.32 &&
             Math.abs(imgFwdZVel) < 0.45) ||
-          coMovingWithHead ||
+          rigidBodyMotion ||
           raisingToGuard;
         if (isCalm) {
           track.stillFrames = Math.min(20, track.stillFrames + 1);
-          const adapt = guardLocked || raisingToGuard ? 0.22 : 0.14;
+          const adapt = guardLocked || raisingToGuard || defensiveMoveActive ? 0.24 : 0.14;
           track.restReach = track.restReach * (1 - adapt) + sReach * adapt;
           track.restFwdZ = track.restFwdZ * (1 - adapt) + sFwdZ * adapt;
           track.restImgFwdZ = track.restImgFwdZ * (1 - adapt) + sImgFwdZ * adapt;
+          track.restWristToHead3D =
+            track.restWristToHead3D * (1 - adapt) + sWristToHead3D * adapt;
+          track.restElbowDeg = track.restElbowDeg * (1 - adapt) + sElbowDeg * adapt;
         } else {
           track.stillFrames = 0;
-          if (sReach < thresh.minReach3D - 0.06 && elbowDeg < thresh.minElbow3D - 8) {
+          if (sReach < thresh.minReach3D - 0.06 && sElbowDeg < thresh.minElbow3D - 8) {
             track.restReach = track.restReach * 0.88 + sReach * 0.12;
             track.restFwdZ = track.restFwdZ * 0.88 + sFwdZ * 0.12;
             track.restImgFwdZ = track.restImgFwdZ * 0.88 + sImgFwdZ * 0.12;
+            track.restWristToHead3D = track.restWristToHead3D * 0.88 + sWristToHead3D * 0.12;
+            track.restElbowDeg = track.restElbowDeg * 0.88 + sElbowDeg * 0.12;
           }
         }
 
-        // Outward strike frame checks (never fires on raising to guard or slipping with head!)
+        // Outward strike frame checks (strictly requires body-relative separation)
         const activelyThrustingZ =
           !raisingToGuard &&
           (fwdZVel >= thresh.minFwdZVel || imgFwdZVel >= thresh.minImgFwdZVel);
@@ -1378,11 +1546,12 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const activelySnapping =
           !raisingToGuard &&
           xyVel >= thresh.minSnapSpeed * 0.72 &&
+          relToTorsoSpeed >= thresh.minSnapSpeed * 0.68 &&
           !(dFaceDist < -0.025 && reachVel < -0.15) &&
           reachVel > -0.35;
-        const isOutwardFrame = activelyExtending || activelySnapping;
+        const isOutwardFrame = (activelyExtending || activelySnapping) && hasTrueSeparation;
 
-        if (isOutwardFrame && !coMovingWithHead) {
+        if (isOutwardFrame && !rigidBodyMotion) {
           track.outwardStreak = Math.min(6, track.outwardStreak + 1);
         } else {
           track.outwardStreak = 0;
@@ -1399,7 +1568,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           const retractedByImgZ =
             track.punchPeakImgFwdZ - sImgFwdZ >= thresh.minImgFwdZGain * 0.65;
           const tuckedInGuard =
-            sReach < thresh.minReach3D - 0.07 && elbowDeg < thresh.minElbow3D - 10;
+            sReach < thresh.minReach3D - 0.07 && sElbowDeg < thresh.minElbow3D - 10;
           const safeStationaryRearm =
             now - track.lastPunchAt > Math.max(460, thresh.cooldownMs * 3) &&
             track.stillFrames >= 3;
@@ -1410,12 +1579,16 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             track.restReach = Math.min(track.restReach, sReach);
             track.restFwdZ = Math.min(track.restFwdZ, sFwdZ);
             track.restImgFwdZ = Math.min(track.restImgFwdZ, sImgFwdZ);
+            track.restWristToHead3D = Math.min(track.restWristToHead3D, sWristToHead3D);
+            track.restElbowDeg = Math.min(track.restElbowDeg, sElbowDeg);
           } else if (safeStationaryRearm) {
             track.ready = true;
             track.outwardStreak = 0;
             track.restReach = sReach;
             track.restFwdZ = sFwdZ;
             track.restImgFwdZ = sImgFwdZ;
+            track.restWristToHead3D = sWristToHead3D;
+            track.restElbowDeg = sElbowDeg;
           }
           return {
             fired: false,
@@ -1425,8 +1598,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           };
         }
 
-        // Block High-Guard raise, head+hand co-movement slips, and arm dropping to waist
-        if (raisingToGuard || coMovingWithHead) {
+        // Block High-Guard raise, Rigid-Body Slip/Roll motion, and any frame lacking real wrist separation!
+        if (raisingToGuard || rigidBodyMotion || !hasTrueSeparation) {
           return {
             fired: false,
             punchType: 'straight' as PunchClass,
@@ -1435,12 +1608,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           };
         }
 
-        if (
-          headMovingFast &&
-          !explosiveZLaunch &&
-          relToHeadSpeed < headVel * 1.15 &&
-          sReach < thresh.minReach3D + 0.04
-        ) {
+        // Rule 3: During active Slip / Roll, ONLY allow unmistakable Counter Punches breaking out of guard!
+        if (defensiveMoveActive && !counterPunchQualified) {
           return {
             fired: false,
             punchType: 'straight' as PunchClass,
@@ -1466,17 +1635,18 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const cooledDown = now - track.lastPunchAt > thresh.cooldownMs;
 
         // Signal C: Textbook Centerline Jab / Cross straight over the face toward the lens!
-        // - Rule 2: Must have BOTH rapid Z-depth surge (world Z + normalized Z) OR genuine isolated looming + explosive Z!
-        // - Rule 4: If launching from High Guard, strictly requires explosiveZLaunch (zero guard false positives!)
+        // Uses torso-centered dual depth surge + 3D wrist-from-face separation (0 shoulder-slip false positives!)
         const dualDepthSurge =
           fwdZVel >= thresh.minFwdZVel * (guardLocked ? 1.35 : 1.05) &&
           imgFwdZVel >= thresh.minImgFwdZVel * (guardLocked ? 1.25 : 1.05) &&
           fwdZGain >= thresh.minFwdZGain * (guardLocked ? 0.95 : 0.78) &&
-          imgFwdZGain >= thresh.minImgFwdZGain * (guardLocked ? 0.95 : 0.78);
+          imgFwdZGain >= thresh.minImgFwdZGain * (guardLocked ? 0.95 : 0.78) &&
+          (wristToHead3DVel >= 0.28 || wristToHead3DGainNow >= 0.055 || armReachSeparating);
 
         const loomAssistedCenterlineJab =
           isGenuineOpticalLoom &&
           !tr.sustainedDefenseLock &&
+          !defensiveMoveActive &&
           (!guardLocked || explosiveZLaunch) &&
           fwdZVel >= thresh.minFwdZVel * 1.1 &&
           wristFromNose2D <= 0.78 &&
@@ -1497,7 +1667,10 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             fwdZGain >= thresh.minFwdZGain * 1.3 ||
             imgFwdZGain >= thresh.minImgFwdZGain * 1.35);
 
-        if (!cooledDown || (!sustainedMotion && !explosiveSingleFrame && !centerlineJab)) {
+        if (
+          !cooledDown ||
+          (!sustainedMotion && !explosiveSingleFrame && !centerlineJab && !counterPunchQualified)
+        ) {
           return {
             fired: false,
             punchType: 'straight' as PunchClass,
@@ -1510,30 +1683,32 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const straightPunch =
           activelyExtending &&
           (!guardLocked || explosiveZLaunch || reachGain >= thresh.minReachGain * 1.25) &&
-          (sReach >= thresh.minReach3D || elbowDeg >= thresh.minElbow3D) &&
+          (sReach >= thresh.minReach3D || sElbowDeg >= thresh.minElbow3D) &&
           (reachGain >= thresh.minReachGain ||
             fwdZGain >= thresh.minFwdZGain ||
             imgFwdZGain >= thresh.minImgFwdZGain) &&
           speed3D >= thresh.minSpeed3D;
 
-        // Signal B: Fast Hook / Uppercut / Short Power Snap
+        // Signal B: Fast Hook / Uppercut / Short Power Snap (body-relative & separated from face)
         const snapPunch =
           activelySnapping &&
           xyVel >= thresh.minSnapSpeed &&
-          relToHeadSpeed >= thresh.minSnapSpeed * 0.8 &&
-          (elbowDeg >= thresh.minElbow3D - 16 || sReach >= thresh.minReach3D - 0.06) &&
-          (wristFromNose2D >= 0.44 || fwdZGain >= thresh.minFwdZGain * 0.85);
+          relToTorsoSpeed >= thresh.minSnapSpeed * 0.85 &&
+          relToHeadSpeed >= thresh.minSnapSpeed * 0.82 &&
+          (sElbowDeg >= thresh.minElbow3D - 16 || sReach >= thresh.minReach3D - 0.06) &&
+          (wristFromNose2D >= 0.45 || fwdZGain >= thresh.minFwdZGain * 0.85);
 
-        if (centerlineJab || straightPunch || snapPunch) {
+        if (centerlineJab || straightPunch || snapPunch || counterPunchQualified) {
           track.ready = false;
           track.lastPunchAt = now;
           track.punchPeakReach = sReach;
           track.punchPeakFwdZ = sFwdZ;
           track.punchPeakImgFwdZ = sImgFwdZ;
           track.outwardStreak = 0;
-          const punchType: PunchClass = centerlineJab
-            ? 'straight'
-            : classifyPunch(dx * 2.2, dy * 2.2, Math.max(dz, dImgZ) * 2.4, w2.y, e2.y);
+          const punchType: PunchClass =
+            centerlineJab || counterStraightOut
+              ? 'straight'
+              : classifyPunch(dx * 2.2, dy * 2.2, Math.max(dz, dImgZ) * 2.4, w2.y, e2.y);
           return {
             fired: true,
             punchType,
@@ -1550,8 +1725,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         };
       };
 
-      const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, p3(11), p3(13), p3(15));
-      const rRes = evaluateArm(tr.right, rVis, rShoulder, rElbow, rWrist, p3(12), p3(14), p3(16));
+      const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, lShoulder3, p3(13), p3(15));
+      const rRes = evaluateArm(tr.right, rVis, rShoulder, rElbow, rWrist, rShoulder3, p3(14), p3(16));
       tr.highGuardActive = lRes.inHighGuard || rRes.inHighGuard;
 
       let firedSide: 'left' | 'right' | null = null;
