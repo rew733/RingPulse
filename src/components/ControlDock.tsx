@@ -399,8 +399,8 @@ export function ControlDock({
                   aria-expanded={manualSpeedOpen}
                   title={
                     lang === 'ar'
-                      ? 'تحديد سرعة الالتقاط يدوياً من 1 إلى 100'
-                      : 'Manual Capture Speed (1-100)'
+                      ? 'تحديد سرعة الالتقاط يدوياً من 1 إلى 150'
+                      : 'Manual Capture Speed (1-150)'
                   }
                   className={`min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                     manualSpeedOpen
@@ -544,7 +544,7 @@ export function ControlDock({
           </div>
         </div>
 
-        {/* Collapsible Manual Camera Capture Speed Bar (1 - 100) */}
+        {/* Collapsible Manual Camera Capture Speed Bar (1 - 150) */}
         {cameraActive && manualSpeedOpen && (
           <div className="py-2.5 border-b border-[#E5E7EB] bg-[#F8FAFC] -mx-3 md:-mx-4 px-3 md:px-4 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -552,18 +552,22 @@ export function ControlDock({
                 <Gauge className="w-4 h-4 text-[#EF1F1F]" />
                 <span className="text-xs font-extrabold text-[#0B0D11]">
                   {lang === 'ar'
-                    ? 'ضبط سرعة التقاط اللكمات يدوياً (1 – 100)'
-                    : 'Manual Punch Capture Speed (1 – 100)'}
+                    ? 'ضبط سرعة التقاط اللكمات يدوياً (1 – 150)'
+                    : 'Manual Punch Capture Speed (1 – 150)'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-semibold text-[#64748B]">
                   {lang === 'ar'
-                    ? 'حارس منع اللكمات الوهمية أثناء الثبات مفعّل دائماً'
-                    : 'Anti-static phantom guard always active'}
+                    ? 'حارس منع اللكمات الوهمية + تتبع الجاب المباشر مفعّل'
+                    : 'Anti-static guard + centerline jab tracker active'}
                 </span>
-                <span className="px-2 py-0.5 rounded-lg bg-[#0B0D11] text-white font-mono-tabular text-xs font-extrabold">
-                  {cameraCaptureSpeed} / 100
+                <span
+                  className={`px-2 py-0.5 rounded-lg text-white font-mono-tabular text-xs font-extrabold ${
+                    cameraCaptureSpeed > 100 ? 'bg-[#DC2626]' : 'bg-[#0B0D11]'
+                  }`}
+                >
+                  {cameraCaptureSpeed} / 150
                 </span>
               </div>
             </div>
@@ -589,7 +593,7 @@ export function ControlDock({
               <input
                 type="range"
                 min={1}
-                max={100}
+                max={150}
                 step={1}
                 value={cameraCaptureSpeed}
                 onChange={(e) => onChangeCameraCaptureSpeed(Number(e.target.value))}
@@ -599,7 +603,7 @@ export function ControlDock({
 
               <button
                 type="button"
-                onClick={() => onChangeCameraCaptureSpeed(Math.min(100, cameraCaptureSpeed + 1))}
+                onClick={() => onChangeCameraCaptureSpeed(Math.min(150, cameraCaptureSpeed + 1))}
                 aria-label={lang === 'ar' ? 'زيادة درجة' : 'Increase by 1'}
                 className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-[#0B0D11] cursor-pointer"
               >
@@ -607,7 +611,7 @@ export function ControlDock({
               </button>
               <button
                 type="button"
-                onClick={() => onChangeCameraCaptureSpeed(Math.min(100, cameraCaptureSpeed + 5))}
+                onClick={() => onChangeCameraCaptureSpeed(Math.min(150, cameraCaptureSpeed + 5))}
                 className="min-h-[34px] px-2.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-mono-tabular font-bold text-[#0B0D11] cursor-pointer"
                 title={lang === 'ar' ? 'زيادة 5' : '+5'}
               >
@@ -616,9 +620,9 @@ export function ControlDock({
             </div>
 
             <div className="flex items-center justify-between text-[10px] font-semibold text-[#64748B]">
-              <span>{lang === 'ar' ? '1 — دقيق جداً (لكمات كاملة فقط)' : '1 — Strict (full punches)'}</span>
-              <span>{lang === 'ar' ? '50 — متوازن وسريع' : '50 — Snappy Balanced'}</span>
-              <span>{lang === 'ar' ? '100 — أقصى سرعة التقاط' : '100 — Max Capture Speed'}</span>
+              <span>{lang === 'ar' ? '1 — دقيق جداً' : '1 — Strict'}</span>
+              <span>{lang === 'ar' ? '75 — عالي وسريع' : '75 — Fast'}</span>
+              <span>{lang === 'ar' ? '150 — سرعة مضاعفة فائقة' : '150 — 2× Turbo Capture'}</span>
             </div>
           </div>
         )}
