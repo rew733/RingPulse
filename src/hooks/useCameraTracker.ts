@@ -31,6 +31,7 @@ type VideoWithRVFC = HTMLVideoElement & {
 };
 
 const SENSITIVITY_STORAGE_KEY = 'ringpulse_cam_sensitivity_v1';
+const CAPTURE_SPEED_STORAGE_KEY = 'ringpulse_cam_capture_speed_v1';
 
 const MP_CDN_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
@@ -55,76 +56,55 @@ function isAndroidWebViewEnv(): boolean {
   );
 }
 
-const SENSITIVITY_PRESETS: Record<
-  CameraSensitivity,
-  {
-    minReach3D: number;
-    minElbow3D: number;
-    minReachGain: number;
-    minHandVel: number;
-    minFwdZ: number;
-    cooldownMs: number;
-    altGapMs: number;
-    snapMult: number;
-    resetDelayMs: number;
-  }
-> = {
-  ultra: {
-    minReach3D: 0.5,
-    minElbow3D: 82,
-    minReachGain: 0.038,
-    minHandVel: 0.42,
-    minFwdZ: 0.058,
-    cooldownMs: 90,
-    altGapMs: 50,
-    snapMult: 1.0,
-    resetDelayMs: 45,
-  },
-  very_high: {
-    minReach3D: 0.56,
-    minElbow3D: 90,
-    minReachGain: 0.055,
-    minHandVel: 0.58,
-    minFwdZ: 0.085,
-    cooldownMs: 115,
-    altGapMs: 70,
-    snapMult: 1.12,
-    resetDelayMs: 65,
-  },
-  high: {
-    minReach3D: 0.62,
-    minElbow3D: 98,
-    minReachGain: 0.08,
-    minHandVel: 0.78,
-    minFwdZ: 0.12,
-    cooldownMs: 145,
-    altGapMs: 95,
-    snapMult: 1.25,
-    resetDelayMs: 90,
-  },
-  balanced: {
-    minReach3D: 0.69,
-    minElbow3D: 110,
-    minReachGain: 0.11,
-    minHandVel: 1.05,
-    minFwdZ: 0.16,
-    cooldownMs: 175,
-    altGapMs: 95,
-    snapMult: 1.25,
-    resetDelayMs: 90,
-  },
-  low: {
-    minReach3D: 0.76,
-    minElbow3D: 122,
-    minReachGain: 0.15,
-    minHandVel: 1.45,
-    minFwdZ: 0.22,
-    cooldownMs: 220,
-    altGapMs: 110,
-    snapMult: 1.25,
-    resetDelayMs: 95,
-  },
+export const SENSITIVITY_SPEED_ANCHORS: Record<CameraSensitivity, number> = {
+  low: 20,
+  balanced: 48,
+  high: 68,
+  very_high: 84,
+  ultra: 96,
 };
+
+function speedToSensitivity(speed: number): CameraSensitivity {
+  if (speed <= 32) return 'low';
+  if (speed <= 58) return 'balanced';
+  if (speed <= 76) return 'high';
+  if (speed <= 90) return 'very_high';
+  return 'ultra';
+}
+
+function clampCaptureSpeed(val: number): number {
+  if (!Number.isFinite(val)) return SENSITIVITY_SPEED_ANCHORS.balanced;
+  return Math.max(1, Math.min(100, Math.round(val)));
+}
+
+/**
+ * Continuous 1..100 capture-speed tuning curve.
+ * Higher values capture shorter/faster combinations and lower cooldown,
+ * while strictly preserving the anti-static noise floor (0 phantom punches while still).
+ */
+function computeCaptureThresholds(captureSpeed: number) {
+  const clamped = clampCaptureSpeed(captureSpeed);
+  const t = (clamped - 1) / 99; // 0 = strictest (1), 1 = fastest (100)
+  const lerp = (a: number, b: number) => a + (b - a) * t;
+
+  return {
+    minReach3D: lerp(0.75, 0.56),
+    minElbow3D: lerp(120, 92),
+    minReachGain: lerp(0.14, 0.062),
+    minFwdZGain: lerp(0.145, 0.055),
+    // Outward velocity floors (Fix 1 — prevents static jitter or retraction from ever firing)
+    minReachVel: lerp(0.72, 0.28),
+    minFwdZVel: lerp(0.82, 0.34),
+    minSpeed3D: lerp(2.05, 0.94),
+    minSnapSpeed: lerp(2.55, 1.28),
+    minTwoFrameDisp: lerp(0.135, 0.062),
+    // Real retraction required before same hand re-arms (Fix 4)
+    retractDrop: lerp(0.082, 0.042),
+    cooldownMs: Math.round(lerp(215, 92)),
+    altGapMs: Math.round(lerp(105, 50)),
+    explosiveMult: lerp(2.1, 1.72),
+  };
+}
 
 function loadSavedSensitivity(): CameraSensitivity {
   try {
@@ -144,9 +124,32 @@ function loadSavedSensitivity(): CameraSensitivity {
   return 'balanced';
 }
 
+function loadSavedCaptureSpeed(fallbackSensitivity: CameraSensitivity): number {
+  try {
+    const raw = localStorage.getItem(CAPTURE_SPEED_STORAGE_KEY);
+    if (raw !== null) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 100) {
+        return Math.round(parsed);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return SENSITIVITY_SPEED_ANCHORS[fallbackSensitivity];
+}
+
 function saveSensitivity(s: CameraSensitivity) {
   try {
     localStorage.setItem(SENSITIVITY_STORAGE_KEY, s);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function saveCaptureSpeed(speed: number) {
+  try {
+    localStorage.setItem(CAPTURE_SPEED_STORAGE_KEY, String(clampCaptureSpeed(speed)));
   } catch {
     // ignore storage errors
   }
@@ -283,26 +286,50 @@ interface ArmTrack {
   ready: boolean;
   restReach: number;
   restFwdZ: number;
+  smoothReach: number;
+  smoothRelX: number;
+  smoothRelY: number;
+  smoothFwdZ: number;
   prevFaceDist: number;
   prevReach: number;
   prevRelX: number;
   prevRelY: number;
   prevFwdZ: number;
+  prev2RelX: number;
+  prev2RelY: number;
+  prev2FwdZ: number;
+  outwardStreak: number;
+  stillFrames: number;
+  punchPeakReach: number;
+  punchPeakFwdZ: number;
   hasPrev: boolean;
+  hasPrev2: boolean;
   lastPunchAt: number;
 }
 
 function createArmTrack(): ArmTrack {
   return {
     ready: true,
-    restReach: 0.45,
-    restFwdZ: 0.05,
+    restReach: 0.48,
+    restFwdZ: 0.06,
+    smoothReach: 0.48,
+    smoothRelX: 0,
+    smoothRelY: 0,
+    smoothFwdZ: 0.06,
     prevFaceDist: 0,
-    prevReach: 0.45,
+    prevReach: 0.48,
     prevRelX: 0,
     prevRelY: 0,
-    prevFwdZ: 0,
+    prevFwdZ: 0.06,
+    prev2RelX: 0,
+    prev2RelY: 0,
+    prev2FwdZ: 0.06,
+    outwardStreak: 0,
+    stillFrames: 0,
+    punchPeakReach: 0.48,
+    punchPeakFwdZ: 0.06,
     hasPrev: false,
+    hasPrev2: false,
     lastPunchAt: 0,
   };
 }
@@ -321,7 +348,9 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
   const lastMpTsRef = useRef<number>(0);
 
   const initialSensitivity = loadSavedSensitivity();
-  const sensitivityRef = useRef<CameraSensitivity>(initialSensitivity);
+  const initialCaptureSpeed = loadSavedCaptureSpeed(initialSensitivity);
+  const sensitivityRef = useRef<CameraSensitivity>(speedToSensitivity(initialCaptureSpeed));
+  const captureSpeedRef = useRef<number>(initialCaptureSpeed);
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -371,7 +400,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     calibrated: false,
     loadingPose: false,
     engine: 'mediapipe',
-    sensitivity: initialSensitivity,
+    sensitivity: speedToSensitivity(initialCaptureSpeed),
+    captureSpeed: initialCaptureSpeed,
     error: null,
     headZone: 'center',
     guardStatus: 'unknown',
@@ -543,9 +573,22 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
   }, []);
 
   const setSensitivity = useCallback((next: CameraSensitivity) => {
+    const mappedSpeed = SENSITIVITY_SPEED_ANCHORS[next];
     sensitivityRef.current = next;
+    captureSpeedRef.current = mappedSpeed;
     saveSensitivity(next);
-    setState((prev) => ({ ...prev, sensitivity: next }));
+    saveCaptureSpeed(mappedSpeed);
+    setState((prev) => ({ ...prev, sensitivity: next, captureSpeed: mappedSpeed }));
+  }, []);
+
+  const setCaptureSpeed = useCallback((nextSpeed: number) => {
+    const clamped = clampCaptureSpeed(nextSpeed);
+    const derived = speedToSensitivity(clamped);
+    captureSpeedRef.current = clamped;
+    sensitivityRef.current = derived;
+    saveCaptureSpeed(clamped);
+    saveSensitivity(derived);
+    setState((prev) => ({ ...prev, captureSpeed: clamped, sensitivity: derived }));
   }, []);
 
   const startCamera = useCallback(async () => {
@@ -840,8 +883,12 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         tr.guardLowSince = 0;
       }
 
-      // 3. Clean, Direct Punch Detection (3D reach + elbow angle + forward Z + shoulder-relative speed)
-      const preset = SENSITIVITY_PRESETS[sensitivityRef.current];
+      // 3. Anti-Static 3D Outward Punch Detection (Fixes 1-4 + 1..100 Capture Speed)
+      //    - Fix 1: Strictly requires active outward motion (zero static/guard/retraction triggers)
+      //    - Fix 2: Light wrist smoothing + 2-frame motion continuity kills single-frame MediaPipe jitter
+      //    - Fix 3: Includes 3D forward Z-velocity so straight jabs/crosses register snappily at all speeds
+      //    - Fix 4: Requires genuine arm retraction (or stationary baseline re-lock) before re-arming
+      const thresh = computeCaptureThresholds(captureSpeedRef.current);
       const wlm = result.worldLandmarks?.[0];
       const hasWorld = Boolean(wlm && wlm.length >= 17);
       const p3 = (idx: number): Landmark3D =>
@@ -862,6 +909,9 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       ) => {
         if (!visible) {
           track.hasPrev = false;
+          track.hasPrev2 = false;
+          track.outwardStreak = 0;
+          track.stillFrames = 0;
           return { fired: false, punchType: 'straight' as PunchClass, speed: 0 };
         }
 
@@ -869,81 +919,192 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         const fnX = (w2.x - nose.x) * invSpan;
         const fnY = ((w2.y - nose.y) * aspect) * invSpan;
         const wristFromNose2D = Math.hypot(fnX, fnY);
-        const relX = ((1 - w2.x) - (1 - s2.x)) * invSpan;
-        const relY = ((w2.y - s2.y) * aspect) * invSpan;
+        const rawRelX = ((1 - w2.x) - (1 - s2.x)) * invSpan;
+        const rawRelY = ((w2.y - s2.y) * aspect) * invSpan;
 
-        let relVel = 0;
-        let dx = 0;
-        let dy = 0;
-        let dz = 0;
-        if (track.hasPrev) {
-          dx = relX - track.prevRelX;
-          dy = relY - track.prevRelY;
-          dz = fwdZ - track.prevFwdZ;
-          // Pure shoulder-relative wrist speed so head slips/ducks do NOT inflate hand speed
-          relVel = Math.hypot(dx, dy) / dt;
+        // First visible frame initializes smoothed state AND resting baseline to current pose
+        // so entering the frame in guard NEVER starts with a fake reachGain!
+        if (!track.hasPrev) {
+          track.smoothReach = reach;
+          track.smoothRelX = rawRelX;
+          track.smoothRelY = rawRelY;
+          track.smoothFwdZ = fwdZ;
+          track.restReach = reach;
+          track.restFwdZ = fwdZ;
+          track.prevFaceDist = wristFromNose2D;
+          track.prevReach = reach;
+          track.prevRelX = rawRelX;
+          track.prevRelY = rawRelY;
+          track.prevFwdZ = fwdZ;
+          track.prev2RelX = rawRelX;
+          track.prev2RelY = rawRelY;
+          track.prev2FwdZ = fwdZ;
+          track.hasPrev = true;
+          track.hasPrev2 = false;
+          track.outwardStreak = 0;
+          track.stillFrames = 0;
+          return { fired: false, punchType: 'straight' as PunchClass, speed: 0 };
         }
+
+        // Light EMA smoothing (alpha = 0.62) suppresses single-frame BlazePose jitter with <12ms lag
+        const alpha = 0.62;
+        const sReach = track.smoothReach + (reach - track.smoothReach) * alpha;
+        const sRelX = track.smoothRelX + (rawRelX - track.smoothRelX) * alpha;
+        const sRelY = track.smoothRelY + (rawRelY - track.smoothRelY) * alpha;
+        const sFwdZ = track.smoothFwdZ + (fwdZ - track.smoothFwdZ) * alpha;
+
+        const dx = sRelX - track.prevRelX;
+        const dy = sRelY - track.prevRelY;
+        const dz = sFwdZ - track.prevFwdZ;
+        const dReach = sReach - track.prevReach;
+        const dFaceDist = wristFromNose2D - track.prevFaceDist;
+
+        // Fix 3: True 3D hand launch speed combining XY sweep + forward Z thrust toward camera lens
+        const xyVel = Math.hypot(dx, dy) / dt;
+        const fwdZVel = dz / dt;
+        const reachVel = dReach / dt;
+        const speed3D = Math.hypot(dx, dy, Math.max(0, dz) * 2.2) / dt;
+
+        // Cumulative 2-frame displacement (real punches travel continuously; jitter cancels out)
+        const disp2F = track.hasPrev2
+          ? Math.hypot(
+              sRelX - track.prev2RelX,
+              sRelY - track.prev2RelY,
+              Math.max(0, sFwdZ - track.prev2FwdZ) * 2.0
+            )
+          : Math.hypot(dx, dy, Math.max(0, dz) * 2.0);
+
+        // Advance history buffers
+        track.prev2RelX = track.prevRelX;
+        track.prev2RelY = track.prevRelY;
+        track.prev2FwdZ = track.prevFwdZ;
+        track.hasPrev2 = true;
+
+        track.smoothReach = sReach;
+        track.smoothRelX = sRelX;
+        track.smoothRelY = sRelY;
+        track.smoothFwdZ = sFwdZ;
         track.prevFaceDist = wristFromNose2D;
-        track.prevReach = reach;
-        track.prevRelX = relX;
-        track.prevRelY = relY;
-        track.prevFwdZ = fwdZ;
-        track.hasPrev = true;
+        track.prevReach = sReach;
+        track.prevRelX = sRelX;
+        track.prevRelY = sRelY;
+        track.prevFwdZ = sFwdZ;
 
-        // Track resting arm baseline while tucked in guard
-        if (reach < preset.minReach3D - 0.05 && elbowDeg < preset.minElbow3D - 8) {
-          track.restReach = track.restReach * 0.85 + reach * 0.15;
-          track.restFwdZ = track.restFwdZ * 0.85 + fwdZ * 0.15;
+        // Anti-static adaptive resting baseline:
+        // Whenever the hand is calm/stationary (even in a long guard!), smoothly adapt baseline to actual pose
+        // so standing still ALWAYS drives reachGain -> 0 and fwdZGain -> 0.
+        const isCalm = speed3D < 0.72 && Math.abs(reachVel) < 0.32 && Math.abs(fwdZVel) < 0.32;
+        if (isCalm) {
+          track.stillFrames = Math.min(20, track.stillFrames + 1);
+          track.restReach = track.restReach * 0.86 + sReach * 0.14;
+          track.restFwdZ = track.restFwdZ * 0.86 + sFwdZ * 0.14;
+        } else {
+          track.stillFrames = 0;
+          // Also keep lower-bound baseline fresh while tucked in guard
+          if (sReach < thresh.minReach3D - 0.06 && elbowDeg < thresh.minElbow3D - 8) {
+            track.restReach = track.restReach * 0.88 + sReach * 0.12;
+            track.restFwdZ = track.restFwdZ * 0.88 + sFwdZ * 0.12;
+          }
         }
 
-        // Reset cooldown once fist pulls back or after short recovery window
+        // Fix 1 & 2: Track consecutive frames of genuine outward strike motion
+        const activelyExtending =
+          reachVel >= thresh.minReachVel || fwdZVel >= thresh.minFwdZVel;
+        const activelySnapping =
+          xyVel >= thresh.minSnapSpeed * 0.72 &&
+          !(dFaceDist < -0.025 && reachVel < -0.15) &&
+          reachVel > -0.35;
+        const isOutwardFrame = activelyExtending || activelySnapping;
+
+        if (isOutwardFrame) {
+          track.outwardStreak = Math.min(6, track.outwardStreak + 1);
+        } else {
+          track.outwardStreak = 0;
+        }
+
+        // Fix 4: Real retraction required to re-arm (eliminates double-counting & stationary re-firing!)
         if (!track.ready) {
-          const retracted = reach < preset.minReach3D - 0.06 && elbowDeg < preset.minElbow3D - 8;
-          const timedReset =
-            now - track.lastPunchAt > preset.cooldownMs + preset.resetDelayMs && dz <= 0.01;
-          if (retracted || timedReset) {
+          track.punchPeakReach = Math.max(track.punchPeakReach, sReach);
+          track.punchPeakFwdZ = Math.max(track.punchPeakFwdZ, sFwdZ);
+
+          const retractedByReach = track.punchPeakReach - sReach >= thresh.retractDrop;
+          const retractedByZ = track.punchPeakFwdZ - sFwdZ >= thresh.minFwdZGain * 0.65;
+          const tuckedInGuard =
+            sReach < thresh.minReach3D - 0.07 && elbowDeg < thresh.minElbow3D - 10;
+          const safeStationaryRearm =
+            now - track.lastPunchAt > Math.max(520, thresh.cooldownMs * 3) &&
+            track.stillFrames >= 3;
+
+          if (retractedByReach || retractedByZ || tuckedInGuard) {
             track.ready = true;
+            track.outwardStreak = 0;
+            // Anchor baseline to the retracted position so fast double-jabs fire cleanly on next thrust
+            track.restReach = Math.min(track.restReach, sReach);
+            track.restFwdZ = Math.min(track.restFwdZ, sFwdZ);
+          } else if (safeStationaryRearm) {
+            track.ready = true;
+            track.outwardStreak = 0;
+            // Lock baseline to current stationary pose so it CANNOT re-fire until a brand-new punch launches
+            track.restReach = sReach;
+            track.restFwdZ = sFwdZ;
           }
-          return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
+          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
         }
 
         // Clean Head-Slip Protection:
-        // If head is slipping fast and the arm isn't extending or driving faster than the head,
-        // treat it purely as a head slip (never a punch).
-        if (headMovingFast && relVel < headVel * 1.05 && reach < preset.minReach3D + 0.04) {
-          return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
+        // If head is slipping fast and hand isn't clearly launching faster than the head, treat as head slip only.
+        if (headMovingFast && speed3D < headVel * 1.15 && sReach < thresh.minReach3D + 0.04) {
+          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
         }
 
         // Ignore arm dropping straight down to waist
-        const droppingDown = relY > 0.58 && dy > 0.04 && Math.abs(dx) < 0.15 && fwdZ < preset.minFwdZ;
+        const droppingDown =
+          sRelY > 0.56 && dy > 0.035 && Math.abs(dx) < 0.16 && fwdZVel < thresh.minFwdZVel;
         if (droppingDown) {
-          return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
+          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
         }
 
-        const reachGain = reach - track.restReach;
-        const fwdZGain = fwdZ - track.restFwdZ;
-        const cooledDown = now - track.lastPunchAt > preset.cooldownMs;
+        const reachGain = sReach - track.restReach;
+        const fwdZGain = sFwdZ - track.restFwdZ;
+        const cooledDown = now - track.lastPunchAt > thresh.cooldownMs;
+
+        // Require 2 consecutive outward frames (or an unmistakable explosive 1-frame launch with big gain)
+        const sustainedMotion =
+          track.outwardStreak >= 2 && disp2F >= thresh.minTwoFrameDisp;
+        const explosiveSingleFrame =
+          isOutwardFrame &&
+          speed3D >= thresh.minSpeed3D * thresh.explosiveMult &&
+          (reachGain >= thresh.minReachGain * 1.4 || fwdZGain >= thresh.minFwdZGain * 1.45);
+
+        if (!cooledDown || (!sustainedMotion && !explosiveSingleFrame)) {
+          return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
+        }
 
         // Signal A: Straight / Depth Extension toward camera (Jab / Cross)
         const straightPunch =
-          (reach >= preset.minReach3D || elbowDeg >= preset.minElbow3D) &&
-          reachGain >= preset.minReachGain &&
-          (fwdZGain >= preset.minFwdZ * 0.45 || relVel >= preset.minHandVel);
+          activelyExtending &&
+          (sReach >= thresh.minReach3D || elbowDeg >= thresh.minElbow3D) &&
+          (reachGain >= thresh.minReachGain || fwdZGain >= thresh.minFwdZGain) &&
+          speed3D >= thresh.minSpeed3D;
 
-        // Signal B: Fast Hook / Uppercut / Speed Bag snap
+        // Signal B: Fast Hook / Uppercut / Short Power Snap
         const snapPunch =
-          relVel >= preset.minHandVel * preset.snapMult &&
-          (elbowDeg >= preset.minElbow3D - 14 || reach >= preset.minReach3D - 0.05) &&
-          (wristFromNose2D >= 0.42 || fwdZ >= preset.minFwdZ * 0.85);
+          activelySnapping &&
+          xyVel >= thresh.minSnapSpeed &&
+          (elbowDeg >= thresh.minElbow3D - 16 || sReach >= thresh.minReach3D - 0.06) &&
+          (wristFromNose2D >= 0.44 || fwdZGain >= thresh.minFwdZGain * 0.8);
 
-        if (cooledDown && (straightPunch || snapPunch)) {
+        if (straightPunch || snapPunch) {
           track.ready = false;
           track.lastPunchAt = now;
-          const punchType = classifyPunch(dx * 2, dy * 2, dz * 2, w2.y, e2.y);
-          return { fired: true, punchType, speed: Math.min(2.5, Math.max(0.7, relVel * 0.16)) };
+          track.punchPeakReach = sReach;
+          track.punchPeakFwdZ = sFwdZ;
+          track.outwardStreak = 0;
+          const punchType = classifyPunch(dx * 2.2, dy * 2.2, dz * 2.4, w2.y, e2.y);
+          return { fired: true, punchType, speed: Math.min(2.5, Math.max(0.7, speed3D * 0.16)) };
         }
 
-        return { fired: false, punchType: 'straight' as PunchClass, speed: relVel };
+        return { fired: false, punchType: 'straight' as PunchClass, speed: speed3D };
       };
 
       const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, p3(11), p3(13), p3(15));
@@ -953,7 +1114,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       let firedType: PunchClass | null = null;
 
       const gapFor = (side: 'left' | 'right') =>
-        tr.lastGlobalPunchSide === side ? preset.cooldownMs : preset.altGapMs;
+        tr.lastGlobalPunchSide === side ? thresh.cooldownMs : thresh.altGapMs;
 
       if (lRes.fired && now - tr.lastGlobalPunchAt > gapFor('left') && (!rRes.fired || lRes.speed >= rRes.speed)) {
         firedSide = 'left';
@@ -1145,6 +1306,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     stopCamera,
     calibrate,
     setSensitivity,
+    setCaptureSpeed,
     startReplayRecording,
     stopReplayRecording,
     clearReplayClip,

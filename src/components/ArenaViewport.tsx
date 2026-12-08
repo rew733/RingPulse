@@ -1607,7 +1607,8 @@ export function ArenaViewport({
                     : 'Low'
                   : lang === 'ar'
                   ? 'متوازنة'
-                  : 'Mid'}
+                  : 'Mid'}{' '}
+                ({cameraState.captureSpeed})
               </span>
             </span>
             <div className="flex items-center gap-1">

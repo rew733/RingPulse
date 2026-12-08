@@ -11,9 +11,11 @@ import {
   Dumbbell,
   Eye,
   Flame,
+  Gauge,
   Headphones,
   Mic,
   MicOff,
+  Minus,
   Music,
   Play,
   Plus,
@@ -87,7 +89,9 @@ interface ControlDockProps {
   onUpdateSettings: (patch: Partial<TrainingSettings>) => void;
   cameraActive: boolean;
   cameraSensitivity: CameraSensitivity;
+  cameraCaptureSpeed: number;
   onChangeCameraSensitivity: (s: CameraSensitivity) => void;
+  onChangeCameraCaptureSpeed: (speed: number) => void;
   onToggleCamera: () => void;
   onCalibrateCamera: () => void;
   // Drill Repeat Mode state
@@ -162,7 +166,9 @@ export function ControlDock({
   onUpdateSettings,
   cameraActive,
   cameraSensitivity,
+  cameraCaptureSpeed,
   onChangeCameraSensitivity,
+  onChangeCameraCaptureSpeed,
   onToggleCamera,
   onCalibrateCamera,
   drillRepsDone,
@@ -212,6 +218,7 @@ export function ControlDock({
 }: ControlDockProps) {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [calloutDrawerOpen, setCalloutDrawerOpen] = useState(false);
+  const [manualSpeedOpen, setManualSpeedOpen] = useState(false);
 
   if (section === 'home' || section === 'studio' || section === 'extras') return null;
 
@@ -384,6 +391,41 @@ export function ControlDock({
                 </div>
                 <button
                   type="button"
+                  onClick={() => {
+                    setManualSpeedOpen((v) => !v);
+                    setToolsOpen(false);
+                    setCalloutDrawerOpen(false);
+                  }}
+                  aria-expanded={manualSpeedOpen}
+                  title={
+                    lang === 'ar'
+                      ? 'تحديد سرعة الالتقاط يدوياً من 1 إلى 100'
+                      : 'Manual Capture Speed (1-100)'
+                  }
+                  className={`min-h-[38px] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    manualSpeedOpen
+                      ? 'bg-[#0B0D11] border-[#0B0D11] text-white'
+                      : 'bg-[#F8FAFC] hover:bg-[#F1F5F9] border-[#CBD5E1] text-[#0B0D11]'
+                  }`}
+                >
+                  <Gauge
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      manualSpeedOpen ? 'text-[#EF1F1F]' : 'text-[#0284C7]'
+                    }`}
+                  />
+                  <span>{lang === 'ar' ? 'يدوي' : 'Manual'}</span>
+                  <span
+                    className={`font-mono-tabular px-1.5 py-0.5 rounded-md text-[11px] font-extrabold ${
+                      manualSpeedOpen
+                        ? 'bg-[#EF1F1F] text-white'
+                        : 'bg-[#E2E8F0] text-[#0B0D11]'
+                    }`}
+                  >
+                    {cameraCaptureSpeed}
+                  </span>
+                </button>
+                <button
+                  type="button"
                   onClick={onCalibrateCamera}
                   title={lang === 'ar' ? 'تصفير مركز الرأس' : 'Reset Head Center'}
                   className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border bg-[#FFFBEB] hover:bg-[#FEF3C7] border-[#FDE68A] text-[#B45309] text-xs font-bold whitespace-nowrap transition-colors cursor-pointer"
@@ -457,6 +499,7 @@ export function ControlDock({
               onClick={() => {
                 setCalloutDrawerOpen((v) => !v);
                 setToolsOpen(false);
+                setManualSpeedOpen(false);
               }}
               aria-expanded={calloutDrawerOpen}
               className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
@@ -486,6 +529,7 @@ export function ControlDock({
               onClick={() => {
                 setToolsOpen((o) => !o);
                 setCalloutDrawerOpen(false);
+                setManualSpeedOpen(false);
               }}
               aria-expanded={toolsOpen}
               className={`min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
@@ -499,6 +543,85 @@ export function ControlDock({
             </button>
           </div>
         </div>
+
+        {/* Collapsible Manual Camera Capture Speed Bar (1 - 100) */}
+        {cameraActive && manualSpeedOpen && (
+          <div className="py-2.5 border-b border-[#E5E7EB] bg-[#F8FAFC] -mx-3 md:-mx-4 px-3 md:px-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Gauge className="w-4 h-4 text-[#EF1F1F]" />
+                <span className="text-xs font-extrabold text-[#0B0D11]">
+                  {lang === 'ar'
+                    ? 'ضبط سرعة التقاط اللكمات يدوياً (1 – 100)'
+                    : 'Manual Punch Capture Speed (1 – 100)'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold text-[#64748B]">
+                  {lang === 'ar'
+                    ? 'حارس منع اللكمات الوهمية أثناء الثبات مفعّل دائماً'
+                    : 'Anti-static phantom guard always active'}
+                </span>
+                <span className="px-2 py-0.5 rounded-lg bg-[#0B0D11] text-white font-mono-tabular text-xs font-extrabold">
+                  {cameraCaptureSpeed} / 100
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onChangeCameraCaptureSpeed(Math.max(1, cameraCaptureSpeed - 5))}
+                className="min-h-[34px] px-2.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-mono-tabular font-bold text-[#0B0D11] cursor-pointer"
+                title={lang === 'ar' ? 'تقليل 5' : '-5'}
+              >
+                -5
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeCameraCaptureSpeed(Math.max(1, cameraCaptureSpeed - 1))}
+                aria-label={lang === 'ar' ? 'تقليل درجة' : 'Decrease by 1'}
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-[#0B0D11] cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+
+              <input
+                type="range"
+                min={1}
+                max={100}
+                step={1}
+                value={cameraCaptureSpeed}
+                onChange={(e) => onChangeCameraCaptureSpeed(Number(e.target.value))}
+                dir="ltr"
+                className="flex-1 accent-[#EF1F1F] cursor-pointer"
+              />
+
+              <button
+                type="button"
+                onClick={() => onChangeCameraCaptureSpeed(Math.min(100, cameraCaptureSpeed + 1))}
+                aria-label={lang === 'ar' ? 'زيادة درجة' : 'Increase by 1'}
+                className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-[#0B0D11] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeCameraCaptureSpeed(Math.min(100, cameraCaptureSpeed + 5))}
+                className="min-h-[34px] px-2.5 rounded-lg bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] text-xs font-mono-tabular font-bold text-[#0B0D11] cursor-pointer"
+                title={lang === 'ar' ? 'زيادة 5' : '+5'}
+              >
+                +5
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-[10px] font-semibold text-[#64748B]">
+              <span>{lang === 'ar' ? '1 — دقيق جداً (لكمات كاملة فقط)' : '1 — Strict (full punches)'}</span>
+              <span>{lang === 'ar' ? '50 — متوازن وسريع' : '50 — Snappy Balanced'}</span>
+              <span>{lang === 'ar' ? '100 — أقصى سرعة التقاط' : '100 — Max Capture Speed'}</span>
+            </div>
+          </div>
+        )}
 
         {/* Collapsible Custom Callout Filter & Pro Metronome BPM Studio */}
         {calloutDrawerOpen && (

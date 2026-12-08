@@ -634,6 +634,7 @@ export interface CameraTrackerState {
   loadingPose: boolean;
   engine: 'mediapipe' | 'optical';
   sensitivity: CameraSensitivity;
+  captureSpeed: number;
   error: string | null;
   headZone: 'center' | 'left' | 'right' | 'duck' | 'pull';
   guardStatus: 'high' | 'low' | 'unknown';
