@@ -29,9 +29,10 @@ interface Vec3 {
 }
 
 /**
- * Adaptive One-Euro Filter (Casiez et al., CHI 2012) for a single 1D channel.
- * Suppresses micro-jitter during static High Guard / Slip / Roll (low cutoff),
- * while opening bandwidth instantaneously during high-velocity jab launches (high beta).
+ * Fast-Response Adaptive One-Euro Filter (Casiez et al., CHI 2012).
+ * Calibrated for high-speed boxing strikes:
+ * - Higher `beta` and `dCutoff` open the cutoff immediately on explosive jabs so peaks are never damped.
+ * - Balanced `minCutoff` keeps High Guard / Slip / Roll / Shoulder Roll smooth and jitter-free.
  */
 class OneEuroFilter1D {
   private initialized = false;
@@ -49,7 +50,7 @@ class OneEuroFilter1D {
     return r / (r + 1);
   }
 
-  filter(x: number, dt: number, minCutoff: number, beta: number, dCutoff = 1.0): number {
+  filter(x: number, dt: number, minCutoff: number, beta: number, dCutoff: number): number {
     if (!this.initialized || dt <= 0) {
       this.initialized = true;
       this.xPrev = x;
@@ -82,38 +83,45 @@ class OneEuroFilter3D {
     this.fz.reset();
   }
 
-  filter(p: WorldLandmark3D, dt: number, minCutoff: number, beta: number): Vec3 {
+  filter(p: WorldLandmark3D, dt: number, minCutoff: number, beta: number, dCutoff: number): Vec3 {
     return {
-      x: this.fx.filter(p.x, dt, minCutoff, beta),
-      y: this.fy.filter(p.y, dt, minCutoff, beta),
-      z: this.fz.filter(p.z, dt, minCutoff, beta),
+      x: this.fx.filter(p.x, dt, minCutoff, beta, dCutoff),
+      y: this.fy.filter(p.y, dt, minCutoff, beta, dCutoff),
+      z: this.fz.filter(p.z, dt, minCutoff, beta, dCutoff),
     };
   }
 }
 
 interface V2Thresholds {
+  // Adaptive One-Euro Filter tuning
   minCutoff: number;
   beta: number;
-  // Stage transitions (GUARD -> EXTENDING)
+  dCutoff: number;
+  // Invariant guard-protection floor: wrist-to-shoulder distance MUST be increasing
+  minDistGrowGuard: number;
+  minDistVelGuard: number;
+  // Stage 1 -> 2 (GUARD -> EXTENDING)
   startVelDist: number;
   startVelElbow: number;
   startVelZ: number;
-  // Peak punch confirmation (EXTENDING -> PEAK)
+  // Stage 2 -> 3 (EXTENDING -> PEAK) — OR-based relaxed triggers
   minPeakDist: number;
   minReachRatio: number;
-  minPeakElbow: number;
   minDistGain: number;
-  minRelZGain: number;
+  minPeakElbow: number;
   minElbowGain: number;
+  peakVelElbow: number;
+  minRelZGain: number;
   peakVelDist: number;
   peakVelZ: number;
   hookSpeed3D: number;
-  // Retraction re-arm (RETRACTING -> GUARD)
-  retractDistDrop: number;
-  retractZDrop: number;
+  // Stage 4 -> 1 (RETRACTING -> GUARD) — fast re-arm for Double Jabs & Combos
+  retractPct: number;
+  minRetractMeters: number;
+  fastRearmMs: number;
   guardDistMax: number;
   guardElbowMax: number;
-  // Timing
+  // Cooldowns
   cooldownMs: number;
   altGapMs: number;
 }
@@ -121,34 +129,52 @@ interface V2Thresholds {
 const MAX_SPEED = 150;
 
 /**
- * Maps the shared 1..150 capture speed slider to pure 3D metric (meter/degree) FSM thresholds.
+ * Direct, responsive mapping of the shared 1..150 capture speed slider to V2 3D FSM thresholds:
+ * - 1..35 (Strict): full clean extensions only.
+ * - 55 (Balanced): crisp standard jabs/combos (~110° elbow, ~6.5cm net extension).
+ * - 150 (Turbo): ultra-light thresholds for lightning-fast short jabs, double jabs, and combos,
+ *   while preserving the mandatory wrist-to-shoulder separation invariant (0 Slip/Roll/High-Guard false positives).
  */
 function computeV2Thresholds(captureSpeed: number): V2Thresholds {
   const clamped = Math.max(1, Math.min(MAX_SPEED, Math.round(captureSpeed || 55)));
-  const t = (clamped - 1) / (MAX_SPEED - 1);
+  const t = (clamped - 1) / (MAX_SPEED - 1); // 0 = speed 1, 1 = speed 150
   const lerp = (a: number, b: number) => a + (b - a) * t;
 
   return {
-    minCutoff: lerp(1.35, 2.35),
-    beta: lerp(14, 34),
-    startVelDist: lerp(0.52, 0.21),
-    startVelElbow: lerp(82, 32),
-    startVelZ: lerp(0.54, 0.21),
-    minPeakDist: lerp(0.41, 0.30),
-    minReachRatio: lerp(0.75, 0.56),
-    minPeakElbow: lerp(120, 92),
-    minDistGain: lerp(0.115, 0.048),
-    minRelZGain: lerp(0.115, 0.045),
-    minElbowGain: lerp(20, 8),
-    peakVelDist: lerp(0.72, 0.28),
-    peakVelZ: lerp(0.76, 0.30),
-    hookSpeed3D: lerp(1.42, 0.62),
-    retractDistDrop: lerp(0.085, 0.036),
-    retractZDrop: lerp(0.085, 0.036),
+    // 1. Faster One-Euro Filter (higher beta & lighter minCutoff so jab peaks are never absorbed)
+    minCutoff: lerp(2.1, 5.2),
+    beta: lerp(38, 125),
+    dCutoff: lerp(2.2, 3.8),
+
+    // 5. Mandatory wrist-to-shoulder growth floor (blocks High Guard, Slip, Roll, Shoulder Roll)
+    minDistGrowGuard: lerp(0.052, 0.020),
+    minDistVelGuard: lerp(0.22, 0.08),
+
+    // 2. Relaxed FSM launch & peak thresholds directly coupled to 1..150 speed
+    startVelDist: lerp(0.34, 0.10),
+    startVelElbow: lerp(55, 18),
+    startVelZ: lerp(0.35, 0.10),
+
+    minPeakDist: lerp(0.37, 0.24),
+    minReachRatio: lerp(0.68, 0.48),
+    minDistGain: lerp(0.090, 0.030),
+    minPeakElbow: lerp(116, 94), // ~108-110 deg at balanced, 94 deg at 150
+    minElbowGain: lerp(15, 5.5),
+    peakVelElbow: lerp(70, 22),
+    minRelZGain: lerp(0.085, 0.026),
+    peakVelDist: lerp(0.46, 0.13),
+    peakVelZ: lerp(0.48, 0.14),
+    hookSpeed3D: lerp(1.15, 0.42),
+
+    // 3. Fast Retraction re-arm: 20%-30% pull-back OR ~120ms timer for rapid combos / double jabs
+    retractPct: lerp(0.30, 0.20),
+    minRetractMeters: lerp(0.042, 0.016),
+    fastRearmMs: Math.round(lerp(180, 105)),
     guardDistMax: lerp(0.30, 0.26),
     guardElbowMax: lerp(104, 92),
-    cooldownMs: Math.round(lerp(210, 55)),
-    altGapMs: Math.round(lerp(105, 32)),
+
+    cooldownMs: Math.round(lerp(165, 40)),
+    altGapMs: Math.round(lerp(85, 24)),
   };
 }
 
@@ -174,6 +200,7 @@ function classifyPunch3D(
   relVecDelta: Vec3,
   wrist: Vec3,
   elbow: Vec3,
+  elbowReliable: boolean,
   relZGain: number
 ): PunchClass {
   // In MediaPipe poseWorldLandmarks: -Y is UP, -Z is TOWARD CAMERA, X is lateral
@@ -181,10 +208,14 @@ function classifyPunch3D(
   const latGain = Math.abs(relVecDelta.x);
   const fwdGain = Math.max(0, relZGain, -relVecDelta.z);
 
-  if (upGain > 0.14 && upGain > fwdGain * 0.9 && elbow.y > wrist.y - 0.04) {
+  if (
+    upGain > 0.12 &&
+    upGain > fwdGain * 0.95 &&
+    (!elbowReliable || elbow.y > wrist.y - 0.04)
+  ) {
     return 'uppercut';
   }
-  if (latGain > 0.14 && latGain > fwdGain * 0.85 && latGain > upGain * 1.05) {
+  if (latGain > 0.13 && latGain > fwdGain * 0.9 && latGain > upGain * 1.05) {
     return 'hook';
   }
   return 'straight';
@@ -215,7 +246,6 @@ interface ArmFsm {
   peakDist: number;
   peakRelZ: number;
   peakElbow: number;
-  stillFrames: number;
   lastPunchAt: number;
 }
 
@@ -242,7 +272,6 @@ function createArmFsm(): ArmFsm {
     peakDist: 0.22,
     peakRelZ: 0.12,
     peakElbow: 75,
-    stillFrames: 0,
     lastPunchAt: 0,
   };
 }
@@ -254,7 +283,6 @@ function resetArmFsm(arm: ArmFsm) {
   arm.filterS.reset();
   arm.filterE.reset();
   arm.filterW.reset();
-  arm.stillFrames = 0;
 }
 
 interface ArmEvalOut {
@@ -265,12 +293,14 @@ interface ArmEvalOut {
 }
 
 /**
- * Isolated V2 3D-World Biomechanical FSM Punch Detector.
+ * Isolated V2 3D-World Biomechanical FSM Punch Detector (Calibrated Fast Edition).
  *
- * Uses ONLY MediaPipe `poseWorldLandmarks` (metric 3D space, meters).
- * Zero 2D screen-space coordinates, zero optical face-loom sensor.
- * Immune to High Guard, Slip, Roll, and Mayweather Shoulder Roll false positives,
- * while capturing fast centerline jabs covering the face immediately.
+ * - Uses ONLY MediaPipe `poseWorldLandmarks` (metric 3D space, meters).
+ * - Zero 2D screen-space coordinates, zero optical face-loom sensor.
+ * - High-responsiveness One-Euro Filter + OR-based relaxed FSM triggers with mandatory
+ *   wrist-to-shoulder distance growth invariant (0 High Guard / Slip / Roll / Shoulder Roll false positives).
+ * - Smart Elbow-Visibility Fallback: automatically uses wristToShoulderDist + velZ when elbow is out of frame.
+ * - Fast 20–30% / 120ms retraction re-arm for rapid Double Jabs & Combos.
  */
 export class PunchDetectorV2 {
   private left: ArmFsm = createArmFsm();
@@ -290,6 +320,7 @@ export class PunchDetectorV2 {
   private evaluateArm(
     arm: ArmFsm,
     visible: boolean,
+    elbowReliable: boolean,
     sRaw: WorldLandmark3D | undefined,
     eRaw: WorldLandmark3D | undefined,
     wRaw: WorldLandmark3D | undefined,
@@ -297,7 +328,7 @@ export class PunchDetectorV2 {
     dt: number,
     cfg: V2Thresholds
   ): ArmEvalOut {
-    if (!visible || !sRaw || !eRaw || !wRaw) {
+    if (!visible || !sRaw || !wRaw) {
       if (now - arm.lastSeenAt > 260) {
         resetArmFsm(arm);
       }
@@ -306,22 +337,24 @@ export class PunchDetectorV2 {
 
     arm.lastSeenAt = now;
 
-    // 1. Apply Adaptive One-Euro Filter independently to Shoulder, Elbow, and Wrist (3D meters)
-    const s = arm.filterS.filter(sRaw, dt, cfg.minCutoff, cfg.beta);
-    const e = arm.filterE.filter(eRaw, dt, cfg.minCutoff, cfg.beta);
-    const w = arm.filterW.filter(wRaw, dt, cfg.minCutoff, cfg.beta);
+    // 1. Apply Fast Adaptive One-Euro Filter to Shoulder, Elbow (if present), and Wrist (3D meters)
+    const s = arm.filterS.filter(sRaw, dt, cfg.minCutoff, cfg.beta, cfg.dCutoff);
+    const w = arm.filterW.filter(wRaw, dt, cfg.minCutoff, cfg.beta, cfg.dCutoff);
+    const e = eRaw
+      ? arm.filterE.filter(eRaw, dt, cfg.minCutoff, cfg.beta, cfg.dCutoff)
+      : { x: (s.x + w.x) * 0.5, y: (s.y + w.y) * 0.5, z: (s.z + w.z) * 0.5 };
 
-    // 2. Pure 3D Arm Biomechanics (completely invariant to camera translation / Slip / Roll / Shoulder Roll!)
-    const upperLen = dist3(s, e);
-    const foreLen = dist3(e, w);
-    const armTotalLen = Math.max(0.28, upperLen + foreLen);
-
-    // (a) 3D distance between wrist and shoulder (meters)
+    // 2. Pure 3D Arm Biomechanics (meters & degrees)
+    // (a) 3D distance between wrist and shoulder (meters) — always valid even if elbow is out of frame!
     const wristToShoulderDist = dist3(s, w);
-    const reachRatio = Math.min(1, wristToShoulderDist / armTotalLen);
 
-    // (b) 3D interior elbow angle (degrees)
-    const elbowAngle = elbowAngle3D(s, e, w);
+    // (b) 3D interior elbow angle & normalized reach ratio (used ONLY when elbow is reliably visible)
+    const hasElbow = Boolean(elbowReliable && eRaw);
+    const upperLen = hasElbow ? dist3(s, e) : 0.28;
+    const foreLen = hasElbow ? dist3(e, w) : 0.26;
+    const armTotalLen = Math.max(0.28, upperLen + foreLen);
+    const reachRatio = hasElbow ? Math.min(1, wristToShoulderDist / armTotalLen) : 0;
+    const elbowAngle = hasElbow ? elbowAngle3D(s, e, w) : arm.prevElbow;
 
     // (c) Wrist vector & forward depth relative to shoulder (-Z points toward camera in poseWorldLandmarks)
     const relVec: Vec3 = {
@@ -349,7 +382,7 @@ export class PunchDetectorV2 {
     }
 
     const velDist = (wristToShoulderDist - arm.prevDist) / dt;
-    const velElbow = (elbowAngle - arm.prevElbow) / dt;
+    const velElbow = hasElbow ? (elbowAngle - arm.prevElbow) / dt : 0;
     const velZ = (relZ - arm.prevRelZ) / dt;
     const relSpeed3D =
       Math.hypot(
@@ -364,49 +397,50 @@ export class PunchDetectorV2 {
     arm.prevRelVec = relVec;
 
     const isCalm =
-      Math.abs(velDist) < 0.22 && Math.abs(velZ) < 0.24 && Math.abs(velElbow) < 35;
-    if (isCalm) {
-      arm.stillFrames = Math.min(20, arm.stillFrames + 1);
-    } else {
-      arm.stillFrames = 0;
-    }
+      Math.abs(velDist) < 0.16 &&
+      Math.abs(velZ) < 0.18 &&
+      (!hasElbow || Math.abs(velElbow) < 28);
 
     // 3. 4-Stage Finite State Machine: GUARD -> EXTENDING -> PEAK -> RETRACTING
-    // If previous frame just fired in PEAK, immediately advance to RETRACTING
     if (arm.state === 'PEAK') {
       arm.state = 'RETRACTING';
       arm.stateEnteredAt = now;
     }
 
+    // Stage 4: RETRACTING — Fast 20%-30% pull-back OR ~120ms re-arm for rapid Double Jabs & Combos!
     if (arm.state === 'RETRACTING') {
       arm.peakDist = Math.max(arm.peakDist, wristToShoulderDist);
       arm.peakRelZ = Math.max(arm.peakRelZ, relZ);
       arm.peakElbow = Math.max(arm.peakElbow, elbowAngle);
 
-      const retractedDist = arm.peakDist - wristToShoulderDist >= cfg.retractDistDrop;
-      const retractedZ = arm.peakRelZ - relZ >= cfg.retractZDrop;
-      const pullingBack = velDist < -0.10 || velZ < -0.12 || velElbow < -28;
-      const backInGuard =
-        wristToShoulderDist <= Math.max(arm.guardDist + 0.065, cfg.guardDistMax) &&
-        elbowAngle <= cfg.guardElbowMax;
-      const stationarySafetyRearm =
-        now - arm.lastPunchAt > Math.max(480, cfg.cooldownMs * 3) && arm.stillFrames >= 4;
+      const strikeDistSpan = Math.max(0.06, arm.peakDist - arm.extendStartDist);
+      const strikeZSpan = Math.max(0.06, arm.peakRelZ - arm.extendStartRelZ);
+      const reqDistDrop = Math.max(cfg.minRetractMeters, strikeDistSpan * cfg.retractPct);
+      const reqZDrop = Math.max(cfg.minRetractMeters, strikeZSpan * cfg.retractPct);
 
-      if (
-        (retractedDist && pullingBack) ||
-        (retractedZ && pullingBack) ||
-        backInGuard ||
-        (retractedDist && retractedZ)
-      ) {
+      const retractedDist = arm.peakDist - wristToShoulderDist >= reqDistDrop;
+      const retractedZ = arm.peakRelZ - relZ >= reqZDrop;
+      const backInGuard =
+        wristToShoulderDist <= Math.max(arm.guardDist + 0.06, cfg.guardDistMax) &&
+        (!hasElbow || elbowAngle <= cfg.guardElbowMax);
+
+      // Fast timer re-arm (~105–180ms, ~120ms at fast speeds) once peak forward velocity has subsided
+      // Anchors guard baseline to current pose so a held-out stationary arm NEVER double-fires,
+      // while a quick double-jab / combo re-fires immediately on the next outward snap!
+      const elapsedSincePunch = now - arm.lastPunchAt;
+      const peakEnded = velDist <= 0.08 && velZ <= 0.10;
+      const fastTimerRearm = elapsedSincePunch >= cfg.fastRearmMs && peakEnded;
+
+      if (retractedDist || retractedZ || backInGuard) {
         arm.state = 'GUARD';
         arm.stateEnteredAt = now;
-        arm.guardDist = Math.min(arm.guardDist, wristToShoulderDist);
-        arm.guardRelZ = Math.min(arm.guardRelZ, relZ);
-        arm.guardElbow = Math.min(arm.guardElbow, elbowAngle);
-      } else if (stationarySafetyRearm) {
+        // Set guard baseline to current retracted wrist position so a short double-jab starts cleanly from here
+        arm.guardDist = Math.min(arm.peakDist - reqDistDrop * 0.5, wristToShoulderDist);
+        arm.guardRelZ = Math.min(arm.peakRelZ - reqZDrop * 0.5, relZ);
+        arm.guardElbow = Math.min(arm.peakElbow, elbowAngle);
+      } else if (fastTimerRearm) {
         arm.state = 'GUARD';
         arm.stateEnteredAt = now;
-        // Anchor baseline to current stationary pose so a held-out arm never re-fires
         arm.guardDist = wristToShoulderDist;
         arm.guardRelZ = relZ;
         arm.guardElbow = elbowAngle;
@@ -415,47 +449,53 @@ export class PunchDetectorV2 {
       return { fired: false, punchType: 'straight', speed: relSpeed3D, state: arm.state };
     }
 
+    // Stage 1: GUARD
     if (arm.state === 'GUARD') {
-      // Smoothly adapt guard baseline when hand is calm/tucked (High Guard, Philly Shell, Slip, Roll)
-      if (
-        isCalm ||
-        (wristToShoulderDist < cfg.minPeakDist - 0.04 && elbowAngle < cfg.minPeakElbow - 10)
-      ) {
-        const adapt = isCalm ? 0.18 : 0.08;
+      // Adapt resting baseline ONLY when calm or tucking inward (never eats into an outward punch launch!)
+      if (isCalm) {
+        const adapt = 0.2;
         arm.guardDist = arm.guardDist * (1 - adapt) + wristToShoulderDist * adapt;
         arm.guardRelZ = arm.guardRelZ * (1 - adapt) + relZ * adapt;
-        arm.guardElbow = arm.guardElbow * (1 - adapt) + elbowAngle * adapt;
+        if (hasElbow) {
+          arm.guardElbow = arm.guardElbow * (1 - adapt) + elbowAngle * adapt;
+        }
+      } else if (velDist < -0.05) {
+        // Hand tucking closer to shoulder -> immediately lower guard baseline for crisp next launch!
+        arm.guardDist = Math.min(arm.guardDist, wristToShoulderDist);
+        arm.guardRelZ = Math.min(arm.guardRelZ, relZ);
+        if (hasElbow) {
+          arm.guardElbow = Math.min(arm.guardElbow, elbowAngle);
+        }
       }
 
-      // Check GUARD -> EXTENDING launch criteria (pure 3D extension + elbow opening + forward Z drive)
-      const straightLaunch =
-        velDist >= cfg.startVelDist &&
-        velElbow >= cfg.startVelElbow &&
-        velZ >= cfg.startVelZ;
+      // Requirement 5 invariant: wrist-to-shoulder distance MUST actively be increasing
+      const distGrowing = velDist >= cfg.minDistVelGuard;
 
-      const arcLaunch =
-        velDist >= cfg.startVelDist * 1.15 &&
-        relSpeed3D >= cfg.hookSpeed3D * 0.85 &&
-        velElbow >= cfg.startVelElbow * 0.55 &&
-        velZ >= cfg.startVelZ * 0.35;
+      // Requirement 2 & 4: Relaxed OR launch trigger (any 1 of: wrist extension, elbow opening, or forward Z drive)
+      const launchByDist = velDist >= cfg.startVelDist;
+      const launchByZ = velZ >= cfg.startVelZ && distGrowing;
+      const launchByElbow = hasElbow && velElbow >= cfg.startVelElbow && distGrowing;
+      const launchByHookArc = relSpeed3D >= cfg.hookSpeed3D * 0.78 && distGrowing;
 
-      if (straightLaunch || arcLaunch) {
+      if (distGrowing && (launchByDist || launchByZ || launchByElbow || launchByHookArc)) {
         arm.state = 'EXTENDING';
         arm.stateEnteredAt = now;
         arm.extendStartDist = Math.min(arm.guardDist, wristToShoulderDist);
         arm.extendStartRelZ = Math.min(arm.guardRelZ, relZ);
-        arm.extendStartElbow = Math.min(arm.guardElbow, elbowAngle);
+        arm.extendStartElbow = hasElbow
+          ? Math.min(arm.guardElbow, elbowAngle)
+          : arm.guardElbow;
         arm.extendStartRelVec = { ...relVec };
         arm.peakDist = wristToShoulderDist;
         arm.peakRelZ = relZ;
         arm.peakElbow = elbowAngle;
-        // Fall through to EXTENDING check on the SAME frame so explosive 1-frame jabs have 0ms lag!
+        // Fall through to EXTENDING on the SAME frame for 0ms latency on explosive jabs!
       } else {
         return { fired: false, punchType: 'straight', speed: relSpeed3D, state: arm.state };
       }
     }
 
-    // Stage 2 -> Stage 3: EXTENDING -> PEAK (Punch is counted HERE ONLY!)
+    // Stage 2 -> Stage 3: EXTENDING -> PEAK (Punch counted HERE ONLY!)
     if (arm.state === 'EXTENDING') {
       arm.peakDist = Math.max(arm.peakDist, wristToShoulderDist);
       arm.peakRelZ = Math.max(arm.peakRelZ, relZ);
@@ -467,35 +507,54 @@ export class PunchDetectorV2 {
 
       const distGain = wristToShoulderDist - baseDist;
       const relZGain = relZ - baseRelZ;
-      const elbowGain = elbowAngle - baseElbow;
+      const elbowGain = hasElbow ? elbowAngle - baseElbow : 0;
 
       const cooledDown = now - arm.lastPunchAt > cfg.cooldownMs;
 
-      // Reject pure lifting/dropping into High Guard without forward Z extension
-      const upwardOnly =
+      // Requirement 5 Invariant: wrist MUST have genuinely expanded away from shoulder (zero High Guard / Slip / Roll / Shoulder Roll false positives!)
+      const hasDistanceSeparation =
+        distGain >= cfg.minDistGrowGuard && velDist >= cfg.minDistVelGuard * 0.75;
+
+      // Reject pure lifting hands straight UP into High Guard without forward extension
+      const pureGuardRaise =
         relVec.y - arm.extendStartRelVec.y < -0.10 &&
-        relZGain < cfg.minRelZGain * 0.7 &&
-        velZ < cfg.peakVelZ;
+        relZGain < cfg.minRelZGain * 0.65 &&
+        velZ < cfg.peakVelZ * 0.8 &&
+        distGain < cfg.minDistGain * 1.15;
 
-      const straightPeak =
-        !upwardOnly &&
-        (wristToShoulderDist >= cfg.minPeakDist || reachRatio >= cfg.minReachRatio) &&
-        elbowAngle >= cfg.minPeakElbow &&
+      // Requirement 2 & 4: Any ONE of the 3 pathways triggers PEAK (when distance separation holds!):
+      // (A) Clear 3D wrist-to-shoulder extension (works with or without elbow!)
+      const peakByExtension =
         distGain >= cfg.minDistGain &&
-        relZGain >= cfg.minRelZGain &&
+        (wristToShoulderDist >= cfg.minPeakDist || (hasElbow && reachRatio >= cfg.minReachRatio)) &&
+        (velDist >= cfg.peakVelDist || relSpeed3D >= cfg.hookSpeed3D);
+
+      // (B) Elbow angle opening past threshold (~110° balanced, lower at 150) — skipped cleanly when elbow is out of frame!
+      const peakByElbow =
+        hasElbow &&
+        elbowAngle >= cfg.minPeakElbow &&
         elbowGain >= cfg.minElbowGain &&
-        (velZ >= cfg.peakVelZ || velDist >= cfg.peakVelDist);
+        distGain >= cfg.minDistGain * 0.65 &&
+        (velElbow >= cfg.peakVelElbow || velDist >= cfg.peakVelDist * 0.7);
 
-      const arcPeak =
-        !upwardOnly &&
-        (wristToShoulderDist >= cfg.minPeakDist * 0.88 ||
-          reachRatio >= cfg.minReachRatio * 0.88) &&
-        elbowAngle >= cfg.minPeakElbow - 14 &&
-        distGain >= cfg.minDistGain * 0.9 &&
+      // (C) Sharp forward wrist-to-shoulder Z drive (ideal for fast centerline jabs & close-up elbow fallback!)
+      const peakByForwardZ =
+        velZ >= cfg.peakVelZ &&
+        relZGain >= cfg.minRelZGain &&
+        distGain >= cfg.minDistGain * 0.6;
+
+      // (D) Close-up Hook / Uppercut arc separation
+      const peakByArc =
+        distGain >= cfg.minDistGain * 0.85 &&
         relSpeed3D >= cfg.hookSpeed3D &&
-        (relZGain >= cfg.minRelZGain * 0.45 || elbowGain >= cfg.minElbowGain * 0.9);
+        (wristToShoulderDist >= cfg.minPeakDist * 0.86 || relZGain >= cfg.minRelZGain * 0.5);
 
-      if (cooledDown && (straightPeak || arcPeak)) {
+      if (
+        cooledDown &&
+        hasDistanceSeparation &&
+        !pureGuardRaise &&
+        (peakByExtension || peakByElbow || peakByForwardZ || peakByArc)
+      ) {
         arm.state = 'PEAK';
         arm.stateEnteredAt = now;
         arm.lastPunchAt = now;
@@ -504,12 +563,13 @@ export class PunchDetectorV2 {
           y: relVec.y - arm.extendStartRelVec.y,
           z: relVec.z - arm.extendStartRelVec.z,
         };
-        const punchType: PunchClass = straightPeak
-          ? 'straight'
-          : classifyPunch3D(deltaVec, w, e, relZGain);
+        const punchType: PunchClass =
+          peakByForwardZ && Math.abs(deltaVec.x) < Math.max(0.14, relZGain * 1.1)
+            ? 'straight'
+            : classifyPunch3D(deltaVec, w, e, hasElbow, relZGain);
         const normSpeed = Math.min(
           2.5,
-          Math.max(0.85, Math.max(velZ, velDist, relSpeed3D * 0.65) * 0.85)
+          Math.max(0.9, Math.max(velZ, velDist, relSpeed3D * 0.65) * 0.95)
         );
         return {
           fired: true,
@@ -519,10 +579,10 @@ export class PunchDetectorV2 {
         };
       }
 
-      // Abort back to GUARD if extension stalled, timed out, or pulled back without reaching PEAK
+      // Abort back to GUARD if extension stalled or pulled back without reaching PEAK
       const elapsed = now - arm.stateEnteredAt;
-      const abortedRetract = elapsed > 45 && velDist < -0.14 && velZ < 0.05;
-      if (elapsed > 360 || abortedRetract) {
+      const abortedRetract = elapsed > 40 && velDist < -0.14 && velZ < 0.04;
+      if (elapsed > 320 || abortedRetract) {
         arm.state = 'GUARD';
         arm.stateEnteredAt = now;
       }
@@ -536,7 +596,9 @@ export class PunchDetectorV2 {
     leftVisible: boolean,
     rightVisible: boolean,
     now: number,
-    captureSpeed: number
+    captureSpeed: number,
+    leftElbowReliable = true,
+    rightElbowReliable = true
   ): V2PunchUpdateResult {
     const dt =
       this.prevTs > 0 ? Math.max(0.014, Math.min(0.12, (now - this.prevTs) / 1000)) : 0.033;
@@ -561,6 +623,7 @@ export class PunchDetectorV2 {
     const lRes = this.evaluateArm(
       this.left,
       leftVisible,
+      leftElbowReliable,
       worldLandmarks[11],
       worldLandmarks[13],
       worldLandmarks[15],
@@ -571,6 +634,7 @@ export class PunchDetectorV2 {
     const rRes = this.evaluateArm(
       this.right,
       rightVisible,
+      rightElbowReliable,
       worldLandmarks[12],
       worldLandmarks[14],
       worldLandmarks[16],

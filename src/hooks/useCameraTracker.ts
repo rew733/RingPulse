@@ -1036,10 +1036,12 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         ) {
           const v2Res = v2DetectorRef.current.update(
             result.worldLandmarks[0],
-            (lWrist.visibility ?? 0) >= 0.35 && (lShoulder.visibility ?? 0) >= 0.35,
-            (rWrist.visibility ?? 0) >= 0.35 && (rShoulder.visibility ?? 0) >= 0.35,
+            (lWrist.visibility ?? 0) >= 0.32 && (lShoulder.visibility ?? 0) >= 0.35,
+            (rWrist.visibility ?? 0) >= 0.32 && (rShoulder.visibility ?? 0) >= 0.35,
             now,
-            captureSpeedRef.current
+            captureSpeedRef.current,
+            (lElbow.visibility ?? 0) >= 0.42 && (lElbow.presence ?? 1) >= 0.5,
+            (rElbow.visibility ?? 0) >= 0.42 && (rElbow.presence ?? 1) >= 0.5
           );
           tr.left.lastPunchAt = v2Res.leftPunchAt;
           tr.right.lastPunchAt = v2Res.rightPunchAt;
@@ -1267,12 +1269,32 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       let motionEnergySum = 0;
 
       if (activePunchEngine === 'v2') {
+        // V2 Smart Visibility: track arm whenever shoulder & wrist are visible (even if elbow dips out of frame!)
+        const isV2ArmVisible = (s: Landmark3D, w: Landmark3D) =>
+          bodyConfirmed &&
+          w.x >= 0.01 &&
+          w.x <= 0.99 &&
+          w.y >= 0.01 &&
+          w.y <= 0.98 &&
+          (w.visibility ?? 0) >= 0.32 &&
+          (w.presence ?? 1) >= 0.45 &&
+          (s.visibility ?? 0) >= 0.35;
+        const isV2ElbowReliable = (e: Landmark3D) =>
+          e.x >= 0.01 &&
+          e.x <= 0.99 &&
+          e.y >= 0.01 &&
+          e.y <= 0.97 &&
+          (e.visibility ?? 0) >= 0.42 &&
+          (e.presence ?? 1) >= 0.5;
+
         const v2Res = v2DetectorRef.current.update(
           result.worldLandmarks?.[0],
-          lVis,
-          rVis,
+          lVis || isV2ArmVisible(lShoulder, lWrist),
+          rVis || isV2ArmVisible(rShoulder, rWrist),
           now,
-          captureSpeedRef.current
+          captureSpeedRef.current,
+          isV2ElbowReliable(lElbow),
+          isV2ElbowReliable(rElbow)
         );
         tr.left.lastPunchAt = v2Res.leftPunchAt;
         tr.right.lastPunchAt = v2Res.rightPunchAt;
