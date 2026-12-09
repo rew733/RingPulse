@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CameraFramingMode,
+  CameraPunchEngine,
   CameraSensitivity,
   CameraTrackerState,
   PunchClass,
 } from '../types/boxing';
+import { PunchDetectorV2 } from '../engine/punchDetectorV2';
 
 interface UseCameraTrackerOptions {
   onPunchImpulse?: (side: 'left' | 'right', punchType: PunchClass, velocity: number) => void;
@@ -32,6 +34,7 @@ type VideoWithRVFC = HTMLVideoElement & {
 
 const SENSITIVITY_STORAGE_KEY = 'ringpulse_cam_sensitivity_v1';
 const CAPTURE_SPEED_STORAGE_KEY = 'ringpulse_cam_capture_speed_v1';
+const PUNCH_ENGINE_STORAGE_KEY = 'ringpulse_cam_punch_engine_v1';
 
 const MP_CDN_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
@@ -157,6 +160,24 @@ function saveSensitivity(s: CameraSensitivity) {
 function saveCaptureSpeed(speed: number) {
   try {
     localStorage.setItem(CAPTURE_SPEED_STORAGE_KEY, String(clampCaptureSpeed(speed)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadSavedPunchEngine(): CameraPunchEngine {
+  try {
+    const raw = localStorage.getItem(PUNCH_ENGINE_STORAGE_KEY);
+    if (raw === 'v1' || raw === 'v2') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'v1';
+}
+
+function savePunchEngine(engine: CameraPunchEngine) {
+  try {
+    localStorage.setItem(PUNCH_ENGINE_STORAGE_KEY, engine);
   } catch {
     // ignore storage errors
   }
@@ -390,8 +411,11 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
   const initialSensitivity = loadSavedSensitivity();
   const initialCaptureSpeed = loadSavedCaptureSpeed(initialSensitivity);
+  const initialPunchEngine = loadSavedPunchEngine();
   const sensitivityRef = useRef<CameraSensitivity>(speedToSensitivity(initialCaptureSpeed));
   const captureSpeedRef = useRef<number>(initialCaptureSpeed);
+  const punchEngineRef = useRef<CameraPunchEngine>(initialPunchEngine);
+  const v2DetectorRef = useRef<PunchDetectorV2>(new PunchDetectorV2());
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -463,6 +487,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     calibrated: false,
     loadingPose: false,
     engine: 'mediapipe',
+    punchEngine: initialPunchEngine,
     sensitivity: speedToSensitivity(initialCaptureSpeed),
     captureSpeed: initialCaptureSpeed,
     error: null,
@@ -480,6 +505,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
   const resetTrackerMath = useCallback(() => {
     prevLumaRef.current = null;
+    v2DetectorRef.current.reset();
     trackerRef.current = {
       smoothX: 0.5,
       smoothY: 0.36,
@@ -648,6 +674,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     tr.slipRollUntil = 0;
     tr.left = createArmTrack();
     tr.right = createArmTrack();
+    v2DetectorRef.current.reset();
     uiMirrorRef.current.calibrated = true;
     uiMirrorRef.current.headZone = 'center';
     setState((prev) => ({ ...prev, calibrated: true, headZone: 'center' }));
@@ -670,6 +697,19 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     saveCaptureSpeed(clamped);
     saveSensitivity(derived);
     setState((prev) => ({ ...prev, captureSpeed: clamped, sensitivity: derived }));
+  }, []);
+
+  const setPunchEngine = useCallback((next: CameraPunchEngine) => {
+    punchEngineRef.current = next;
+    savePunchEngine(next);
+    v2DetectorRef.current.reset();
+    const tr = trackerRef.current;
+    tr.left = createArmTrack();
+    tr.right = createArmTrack();
+    tr.pendingOpticalPulse = null;
+    tr.faceOccludedSince = 0;
+    tr.sustainedDefenseLock = false;
+    setState((prev) => ({ ...prev, punchEngine: next }));
   }, []);
 
   const startCamera = useCallback(async () => {
@@ -797,12 +837,13 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       // - Head slips / body sway (high outerBodyDiff) produce near-zero netLoomDiff!
       // - Real fist rapidly approaching the camera lens produces high netLoomDiff + high faceFocusRatio + expanding loomCoverage!
       const tr = trackerRef.current;
+      const activePunchEngine = punchEngineRef.current;
       const thresh = computeCaptureThresholds(captureSpeedRef.current);
 
       let faceLoomDiff = 0;
       let outerBodyDiff = 0;
       let loomCoverage = 0;
-      {
+      if (activePunchEngine === 'v1') {
         if (!loomCanvasRef.current) {
           const lc = document.createElement('canvas');
           lc.width = 24;
@@ -851,12 +892,13 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         }
       }
 
-      // Rule 2 & 3: Isolate true fist approach in face core from whole-head/body lateral motion
+      // Rule 2 & 3: Isolate true fist approach in face core from whole-head/body lateral motion (V1 only)
       const netLoomDiff = Math.max(0, faceLoomDiff - outerBodyDiff * 0.92);
       const faceFocusRatio = faceLoomDiff / Math.max(4, outerBodyDiff);
       const loomAreaExpanding =
         loomCoverage >= 0.34 && loomCoverage - tr.prevLoomCoverage >= 0.14;
       const isGenuineOpticalLoom =
+        activePunchEngine === 'v1' &&
         netLoomDiff >= thresh.loomDiffThresh * 0.68 &&
         faceFocusRatio >= 1.45 &&
         loomAreaExpanding;
@@ -912,6 +954,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       // Rule 1 (Temporal <400ms Impulse vs Sustained Defense) + Rule 4 (High Guard Lock):
       // Called ONLY when the face is occluded by the fist during a frame.
       const handleFaceOcclusionFrame = () => {
+        if (activePunchEngine !== 'v1') return;
         if (tr.faceOccludedSince === 0) tr.faceOccludedSince = now;
         tr.faceClearSince = 0;
         const occludedMs = now - tr.faceOccludedSince;
@@ -986,7 +1029,35 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         nose.y <= 0.98;
 
       if (!faceVisible) {
-        handleFaceOcclusionFrame();
+        if (
+          activePunchEngine === 'v2' &&
+          now - tr.lastValidBodyAt < 350 &&
+          result.worldLandmarks?.[0]
+        ) {
+          const v2Res = v2DetectorRef.current.update(
+            result.worldLandmarks[0],
+            (lWrist.visibility ?? 0) >= 0.35 && (lShoulder.visibility ?? 0) >= 0.35,
+            (rWrist.visibility ?? 0) >= 0.35 && (rShoulder.visibility ?? 0) >= 0.35,
+            now,
+            captureSpeedRef.current
+          );
+          tr.left.lastPunchAt = v2Res.leftPunchAt;
+          tr.right.lastPunchAt = v2Res.rightPunchAt;
+          if (v2Res.firedSide && v2Res.punchType) {
+            tr.lastGlobalPunchAt = now;
+            tr.lastGlobalPunchSide = v2Res.firedSide;
+            optionsRef.current.onPunchImpulse?.(v2Res.firedSide, v2Res.punchType, v2Res.speed);
+            setState((prev) => ({
+              ...prev,
+              lastImpulseSide: v2Res.firedSide,
+              lastPunchType: v2Res.punchType,
+              lastImpulseTime: now,
+              motionEnergy: Math.min(1, (v2Res.leftSpeed + v2Res.rightSpeed) * 0.2),
+            }));
+          }
+        } else {
+          handleFaceOcclusionFrame();
+        }
         tr.prevFaceLoomDiff = faceLoomDiff;
         tr.prevLoomCoverage = loomCoverage;
         if (now - tr.lastValidBodyAt > 360) {
@@ -1035,7 +1106,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         tr.lastValidBodyAt = now;
         // Face is clearly visible again!
         // Rule 1: If a short (<380ms) optical impulse pulse just cleared/recoiled, confirm it now!
-        if (tr.pendingOpticalPulse) {
+        if (activePunchEngine === 'v1' && tr.pendingOpticalPulse) {
           const pulseDur = now - tr.pendingOpticalPulse.startedAt;
           if (
             pulseDur <= 380 &&
@@ -1188,7 +1259,33 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         tr.guardLowSince = 0;
       }
 
-      // 3. Body-Relative 3D + Centerline Jab + Slip/Roll-Proof Punch Detection
+      // 3. Punch Detection Engine Router:
+      //    - V2 (3D FSM): Isolated pure poseWorldLandmarks (meters) + One-Euro Filter + 4-stage FSM
+      //    - V1 (Current): Exact unmodified V1 engine
+      let firedSide: 'left' | 'right' | null = null;
+      let firedType: PunchClass | null = null;
+      let motionEnergySum = 0;
+
+      if (activePunchEngine === 'v2') {
+        const v2Res = v2DetectorRef.current.update(
+          result.worldLandmarks?.[0],
+          lVis,
+          rVis,
+          now,
+          captureSpeedRef.current
+        );
+        tr.left.lastPunchAt = v2Res.leftPunchAt;
+        tr.right.lastPunchAt = v2Res.rightPunchAt;
+        motionEnergySum = v2Res.leftSpeed + v2Res.rightSpeed;
+        if (v2Res.firedSide && v2Res.punchType) {
+          firedSide = v2Res.firedSide;
+          firedType = v2Res.punchType;
+          tr.lastGlobalPunchAt = now;
+          tr.lastGlobalPunchSide = v2Res.firedSide;
+          optionsRef.current.onPunchImpulse?.(v2Res.firedSide, v2Res.punchType, v2Res.speed);
+        }
+      } else {
+      // --- V1 ENGINE (100% PRESERVED AS-IS) ---
       const wlm = result.worldLandmarks?.[0];
       const hasWorld = Boolean(wlm && wlm.length >= 17);
       const p3 = (idx: number): Landmark3D =>
@@ -1728,9 +1825,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, lShoulder3, p3(13), p3(15));
       const rRes = evaluateArm(tr.right, rVis, rShoulder, rElbow, rWrist, rShoulder3, p3(14), p3(16));
       tr.highGuardActive = lRes.inHighGuard || rRes.inHighGuard;
-
-      let firedSide: 'left' | 'right' | null = null;
-      let firedType: PunchClass | null = null;
+      motionEnergySum = lRes.speed + rRes.speed;
 
       const gapFor = (side: 'left' | 'right') =>
         tr.lastGlobalPunchSide === side ? thresh.cooldownMs : thresh.altGapMs;
@@ -1756,6 +1851,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
       tr.prevFaceLoomDiff = faceLoomDiff;
       tr.prevLoomCoverage = loomCoverage;
+      }
 
       // 4. Direct <canvas> skeleton drawing (aligned with object-cover video; only draws truly visible arms!)
       const ov = overlayCanvasRef.current;
@@ -1869,7 +1965,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           guardStatus,
           fullBodyDetected: fullBody,
           framingMode,
-          motionEnergy: Math.min(1, (lRes.speed + rRes.speed) * 0.2),
+          motionEnergy: Math.min(1, motionEnergySum * 0.2),
           ...(firedSide && firedType
             ? {
                 lastImpulseSide: firedSide,
@@ -1934,6 +2030,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     calibrate,
     setSensitivity,
     setCaptureSpeed,
+    setPunchEngine,
     startReplayRecording,
     stopReplayRecording,
     clearReplayClip,

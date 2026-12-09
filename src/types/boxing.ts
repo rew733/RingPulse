@@ -628,11 +628,14 @@ export type CameraFramingMode = 'full_body' | 'upper_body' | 'too_close' | 'sear
 
 export type CameraSensitivity = 'low' | 'balanced' | 'high' | 'very_high' | 'ultra';
 
+export type CameraPunchEngine = 'v1' | 'v2';
+
 export interface CameraTrackerState {
   active: boolean;
   calibrated: boolean;
   loadingPose: boolean;
   engine: 'mediapipe' | 'optical';
+  punchEngine: CameraPunchEngine;
   sensitivity: CameraSensitivity;
   captureSpeed: number;
   error: string | null;

@@ -1589,6 +1589,16 @@ export function ArenaViewport({
                 : 'Duck'}
               <span className="text-[#94A3B8] text-[9px] ms-1">
                 ·{' '}
+                <span
+                  className={
+                    cameraState.punchEngine === 'v2'
+                      ? 'text-[#38BDF8] font-extrabold'
+                      : 'text-[#CBD5E1] font-bold'
+                  }
+                >
+                  {cameraState.punchEngine === 'v2' ? 'V2' : 'V1'}
+                </span>{' '}
+                ·{' '}
                 {cameraState.sensitivity === 'ultra'
                   ? lang === 'ar'
                     ? 'ألترا'

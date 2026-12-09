@@ -1924,6 +1924,7 @@ export function App() {
     calibrate,
     setSensitivity,
     setCaptureSpeed,
+    setPunchEngine,
     startReplayRecording,
     stopReplayRecording,
     clearReplayClip,
@@ -5174,8 +5175,10 @@ export function App() {
               cameraActive={cameraState.active}
               cameraSensitivity={cameraState.sensitivity}
               cameraCaptureSpeed={cameraState.captureSpeed}
+              cameraPunchEngine={cameraState.punchEngine}
               onChangeCameraSensitivity={setSensitivity}
               onChangeCameraCaptureSpeed={setCaptureSpeed}
+              onChangeCameraPunchEngine={setPunchEngine}
               onToggleCamera={() => (cameraState.active ? stopCamera() : startCamera())}
               onCalibrateCamera={calibrate}
               drillRepsDone={drillRepsDone}

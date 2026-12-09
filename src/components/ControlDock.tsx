@@ -32,6 +32,7 @@ import {
 import type {
   ActiveProgramRun,
   BoxerSkin,
+  CameraPunchEngine,
   CameraSensitivity,
   ComboDefinition,
   ConditioningPreset,
@@ -90,8 +91,10 @@ interface ControlDockProps {
   cameraActive: boolean;
   cameraSensitivity: CameraSensitivity;
   cameraCaptureSpeed: number;
+  cameraPunchEngine: CameraPunchEngine;
   onChangeCameraSensitivity: (s: CameraSensitivity) => void;
   onChangeCameraCaptureSpeed: (speed: number) => void;
+  onChangeCameraPunchEngine: (engine: CameraPunchEngine) => void;
   onToggleCamera: () => void;
   onCalibrateCamera: () => void;
   // Drill Repeat Mode state
@@ -167,8 +170,10 @@ export function ControlDock({
   cameraActive,
   cameraSensitivity,
   cameraCaptureSpeed,
+  cameraPunchEngine,
   onChangeCameraSensitivity,
   onChangeCameraCaptureSpeed,
+  onChangeCameraPunchEngine,
   onToggleCamera,
   onCalibrateCamera,
   drillRepsDone,
@@ -424,6 +429,40 @@ export function ControlDock({
                     {cameraCaptureSpeed}
                   </span>
                 </button>
+                {/* Quick V1 / V2 Engine Switch */}
+                <div
+                  className="flex items-center gap-0.5 p-0.5 bg-[#F1F5F9] border border-[#E2E8F0] rounded-xl"
+                  title={
+                    lang === 'ar'
+                      ? 'تبديل محرك اكتشاف اللكمات: V1 الحالي أو V2 ثلاثي الأبعاد'
+                      : 'Switch Punch Engine: V1 Current or V2 3D FSM'
+                  }
+                >
+                  {(
+                    [
+                      { id: 'v1' as const, ar: 'V1 حالي', en: 'V1' },
+                      { id: 'v2' as const, ar: 'V2 3D', en: 'V2 3D' },
+                    ] as const
+                  ).map((eng) => {
+                    const active = cameraPunchEngine === eng.id;
+                    return (
+                      <button
+                        key={eng.id}
+                        type="button"
+                        onClick={() => onChangeCameraPunchEngine(eng.id)}
+                        className={`min-h-[32px] px-2 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? eng.id === 'v2'
+                              ? 'bg-[#0284C7] text-white'
+                              : 'bg-[#0B0D11] text-white'
+                            : 'text-[#64748B] hover:text-[#0B0D11]'
+                        }`}
+                      >
+                        {lang === 'ar' ? eng.ar : eng.en}
+                      </button>
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
                   onClick={onCalibrateCamera}
@@ -547,6 +586,39 @@ export function ControlDock({
         {/* Collapsible Manual Camera Capture Speed Bar (1 - 150) */}
         {cameraActive && manualSpeedOpen && (
           <div className="py-2.5 border-b border-[#E5E7EB] bg-[#F8FAFC] -mx-3 md:-mx-4 px-3 md:px-4 space-y-2">
+            {/* Full Engine Switch: V1 Current vs V2 3D FSM */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
+              <span className="text-xs font-extrabold text-[#0B0D11]">
+                {lang === 'ar' ? 'محرك اكتشاف اللكمات:' : 'Punch Detection Engine:'}
+              </span>
+              <div className="flex items-center gap-1 p-0.5 bg-white border border-[#CBD5E1] rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => onChangeCameraPunchEngine('v1')}
+                  className={`min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                    cameraPunchEngine === 'v1'
+                      ? 'bg-[#0B0D11] text-white'
+                      : 'text-[#475569] hover:text-[#0B0D11]'
+                  }`}
+                >
+                  {lang === 'ar' ? 'المحرك الحالي (V1)' : 'Current Engine (V1)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeCameraPunchEngine('v2')}
+                  className={`min-h-[32px] px-3 py-1 rounded-lg text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                    cameraPunchEngine === 'v2'
+                      ? 'bg-[#0284C7] text-white'
+                      : 'text-[#475569] hover:text-[#0B0D11]'
+                  }`}
+                >
+                  {lang === 'ar'
+                    ? 'المحرك ثلاثي الأبعاد (V2 - 3D FSM)'
+                    : '3D Biomechanical (V2 - 3D FSM)'}
+                </button>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Gauge className="w-4 h-4 text-[#EF1F1F]" />
@@ -558,9 +630,13 @@ export function ControlDock({
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-semibold text-[#64748B]">
-                  {lang === 'ar'
-                    ? 'حارس منع اللكمات الوهمية + تتبع الجاب المباشر مفعّل'
-                    : 'Anti-static guard + centerline jab tracker active'}
+                  {cameraPunchEngine === 'v2'
+                    ? lang === 'ar'
+                      ? 'فضاء ثلاثي الأبعاد بالمتر + One-Euro + 4 مراحل FSM'
+                      : '3D World Space (m) + One-Euro + 4-stage FSM'
+                    : lang === 'ar'
+                    ? 'المحرك الحالي (V1) + حارس الهاي قارد والـ Slip/Roll'
+                    : 'V1 Engine + High-Guard & Slip/Roll filters'}
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-lg text-white font-mono-tabular text-xs font-extrabold ${
@@ -639,6 +715,40 @@ export function ControlDock({
         {/* Collapsible Structured Advanced Options Drawer (Keeps Main Console Calm & One-Handed!) */}
         {toolsOpen && (
           <div className="py-3 border-b border-[#E5E7EB] space-y-2.5 bg-[#F8FAFC] -mx-3 md:-mx-4 px-3 md:px-4">
+            {/* Camera Punch Engine Switch (accessible even before starting camera) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0]">
+              <span className="text-[11px] font-extrabold text-[#0B0D11] inline-flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5 text-[#0284C7]" />
+                {lang === 'ar' ? 'محرك الكاميرا:' : 'Camera Engine:'}
+              </span>
+              <div className="flex items-center gap-1 p-0.5 bg-white border border-[#CBD5E1] rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => onChangeCameraPunchEngine('v1')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold cursor-pointer transition-colors ${
+                    cameraPunchEngine === 'v1'
+                      ? 'bg-[#0B0D11] text-white'
+                      : 'text-[#475569] hover:text-[#0B0D11]'
+                  }`}
+                >
+                  {lang === 'ar' ? 'المحرك الحالي (V1)' : 'Current (V1)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeCameraPunchEngine('v2')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold cursor-pointer transition-colors ${
+                    cameraPunchEngine === 'v2'
+                      ? 'bg-[#0284C7] text-white'
+                      : 'text-[#475569] hover:text-[#0B0D11]'
+                  }`}
+                >
+                  {lang === 'ar'
+                    ? 'المحرك ثلاثي الأبعاد (V2 - 3D FSM)'
+                    : '3D FSM (V2)'}
+                </button>
+              </div>
+            </div>
+
             {/* Group 1: Round & Rest Quick Presets + Stance + Mirror */}
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 bg-white border border-[#E2E8F0] rounded-lg p-0.5">
