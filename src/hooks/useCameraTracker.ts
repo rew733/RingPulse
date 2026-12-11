@@ -7,6 +7,7 @@ import type {
   PunchClass,
 } from '../types/boxing';
 import { PunchDetectorV2 } from '../engine/punchDetectorV2';
+import { SharedFrontGuardGate } from '../engine/frontGuardGate';
 
 interface UseCameraTrackerOptions {
   onPunchImpulse?: (side: 'left' | 'right', punchType: PunchClass, velocity: number) => void;
@@ -416,6 +417,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
   const captureSpeedRef = useRef<number>(initialCaptureSpeed);
   const punchEngineRef = useRef<CameraPunchEngine>(initialPunchEngine);
   const v2DetectorRef = useRef<PunchDetectorV2>(new PunchDetectorV2());
+  const frontGuardGateRef = useRef<SharedFrontGuardGate>(new SharedFrontGuardGate());
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
@@ -506,6 +508,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
   const resetTrackerMath = useCallback(() => {
     prevLumaRef.current = null;
     v2DetectorRef.current.reset();
+    frontGuardGateRef.current.reset();
     trackerRef.current = {
       smoothX: 0.5,
       smoothY: 0.36,
@@ -675,6 +678,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     tr.left = createArmTrack();
     tr.right = createArmTrack();
     v2DetectorRef.current.reset();
+    frontGuardGateRef.current.reset();
     uiMirrorRef.current.calibrated = true;
     uiMirrorRef.current.headZone = 'center';
     setState((prev) => ({ ...prev, calibrated: true, headZone: 'center' }));
@@ -703,6 +707,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
     punchEngineRef.current = next;
     savePunchEngine(next);
     v2DetectorRef.current.reset();
+    frontGuardGateRef.current.reset();
     const tr = trackerRef.current;
     tr.left = createArmTrack();
     tr.right = createArmTrack();
@@ -904,6 +909,9 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         loomAreaExpanding;
 
       const fireOpticalCenterlineJab = (side: 'left' | 'right', strength: number) => {
+        if (!frontGuardGateRef.current.verifyOccludedPunch(side, now)) {
+          return false;
+        }
         const chosenTrack = side === 'left' ? tr.left : tr.right;
         if (
           now - chosenTrack.lastPunchAt <= thresh.cooldownMs ||
@@ -998,6 +1006,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
       const lm = result.landmarks?.[0];
       if (!lm || lm.length < 17) {
+        frontGuardGateRef.current.noteFaceOccluded(now);
         handleFaceOcclusionFrame();
         tr.prevFaceLoomDiff = faceLoomDiff;
         tr.prevLoomCoverage = loomCoverage;
@@ -1029,6 +1038,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         nose.y <= 0.98;
 
       if (!faceVisible) {
+        frontGuardGateRef.current.noteFaceOccluded(now);
         if (
           activePunchEngine === 'v2' &&
           now - tr.lastValidBodyAt < 350 &&
@@ -1041,7 +1051,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
             now,
             captureSpeedRef.current,
             (lElbow.visibility ?? 0) >= 0.42 && (lElbow.presence ?? 1) >= 0.5,
-            (rElbow.visibility ?? 0) >= 0.42 && (rElbow.presence ?? 1) >= 0.5
+            (rElbow.visibility ?? 0) >= 0.42 && (rElbow.presence ?? 1) >= 0.5,
+            (side) => frontGuardGateRef.current.verifyOccludedPunch(side, now)
           );
           tr.left.lastPunchAt = v2Res.leftPunchAt;
           tr.right.lastPunchAt = v2Res.rightPunchAt;
@@ -1261,24 +1272,49 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         tr.guardLowSince = 0;
       }
 
-      // 3. Punch Detection Engine Router:
+      // 3. Shared Front-Guard Gate (protects BOTH V1 and V2 from Front-Guard / occlusion phantom JABs!)
+      const sharedWorldLm = result.worldLandmarks?.[0];
+      const gateLm3: Landmark3D[] =
+        sharedWorldLm && sharedWorldLm.length >= 17
+          ? sharedWorldLm
+          : lm.map((p) => ({
+              x: p.x,
+              y: p.y * aspect,
+              z: p.z,
+              visibility: p.visibility,
+              presence: p.presence,
+            }));
+      const isGateArmVisible = (s: Landmark3D, w: Landmark3D) =>
+        bodyConfirmed &&
+        w.x >= 0.01 &&
+        w.x <= 0.99 &&
+        w.y >= 0.01 &&
+        w.y <= 0.98 &&
+        (w.visibility ?? 0) >= 0.32 &&
+        (w.presence ?? 1) >= 0.45 &&
+        (s.visibility ?? 0) >= 0.35;
+
+      frontGuardGateRef.current.updateFrame(
+        lm,
+        gateLm3,
+        lVis || isGateArmVisible(lShoulder, lWrist),
+        rVis || isGateArmVisible(rShoulder, rWrist),
+        shoulderY,
+        guardBand,
+        invSpan,
+        aspect,
+        now
+      );
+
+      // Punch Detection Engine Router:
       //    - V2 (3D FSM): Isolated pure poseWorldLandmarks (meters) + One-Euro Filter + 4-stage FSM
-      //    - V1 (Current): Exact unmodified V1 engine
+      //    - V1 (Current): Current V1 engine
       let firedSide: 'left' | 'right' | null = null;
       let firedType: PunchClass | null = null;
       let motionEnergySum = 0;
 
       if (activePunchEngine === 'v2') {
         // V2 Smart Visibility: track arm whenever shoulder & wrist are visible (even if elbow dips out of frame!)
-        const isV2ArmVisible = (s: Landmark3D, w: Landmark3D) =>
-          bodyConfirmed &&
-          w.x >= 0.01 &&
-          w.x <= 0.99 &&
-          w.y >= 0.01 &&
-          w.y <= 0.98 &&
-          (w.visibility ?? 0) >= 0.32 &&
-          (w.presence ?? 1) >= 0.45 &&
-          (s.visibility ?? 0) >= 0.35;
         const isV2ElbowReliable = (e: Landmark3D) =>
           e.x >= 0.01 &&
           e.x <= 0.99 &&
@@ -1289,12 +1325,14 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
 
         const v2Res = v2DetectorRef.current.update(
           result.worldLandmarks?.[0],
-          lVis || isV2ArmVisible(lShoulder, lWrist),
-          rVis || isV2ArmVisible(rShoulder, rWrist),
+          lVis || isGateArmVisible(lShoulder, lWrist),
+          rVis || isGateArmVisible(rShoulder, rWrist),
           now,
           captureSpeedRef.current,
           isV2ElbowReliable(lElbow),
-          isV2ElbowReliable(rElbow)
+          isV2ElbowReliable(rElbow),
+          (side, punchType) =>
+            frontGuardGateRef.current.verifyPunch(side, punchType, now, captureSpeedRef.current)
         );
         tr.left.lastPunchAt = v2Res.leftPunchAt;
         tr.right.lastPunchAt = v2Res.rightPunchAt;
@@ -1307,7 +1345,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           optionsRef.current.onPunchImpulse?.(v2Res.firedSide, v2Res.punchType, v2Res.speed);
         }
       } else {
-      // --- V1 ENGINE (100% PRESERVED AS-IS) ---
+      // --- V1 ENGINE ---
       const wlm = result.worldLandmarks?.[0];
       const hasWorld = Boolean(wlm && wlm.length >= 17);
       const p3 = (idx: number): Landmark3D =>
@@ -1373,6 +1411,7 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
       const headMoving = headVel > 0.58 || torsoSpeed > 0.42;
 
       const evaluateArm = (
+        side: 'left' | 'right',
         track: ArmTrack,
         visible: boolean,
         _s2: Landmark3D,
@@ -1818,16 +1857,29 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
           (wristFromNose2D >= 0.45 || fwdZGain >= thresh.minFwdZGain * 0.85);
 
         if (centerlineJab || straightPunch || snapPunch || counterPunchQualified) {
+          const punchType: PunchClass =
+            centerlineJab || counterStraightOut
+              ? 'straight'
+              : classifyPunch(dx * 2.2, dy * 2.2, Math.max(dz, dImgZ) * 2.4, w2.y, e2.y);
+
+          // Shared Front-Guard Gate verification BEFORE firing V1 punch!
+          if (
+            !frontGuardGateRef.current.verifyPunch(side, punchType, now, captureSpeedRef.current)
+          ) {
+            return {
+              fired: false,
+              punchType,
+              speed: speed3D,
+              inHighGuard: guardLocked,
+            };
+          }
+
           track.ready = false;
           track.lastPunchAt = now;
           track.punchPeakReach = sReach;
           track.punchPeakFwdZ = sFwdZ;
           track.punchPeakImgFwdZ = sImgFwdZ;
           track.outwardStreak = 0;
-          const punchType: PunchClass =
-            centerlineJab || counterStraightOut
-              ? 'straight'
-              : classifyPunch(dx * 2.2, dy * 2.2, Math.max(dz, dImgZ) * 2.4, w2.y, e2.y);
           return {
             fired: true,
             punchType,
@@ -1844,8 +1896,8 @@ export function useCameraTracker(options: UseCameraTrackerOptions = {}) {
         };
       };
 
-      const lRes = evaluateArm(tr.left, lVis, lShoulder, lElbow, lWrist, lShoulder3, p3(13), p3(15));
-      const rRes = evaluateArm(tr.right, rVis, rShoulder, rElbow, rWrist, rShoulder3, p3(14), p3(16));
+      const lRes = evaluateArm('left', tr.left, lVis, lShoulder, lElbow, lWrist, lShoulder3, p3(13), p3(15));
+      const rRes = evaluateArm('right', tr.right, rVis, rShoulder, rElbow, rWrist, rShoulder3, p3(14), p3(16));
       tr.highGuardActive = lRes.inHighGuard || rRes.inHighGuard;
       motionEnergySum = lRes.speed + rRes.speed;
 

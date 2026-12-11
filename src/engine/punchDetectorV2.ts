@@ -318,6 +318,7 @@ export class PunchDetectorV2 {
   }
 
   private evaluateArm(
+    side: 'left' | 'right',
     arm: ArmFsm,
     visible: boolean,
     elbowReliable: boolean,
@@ -326,7 +327,8 @@ export class PunchDetectorV2 {
     wRaw: WorldLandmark3D | undefined,
     now: number,
     dt: number,
-    cfg: V2Thresholds
+    cfg: V2Thresholds,
+    allowFire?: (side: 'left' | 'right', punchType: PunchClass) => boolean
   ): ArmEvalOut {
     if (!visible || !sRaw || !wRaw) {
       if (now - arm.lastSeenAt > 260) {
@@ -555,9 +557,6 @@ export class PunchDetectorV2 {
         !pureGuardRaise &&
         (peakByExtension || peakByElbow || peakByForwardZ || peakByArc)
       ) {
-        arm.state = 'PEAK';
-        arm.stateEnteredAt = now;
-        arm.lastPunchAt = now;
         const deltaVec: Vec3 = {
           x: relVec.x - arm.extendStartRelVec.x,
           y: relVec.y - arm.extendStartRelVec.y,
@@ -567,6 +566,15 @@ export class PunchDetectorV2 {
           peakByForwardZ && Math.abs(deltaVec.x) < Math.max(0.14, relZGain * 1.1)
             ? 'straight'
             : classifyPunch3D(deltaVec, w, e, hasElbow, relZGain);
+
+        // Shared Front-Guard Gate verification BEFORE committing PEAK/RETRACTING
+        if (allowFire && !allowFire(side, punchType)) {
+          return { fired: false, punchType, speed: relSpeed3D, state: arm.state };
+        }
+
+        arm.state = 'PEAK';
+        arm.stateEnteredAt = now;
+        arm.lastPunchAt = now;
         const normSpeed = Math.min(
           2.5,
           Math.max(0.9, Math.max(velZ, velDist, relSpeed3D * 0.65) * 0.95)
@@ -598,7 +606,8 @@ export class PunchDetectorV2 {
     now: number,
     captureSpeed: number,
     leftElbowReliable = true,
-    rightElbowReliable = true
+    rightElbowReliable = true,
+    allowFire?: (side: 'left' | 'right', punchType: PunchClass) => boolean
   ): V2PunchUpdateResult {
     const dt =
       this.prevTs > 0 ? Math.max(0.014, Math.min(0.12, (now - this.prevTs) / 1000)) : 0.033;
@@ -621,6 +630,7 @@ export class PunchDetectorV2 {
     const cfg = computeV2Thresholds(captureSpeed);
 
     const lRes = this.evaluateArm(
+      'left',
       this.left,
       leftVisible,
       leftElbowReliable,
@@ -629,9 +639,11 @@ export class PunchDetectorV2 {
       worldLandmarks[15],
       now,
       dt,
-      cfg
+      cfg,
+      allowFire
     );
     const rRes = this.evaluateArm(
+      'right',
       this.right,
       rightVisible,
       rightElbowReliable,
@@ -640,7 +652,8 @@ export class PunchDetectorV2 {
       worldLandmarks[16],
       now,
       dt,
-      cfg
+      cfg,
+      allowFire
     );
 
     const gapFor = (side: 'left' | 'right') =>
